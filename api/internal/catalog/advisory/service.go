@@ -307,8 +307,17 @@ func (s *Service) upsertOne(ctx context.Context, txq *queries.Queries, adv repos
 		}
 	}
 
+	// A PKSA stored under an earlier id (itself, or a GHSA assigned before the
+	// CVE) still occupies the packagist_advisory_id unique index. Writing a
+	// second package row under the new id fails that index, the sync
+	// transaction rolls back, and every later run dies on the same row.
+	effectiveID, previousID, err := s.resolveAdvisoryIdentity(ctx, txq, adv.AdvisoryID, canonicalID, manual)
+	if err != nil {
+		return err
+	}
+
 	if err := txq.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
-		AdvisoryID:         canonicalID,
+		AdvisoryID:         effectiveID,
 		Title:              adv.Title,
 		Link:               link,
 		Cve:                cvePtr,
@@ -318,23 +327,31 @@ func (s *Service) upsertOne(ctx context.Context, txq *queries.Queries, adv repos
 		ReportedAt:         reportedAt,
 		ComposerRepository: repo,
 	}); err != nil {
-		return fmt.Errorf("upsert advisory %s: %w", canonicalID, err)
+		return fmt.Errorf("upsert advisory %s: %w", effectiveID, err)
 	}
 	// Lock/update the parent before touching its packages, matching the order
 	// used by admin edits and linking to avoid deadlocks with content saves.
-	if manual {
-		if err := txq.DeleteManualComposerAdvisoryPackages(ctx, canonicalID); err != nil {
-			return fmt.Errorf("replace manual advisory packages %s: %w", canonicalID, err)
+	if previousID != "" && previousID != effectiveID {
+		if err := s.absorbAdvisory(ctx, txq, previousID, effectiveID); err != nil {
+			return err
 		}
+	}
+	if manual {
+		if err := txq.DeleteManualComposerAdvisoryPackages(ctx, effectiveID); err != nil {
+			return fmt.Errorf("replace manual advisory packages %s: %w", effectiveID, err)
+		}
+	}
+	if err := s.placePackagistPackage(ctx, txq, adv.AdvisoryID, effectiveID, adv.PackageName); err != nil {
+		return err
 	}
 
 	if err := txq.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
-		AdvisoryID:          canonicalID,
+		AdvisoryID:          effectiveID,
 		PackageName:         adv.PackageName,
 		PackagistAdvisoryID: &adv.AdvisoryID,
 		AffectedVersions:    affected,
 	}); err != nil {
-		return fmt.Errorf("upsert advisory package %s/%s: %w", canonicalID, adv.PackageName, err)
+		return fmt.Errorf("upsert advisory package %s/%s: %w", effectiveID, adv.PackageName, err)
 	}
 	return nil
 }
