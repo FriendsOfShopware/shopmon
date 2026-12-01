@@ -20,6 +20,12 @@ ON CONFLICT (advisory_id) DO UPDATE SET
   synced_at = NOW(),
   updated_at = NOW();
 
+-- Conflict target is the primary key, not packagist_advisory_id. That id is
+-- globally unique (one PKSA is one Packagist row, one package), but the
+-- logical advisory_id changes when a CVE or GHSA shows up later. Callers move
+-- the existing row onto the new key before this statement; ON CONFLICT cannot
+-- name both unique constraints, and a second insert of the same PKSA fails
+-- with idx_composer_advisory_package_packagist_id.
 -- name: UpsertComposerAdvisoryPackage :exec
 INSERT INTO composer_advisory_package (
   advisory_id, package_name, packagist_advisory_id, affected_versions, synced_at
@@ -30,6 +36,98 @@ ON CONFLICT (advisory_id, package_name) DO UPDATE SET
   packagist_advisory_id = EXCLUDED.packagist_advisory_id,
   affected_versions = EXCLUDED.affected_versions,
   synced_at = NOW();
+
+-- name: GetComposerAdvisoryPackageByPackagistID :one
+SELECT * FROM composer_advisory_package WHERE packagist_advisory_id = $1;
+
+-- name: GetComposerAdvisoryPackage :one
+SELECT * FROM composer_advisory_package
+WHERE advisory_id = $1 AND package_name = $2;
+
+-- name: CountComposerAdvisoryPackagesForAdvisory :one
+SELECT COUNT(*)::int AS count
+FROM composer_advisory_package
+WHERE advisory_id = $1;
+
+-- Packages that already occupy the destination (advisory_id, package_name)
+-- stay put; the source row is removed by DeleteCollidingComposerAdvisoryPackages
+-- so the packagist id unique index is free for the upsert that follows.
+-- name: MoveComposerAdvisoryPackagesNoConflict :exec
+UPDATE composer_advisory_package AS src
+SET advisory_id = sqlc.arg('new_id')
+WHERE src.advisory_id = sqlc.arg('old_id')
+  AND NOT EXISTS (
+    SELECT 1 FROM composer_advisory_package AS dst
+    WHERE dst.advisory_id = sqlc.arg('new_id')
+      AND dst.package_name = src.package_name
+  );
+
+-- name: DeleteCollidingComposerAdvisoryPackages :exec
+DELETE FROM composer_advisory_package AS src
+WHERE src.advisory_id = sqlc.arg('old_id')
+  AND EXISTS (
+    SELECT 1 FROM composer_advisory_package AS dst
+    WHERE dst.advisory_id = sqlc.arg('new_id')
+      AND dst.package_name = src.package_name
+  );
+
+-- name: RenameComposerAdvisoryPackageByPackagistID :exec
+UPDATE composer_advisory_package
+SET package_name = sqlc.arg('package_name'),
+    synced_at = NOW()
+WHERE packagist_advisory_id = sqlc.arg('packagist_advisory_id')
+  AND package_name IS DISTINCT FROM sqlc.arg('package_name');
+
+-- name: DeleteComposerAdvisoryPackageByPackagistID :exec
+DELETE FROM composer_advisory_package WHERE packagist_advisory_id = $1;
+
+-- Copy disclosure and admin enrichment that live only on the row we are about
+-- to retire. Packagist-owned columns are left alone: the upsert just wrote them.
+-- name: FillComposerAdvisoryFromRetired :exec
+UPDATE composer_advisory AS dst SET
+  summary = COALESCE(dst.summary, src.summary),
+  description = COALESCE(dst.description, src.description),
+  cvss_score = COALESCE(dst.cvss_score, src.cvss_score),
+  cvss_vector = COALESCE(dst.cvss_vector, src.cvss_vector),
+  cwes = CASE WHEN dst.cwes = '[]'::jsonb THEN src.cwes ELSE dst.cwes END,
+  external_references = CASE
+    WHEN dst.external_references = '[]'::jsonb THEN src.external_references
+    ELSE dst.external_references
+  END,
+  ghsa_id = COALESCE(dst.ghsa_id, src.ghsa_id),
+  details_source = COALESCE(dst.details_source, src.details_source),
+  details_synced_at = COALESCE(dst.details_synced_at, src.details_synced_at),
+  github_synced_at = COALESCE(dst.github_synced_at, src.github_synced_at),
+  details_attempted_at = COALESCE(dst.details_attempted_at, src.details_attempted_at),
+  first_patched_versions = CASE
+    WHEN dst.first_patched_versions = '{}'::jsonb THEN src.first_patched_versions
+    ELSE dst.first_patched_versions
+  END,
+  severity_override = COALESCE(dst.severity_override, src.severity_override),
+  notes_public = COALESCE(dst.notes_public, src.notes_public),
+  notes_internal = COALESCE(dst.notes_internal, src.notes_internal),
+  remediation_summary = COALESCE(dst.remediation_summary, src.remediation_summary),
+  remediation_url = COALESCE(dst.remediation_url, src.remediation_url),
+  recommended_upgrade = COALESCE(dst.recommended_upgrade, src.recommended_upgrade),
+  shopware_impact_summary = COALESCE(dst.shopware_impact_summary, src.shopware_impact_summary),
+  affected_components = CASE
+    WHEN cardinality(dst.affected_components) = 0 THEN src.affected_components
+    ELSE dst.affected_components
+  END,
+  tags = CASE WHEN cardinality(dst.tags) = 0 THEN src.tags ELSE dst.tags END,
+  enriched_at = COALESCE(dst.enriched_at, src.enriched_at),
+  enriched_by = COALESCE(dst.enriched_by, src.enriched_by),
+  is_visible = CASE
+    WHEN NOT dst.is_visible THEN false
+    WHEN dst.enriched_at IS NULL AND (src.enriched_at IS NOT NULL OR NOT src.is_visible)
+      THEN src.is_visible
+    ELSE dst.is_visible
+  END,
+  created_at = LEAST(dst.created_at, src.created_at),
+  updated_at = NOW()
+FROM composer_advisory AS src
+WHERE dst.advisory_id = sqlc.arg('survivor_id')
+  AND src.advisory_id = sqlc.arg('retired_id');
 
 -- name: GetComposerAdvisory :one
 SELECT * FROM composer_advisory WHERE advisory_id = $1;
@@ -61,11 +159,15 @@ ORDER BY reported_at DESC NULLS LAST, advisory_id DESC;
 
 -- Least-recently-attempted first: a fetch that keeps failing drifts to the
 -- back of the queue instead of occupying the whole batch every run.
+-- GitHub-sourced rows stay queued after a CVE arrives. Their text is the
+-- fallback until NVD, which is preferred for CVE descriptions, replaces it.
+-- Clearing details_synced_at instead would also reopen the GitHub pass and
+-- let that refetch wipe the fallback.
 -- name: ListComposerAdvisoryCvePendingDetails :many
 SELECT cve
 FROM composer_advisory
 WHERE cve IS NOT NULL AND cve <> ''
-  AND details_synced_at IS NULL
+  AND (details_synced_at IS NULL OR details_source = 'github')
 GROUP BY cve
 ORDER BY MIN(details_attempted_at) ASC NULLS FIRST, cve
 LIMIT $1;
@@ -106,19 +208,31 @@ WHERE ghsa_id = $1;
 
 -- The WHERE guards stop one identifier's fetch from clobbering sibling rows
 -- that share the cve/ghsa but were already enriched from another source.
+-- GitHub is the exception on the CVE path: NVD is the preferred description
+-- once a CVE exists, including after a GHSA-only row is rekeyed onto that CVE.
 -- name: UpdateComposerAdvisoryDetailsByCve :exec
 UPDATE composer_advisory SET
-  summary = $2,
-  description = $3,
-  cvss_score = $4,
-  cvss_vector = $5,
+  summary = COALESCE($2, summary),
+  description = COALESCE($3, description),
+  cvss_score = COALESCE($4, cvss_score),
+  cvss_vector = COALESCE($5, cvss_vector),
   cwes = $6,
   external_references = $7,
-  details_source = $8,
-  details_synced_at = NOW(),
+  -- NVD often publishes a CVE before it has a CVSS score. Replacing a GitHub
+  -- score with NULL and stamping the row NVD-sourced would drop it from the
+  -- queue, so a later score could never land. Keep the GitHub values and
+  -- leave that row pending until a score arrives.
+  details_source = CASE
+    WHEN $4 IS NULL AND details_source = 'github' THEN details_source
+    ELSE $8
+  END,
+  details_synced_at = CASE
+    WHEN $4 IS NULL AND details_source = 'github' THEN details_synced_at
+    ELSE NOW()
+  END,
   updated_at = NOW()
 WHERE cve = $1
-  AND (details_synced_at IS NULL OR details_source = $8);
+  AND (details_synced_at IS NULL OR details_source = $8 OR details_source = 'github');
 
 -- name: UpdateComposerAdvisoryDetailsByGhsa :exec
 UPDATE composer_advisory SET
@@ -396,7 +510,25 @@ UPDATE advisory_suppression SET revoked_at = NOW()
 WHERE advisory_id = ANY(sqlc.arg('advisory_ids')::text[])
   AND revoked_at IS NULL AND expires_at <= NOW();
 
+-- A permanent acknowledgement outlives any expiry, and a later expiry outlives
+-- an earlier one. Extend the survivor before the move so a shorter row on the
+-- survivor cannot discard a longer one on the advisory being retired.
 -- name: MergeActiveAdvisorySuppressions :exec
+WITH extended AS (
+  UPDATE advisory_suppression dst
+  SET expires_at = src.expires_at
+  FROM advisory_suppression src
+  WHERE dst.advisory_id = $1
+    AND src.advisory_id = $2
+    AND dst.revoked_at IS NULL
+    AND src.revoked_at IS NULL
+    AND dst.shop_id = src.shop_id
+    AND dst.environment_id IS NOT DISTINCT FROM src.environment_id
+    AND (
+      (src.expires_at IS NULL AND dst.expires_at IS NOT NULL)
+      OR (dst.expires_at IS NOT NULL AND src.expires_at IS NOT NULL AND src.expires_at > dst.expires_at)
+    )
+)
 UPDATE advisory_suppression s SET advisory_id = $1
 WHERE s.advisory_id = $2
   AND s.revoked_at IS NULL

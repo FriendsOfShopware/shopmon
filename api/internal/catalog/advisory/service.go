@@ -307,34 +307,79 @@ func (s *Service) upsertOne(ctx context.Context, txq *queries.Queries, adv repos
 		}
 	}
 
-	if err := txq.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
-		AdvisoryID:         canonicalID,
-		Title:              adv.Title,
-		Link:               link,
-		Cve:                cvePtr,
-		GhsaID:             ghsaPtr,
-		Severity:           severity,
-		Sources:            sourcesJSON,
-		ReportedAt:         reportedAt,
-		ComposerRepository: repo,
-	}); err != nil {
-		return fmt.Errorf("upsert advisory %s: %w", canonicalID, err)
+	// A PKSA stored under an earlier id (itself, or a GHSA assigned before the
+	// CVE) still occupies the packagist_advisory_id unique index. Writing a
+	// second package row under the new id fails that index, the sync
+	// transaction rolls back, and every later run dies on the same row.
+	effectiveID, previousID, absorb, err := s.resolveAdvisoryIdentity(ctx, txq, adv.AdvisoryID, canonicalID, cve, ghsa, manual)
+	if err != nil {
+		return err
+	}
+
+	// A claimed CVE that already belongs to another advisory is not proof they
+	// are the same vulnerability. Leave this PKSA on its current advisory.
+	// Moving it onto the claimed id would let that advisory's acknowledgement
+	// hide a vulnerability the shop never accepted. No second insert happens,
+	// so the packagist id unique index is not involved.
+	// A corrected CVE uses the same path as a new claim: the destination may
+	// already be a different vulnerability. Check lineage whenever the id
+	// would change, not only when the whole advisory would be absorbed.
+	lineageOK := true
+	if previousID != "" && previousID != effectiveID {
+		lineageOK, err = s.survivorLineageMatches(ctx, txq, effectiveID, previousID)
+		if err != nil {
+			return err
+		}
+		if !lineageOK {
+			absorb = false
+		}
+	}
+	packageAdvisoryID := effectiveID
+	if !lineageOK && previousID != "" {
+		packageAdvisoryID = previousID
+	}
+
+	if lineageOK {
+		if err := txq.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
+			AdvisoryID:         effectiveID,
+			Title:              adv.Title,
+			Link:               link,
+			Cve:                cvePtr,
+			GhsaID:             ghsaPtr,
+			Severity:           severity,
+			Sources:            sourcesJSON,
+			ReportedAt:         reportedAt,
+			ComposerRepository: repo,
+		}); err != nil {
+			return fmt.Errorf("upsert advisory %s: %w", effectiveID, err)
+		}
 	}
 	// Lock/update the parent before touching its packages, matching the order
 	// used by admin edits and linking to avoid deadlocks with content saves.
+	// Manual placeholders have no PKSA. They must go before the upstream rows
+	// move, or a placeholder for a package this fetch does not mention collides
+	// with the synced row, both are deleted, and that package's coverage is gone.
 	if manual {
-		if err := txq.DeleteManualComposerAdvisoryPackages(ctx, canonicalID); err != nil {
-			return fmt.Errorf("replace manual advisory packages %s: %w", canonicalID, err)
+		if err := txq.DeleteManualComposerAdvisoryPackages(ctx, effectiveID); err != nil {
+			return fmt.Errorf("replace manual advisory packages %s: %w", effectiveID, err)
 		}
+	}
+	if absorb && previousID != "" && previousID != effectiveID {
+		if err := s.absorbAdvisory(ctx, txq, previousID, effectiveID); err != nil {
+			return err
+		}
+	}
+	if err := s.placePackagistPackage(ctx, txq, adv.AdvisoryID, packageAdvisoryID, adv.PackageName); err != nil {
+		return err
 	}
 
 	if err := txq.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
-		AdvisoryID:          canonicalID,
+		AdvisoryID:          packageAdvisoryID,
 		PackageName:         adv.PackageName,
 		PackagistAdvisoryID: &adv.AdvisoryID,
 		AffectedVersions:    affected,
 	}); err != nil {
-		return fmt.Errorf("upsert advisory package %s/%s: %w", canonicalID, adv.PackageName, err)
+		return fmt.Errorf("upsert advisory package %s/%s: %w", effectiveID, adv.PackageName, err)
 	}
 	return nil
 }

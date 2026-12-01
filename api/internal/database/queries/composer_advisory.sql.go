@@ -76,12 +76,54 @@ func (q *Queries) CountComposerAdvisories(ctx context.Context, arg CountComposer
 	return column_1, err
 }
 
+const countComposerAdvisoryPackagesForAdvisory = `-- name: CountComposerAdvisoryPackagesForAdvisory :one
+SELECT COUNT(*)::int AS count
+FROM composer_advisory_package
+WHERE advisory_id = $1
+`
+
+func (q *Queries) CountComposerAdvisoryPackagesForAdvisory(ctx context.Context, advisoryID string) (int32, error) {
+	row := q.db.QueryRow(ctx, countComposerAdvisoryPackagesForAdvisory, advisoryID)
+	var count int32
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteCollidingComposerAdvisoryPackages = `-- name: DeleteCollidingComposerAdvisoryPackages :exec
+DELETE FROM composer_advisory_package AS src
+WHERE src.advisory_id = $1
+  AND EXISTS (
+    SELECT 1 FROM composer_advisory_package AS dst
+    WHERE dst.advisory_id = $2
+      AND dst.package_name = src.package_name
+  )
+`
+
+type DeleteCollidingComposerAdvisoryPackagesParams struct {
+	OldID string `json:"old_id"`
+	NewID string `json:"new_id"`
+}
+
+func (q *Queries) DeleteCollidingComposerAdvisoryPackages(ctx context.Context, arg DeleteCollidingComposerAdvisoryPackagesParams) error {
+	_, err := q.db.Exec(ctx, deleteCollidingComposerAdvisoryPackages, arg.OldID, arg.NewID)
+	return err
+}
+
 const deleteComposerAdvisory = `-- name: DeleteComposerAdvisory :exec
 DELETE FROM composer_advisory WHERE advisory_id = $1
 `
 
 func (q *Queries) DeleteComposerAdvisory(ctx context.Context, advisoryID string) error {
 	_, err := q.db.Exec(ctx, deleteComposerAdvisory, advisoryID)
+	return err
+}
+
+const deleteComposerAdvisoryPackageByPackagistID = `-- name: DeleteComposerAdvisoryPackageByPackagistID :exec
+DELETE FROM composer_advisory_package WHERE packagist_advisory_id = $1
+`
+
+func (q *Queries) DeleteComposerAdvisoryPackageByPackagistID(ctx context.Context, packagistAdvisoryID *string) error {
+	_, err := q.db.Exec(ctx, deleteComposerAdvisoryPackageByPackagistID, packagistAdvisoryID)
 	return err
 }
 
@@ -103,6 +145,65 @@ WHERE advisory_id = $1 AND packagist_advisory_id IS NULL
 // synced packages, including those outside the current package-scoped fetch.
 func (q *Queries) DeleteManualComposerAdvisoryPackages(ctx context.Context, advisoryID string) error {
 	_, err := q.db.Exec(ctx, deleteManualComposerAdvisoryPackages, advisoryID)
+	return err
+}
+
+const fillComposerAdvisoryFromRetired = `-- name: FillComposerAdvisoryFromRetired :exec
+UPDATE composer_advisory AS dst SET
+  summary = COALESCE(dst.summary, src.summary),
+  description = COALESCE(dst.description, src.description),
+  cvss_score = COALESCE(dst.cvss_score, src.cvss_score),
+  cvss_vector = COALESCE(dst.cvss_vector, src.cvss_vector),
+  cwes = CASE WHEN dst.cwes = '[]'::jsonb THEN src.cwes ELSE dst.cwes END,
+  external_references = CASE
+    WHEN dst.external_references = '[]'::jsonb THEN src.external_references
+    ELSE dst.external_references
+  END,
+  ghsa_id = COALESCE(dst.ghsa_id, src.ghsa_id),
+  details_source = COALESCE(dst.details_source, src.details_source),
+  details_synced_at = COALESCE(dst.details_synced_at, src.details_synced_at),
+  github_synced_at = COALESCE(dst.github_synced_at, src.github_synced_at),
+  details_attempted_at = COALESCE(dst.details_attempted_at, src.details_attempted_at),
+  first_patched_versions = CASE
+    WHEN dst.first_patched_versions = '{}'::jsonb THEN src.first_patched_versions
+    ELSE dst.first_patched_versions
+  END,
+  severity_override = COALESCE(dst.severity_override, src.severity_override),
+  notes_public = COALESCE(dst.notes_public, src.notes_public),
+  notes_internal = COALESCE(dst.notes_internal, src.notes_internal),
+  remediation_summary = COALESCE(dst.remediation_summary, src.remediation_summary),
+  remediation_url = COALESCE(dst.remediation_url, src.remediation_url),
+  recommended_upgrade = COALESCE(dst.recommended_upgrade, src.recommended_upgrade),
+  shopware_impact_summary = COALESCE(dst.shopware_impact_summary, src.shopware_impact_summary),
+  affected_components = CASE
+    WHEN cardinality(dst.affected_components) = 0 THEN src.affected_components
+    ELSE dst.affected_components
+  END,
+  tags = CASE WHEN cardinality(dst.tags) = 0 THEN src.tags ELSE dst.tags END,
+  enriched_at = COALESCE(dst.enriched_at, src.enriched_at),
+  enriched_by = COALESCE(dst.enriched_by, src.enriched_by),
+  is_visible = CASE
+    WHEN NOT dst.is_visible THEN false
+    WHEN dst.enriched_at IS NULL AND (src.enriched_at IS NOT NULL OR NOT src.is_visible)
+      THEN src.is_visible
+    ELSE dst.is_visible
+  END,
+  created_at = LEAST(dst.created_at, src.created_at),
+  updated_at = NOW()
+FROM composer_advisory AS src
+WHERE dst.advisory_id = $1
+  AND src.advisory_id = $2
+`
+
+type FillComposerAdvisoryFromRetiredParams struct {
+	SurvivorID string `json:"survivor_id"`
+	RetiredID  string `json:"retired_id"`
+}
+
+// Copy disclosure and admin enrichment that live only on the row we are about
+// to retire. Packagist-owned columns are left alone: the upsert just wrote them.
+func (q *Queries) FillComposerAdvisoryFromRetired(ctx context.Context, arg FillComposerAdvisoryFromRetiredParams) error {
+	_, err := q.db.Exec(ctx, fillComposerAdvisoryFromRetired, arg.SurvivorID, arg.RetiredID)
 	return err
 }
 
@@ -361,6 +462,46 @@ func (q *Queries) GetComposerAdvisoryForUpdate(ctx context.Context, advisoryID s
 		&i.FirstPatchedVersions,
 		&i.Origin,
 		&i.CreatedBy,
+	)
+	return i, err
+}
+
+const getComposerAdvisoryPackage = `-- name: GetComposerAdvisoryPackage :one
+SELECT advisory_id, package_name, packagist_advisory_id, affected_versions, synced_at FROM composer_advisory_package
+WHERE advisory_id = $1 AND package_name = $2
+`
+
+type GetComposerAdvisoryPackageParams struct {
+	AdvisoryID  string `json:"advisory_id"`
+	PackageName string `json:"package_name"`
+}
+
+func (q *Queries) GetComposerAdvisoryPackage(ctx context.Context, arg GetComposerAdvisoryPackageParams) (ComposerAdvisoryPackage, error) {
+	row := q.db.QueryRow(ctx, getComposerAdvisoryPackage, arg.AdvisoryID, arg.PackageName)
+	var i ComposerAdvisoryPackage
+	err := row.Scan(
+		&i.AdvisoryID,
+		&i.PackageName,
+		&i.PackagistAdvisoryID,
+		&i.AffectedVersions,
+		&i.SyncedAt,
+	)
+	return i, err
+}
+
+const getComposerAdvisoryPackageByPackagistID = `-- name: GetComposerAdvisoryPackageByPackagistID :one
+SELECT advisory_id, package_name, packagist_advisory_id, affected_versions, synced_at FROM composer_advisory_package WHERE packagist_advisory_id = $1
+`
+
+func (q *Queries) GetComposerAdvisoryPackageByPackagistID(ctx context.Context, packagistAdvisoryID *string) (ComposerAdvisoryPackage, error) {
+	row := q.db.QueryRow(ctx, getComposerAdvisoryPackageByPackagistID, packagistAdvisoryID)
+	var i ComposerAdvisoryPackage
+	err := row.Scan(
+		&i.AdvisoryID,
+		&i.PackageName,
+		&i.PackagistAdvisoryID,
+		&i.AffectedVersions,
+		&i.SyncedAt,
 	)
 	return i, err
 }
@@ -772,7 +913,7 @@ const listComposerAdvisoryCvePendingDetails = `-- name: ListComposerAdvisoryCveP
 SELECT cve
 FROM composer_advisory
 WHERE cve IS NOT NULL AND cve <> ''
-  AND details_synced_at IS NULL
+  AND (details_synced_at IS NULL OR details_source = 'github')
 GROUP BY cve
 ORDER BY MIN(details_attempted_at) ASC NULLS FIRST, cve
 LIMIT $1
@@ -780,6 +921,10 @@ LIMIT $1
 
 // Least-recently-attempted first: a fetch that keeps failing drifts to the
 // back of the queue instead of occupying the whole batch every run.
+// GitHub-sourced rows stay queued after a CVE arrives. Their text is the
+// fallback until NVD, which is preferred for CVE descriptions, replaces it.
+// Clearing details_synced_at instead would also reopen the GitHub pass and
+// let that refetch wipe the fallback.
 func (q *Queries) ListComposerAdvisoryCvePendingDetails(ctx context.Context, limit int32) ([]*string, error) {
 	rows, err := q.db.Query(ctx, listComposerAdvisoryCvePendingDetails, limit)
 	if err != nil {
@@ -1115,6 +1260,21 @@ func (q *Queries) MarkComposerAdvisoryGithubSyncedByGhsa(ctx context.Context, gh
 }
 
 const mergeActiveAdvisorySuppressions = `-- name: MergeActiveAdvisorySuppressions :exec
+WITH extended AS (
+  UPDATE advisory_suppression dst
+  SET expires_at = src.expires_at
+  FROM advisory_suppression src
+  WHERE dst.advisory_id = $1
+    AND src.advisory_id = $2
+    AND dst.revoked_at IS NULL
+    AND src.revoked_at IS NULL
+    AND dst.shop_id = src.shop_id
+    AND dst.environment_id IS NOT DISTINCT FROM src.environment_id
+    AND (
+      (src.expires_at IS NULL AND dst.expires_at IS NOT NULL)
+      OR (dst.expires_at IS NOT NULL AND src.expires_at IS NOT NULL AND src.expires_at > dst.expires_at)
+    )
+)
 UPDATE advisory_suppression s SET advisory_id = $1
 WHERE s.advisory_id = $2
   AND s.revoked_at IS NULL
@@ -1132,6 +1292,9 @@ type MergeActiveAdvisorySuppressionsParams struct {
 	AdvisoryID_2 string `json:"advisory_id_2"`
 }
 
+// A permanent acknowledgement outlives any expiry, and a later expiry outlives
+// an earlier one. Extend the survivor before the move so a shorter row on the
+// survivor cannot discard a longer one on the advisory being retired.
 func (q *Queries) MergeActiveAdvisorySuppressions(ctx context.Context, arg MergeActiveAdvisorySuppressionsParams) error {
 	_, err := q.db.Exec(ctx, mergeActiveAdvisorySuppressions, arg.AdvisoryID, arg.AdvisoryID_2)
 	return err
@@ -1218,6 +1381,30 @@ func (q *Queries) MergeRevokedAdvisorySuppressions(ctx context.Context, arg Merg
 	return err
 }
 
+const moveComposerAdvisoryPackagesNoConflict = `-- name: MoveComposerAdvisoryPackagesNoConflict :exec
+UPDATE composer_advisory_package AS src
+SET advisory_id = $1
+WHERE src.advisory_id = $2
+  AND NOT EXISTS (
+    SELECT 1 FROM composer_advisory_package AS dst
+    WHERE dst.advisory_id = $1
+      AND dst.package_name = src.package_name
+  )
+`
+
+type MoveComposerAdvisoryPackagesNoConflictParams struct {
+	NewID string `json:"new_id"`
+	OldID string `json:"old_id"`
+}
+
+// Packages that already occupy the destination (advisory_id, package_name)
+// stay put; the source row is removed by DeleteCollidingComposerAdvisoryPackages
+// so the packagist id unique index is free for the upsert that follows.
+func (q *Queries) MoveComposerAdvisoryPackagesNoConflict(ctx context.Context, arg MoveComposerAdvisoryPackagesNoConflictParams) error {
+	_, err := q.db.Exec(ctx, moveComposerAdvisoryPackagesNoConflict, arg.NewID, arg.OldID)
+	return err
+}
+
 const nextShopmonAdvisoryNumber = `-- name: NextShopmonAdvisoryNumber :one
 SELECT nextval('shopmon_advisory_seq')::bigint AS number
 `
@@ -1229,6 +1416,24 @@ func (q *Queries) NextShopmonAdvisoryNumber(ctx context.Context) (int64, error) 
 	var number int64
 	err := row.Scan(&number)
 	return number, err
+}
+
+const renameComposerAdvisoryPackageByPackagistID = `-- name: RenameComposerAdvisoryPackageByPackagistID :exec
+UPDATE composer_advisory_package
+SET package_name = $1,
+    synced_at = NOW()
+WHERE packagist_advisory_id = $2
+  AND package_name IS DISTINCT FROM $1
+`
+
+type RenameComposerAdvisoryPackageByPackagistIDParams struct {
+	PackageName         string  `json:"package_name"`
+	PackagistAdvisoryID *string `json:"packagist_advisory_id"`
+}
+
+func (q *Queries) RenameComposerAdvisoryPackageByPackagistID(ctx context.Context, arg RenameComposerAdvisoryPackageByPackagistIDParams) error {
+	_, err := q.db.Exec(ctx, renameComposerAdvisoryPackageByPackagistID, arg.PackageName, arg.PackagistAdvisoryID)
+	return err
 }
 
 const revokeExpiredSuppressionsForAdvisoryMerge = `-- name: RevokeExpiredSuppressionsForAdvisoryMerge :exec
@@ -1362,17 +1567,27 @@ func (q *Queries) UpdateComposerAdvisoryContent(ctx context.Context, arg UpdateC
 
 const updateComposerAdvisoryDetailsByCve = `-- name: UpdateComposerAdvisoryDetailsByCve :exec
 UPDATE composer_advisory SET
-  summary = $2,
-  description = $3,
-  cvss_score = $4,
-  cvss_vector = $5,
+  summary = COALESCE($2, summary),
+  description = COALESCE($3, description),
+  cvss_score = COALESCE($4, cvss_score),
+  cvss_vector = COALESCE($5, cvss_vector),
   cwes = $6,
   external_references = $7,
-  details_source = $8,
-  details_synced_at = NOW(),
+  -- NVD often publishes a CVE before it has a CVSS score. Replacing a GitHub
+  -- score with NULL and stamping the row NVD-sourced would drop it from the
+  -- queue, so a later score could never land. Keep the GitHub values and
+  -- leave that row pending until a score arrives.
+  details_source = CASE
+    WHEN $4 IS NULL AND details_source = 'github' THEN details_source
+    ELSE $8
+  END,
+  details_synced_at = CASE
+    WHEN $4 IS NULL AND details_source = 'github' THEN details_synced_at
+    ELSE NOW()
+  END,
   updated_at = NOW()
 WHERE cve = $1
-  AND (details_synced_at IS NULL OR details_source = $8)
+  AND (details_synced_at IS NULL OR details_source = $8 OR details_source = 'github')
 `
 
 type UpdateComposerAdvisoryDetailsByCveParams struct {
@@ -1388,6 +1603,8 @@ type UpdateComposerAdvisoryDetailsByCveParams struct {
 
 // The WHERE guards stop one identifier's fetch from clobbering sibling rows
 // that share the cve/ghsa but were already enriched from another source.
+// GitHub is the exception on the CVE path: NVD is the preferred description
+// once a CVE exists, including after a GHSA-only row is rekeyed onto that CVE.
 func (q *Queries) UpdateComposerAdvisoryDetailsByCve(ctx context.Context, arg UpdateComposerAdvisoryDetailsByCveParams) error {
 	_, err := q.db.Exec(ctx, updateComposerAdvisoryDetailsByCve,
 		arg.Cve,
@@ -1623,6 +1840,12 @@ type UpsertComposerAdvisoryPackageParams struct {
 	AffectedVersions    string  `json:"affected_versions"`
 }
 
+// Conflict target is the primary key, not packagist_advisory_id. That id is
+// globally unique (one PKSA is one Packagist row, one package), but the
+// logical advisory_id changes when a CVE or GHSA shows up later. Callers move
+// the existing row onto the new key before this statement; ON CONFLICT cannot
+// name both unique constraints, and a second insert of the same PKSA fails
+// with idx_composer_advisory_package_packagist_id.
 func (q *Queries) UpsertComposerAdvisoryPackage(ctx context.Context, arg UpsertComposerAdvisoryPackageParams) error {
 	_, err := q.db.Exec(ctx, upsertComposerAdvisoryPackage,
 		arg.AdvisoryID,

@@ -547,6 +547,10 @@ CREATE TABLE "composer_advisory_package" (
   PRIMARY KEY ("advisory_id", "package_name")
 );
 
+-- One Packagist advisory id (PKSA) is one row. Packagist itself unique-indexes
+-- packagist_advisory_id, and a single id does not cover multiple packages.
+-- The logical composer_advisory id still changes (PKSA, then GHSA, then CVE);
+-- the sync rekeys the existing row instead of inserting a second one.
 CREATE UNIQUE INDEX idx_composer_advisory_package_packagist_id
   ON composer_advisory_package (packagist_advisory_id);
 CREATE INDEX idx_composer_advisory_package_name
