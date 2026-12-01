@@ -529,6 +529,67 @@ func TestSyncDoesNotMergeConflictingCVEs(t *testing.T) {
 	assert.Equal(t, "PKSA-conf-a", *newPkgs[0].PackagistAdvisoryID)
 }
 
+// Relabeling a PKSA onto a CVE that already exists under a different GHSA must
+// not attach the package to that advisory. A shop that acknowledged the
+// destination CVE would otherwise stop hearing about this package.
+func TestSyncKeepsPackageWhenRelabeledCVEDiffers(t *testing.T) {
+	env := testutil.Setup(t)
+	ctx := context.Background()
+
+	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
+	env.SeedOrganization(t, "org-1", "Org One", "org-one", "user-1")
+	shopID := env.SeedShop(t, "org-1", "Shop One")
+
+	require.NoError(t, env.Queries.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
+		AdvisoryID: "CVE-2026-9610", Title: "Original", Cve: new("CVE-2026-9610"),
+		GhsaID: new("GHSA-orig-0001"), Sources: []byte(`[]`),
+	}))
+	require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+		AdvisoryID: "CVE-2026-9610", PackageName: "shopware/core",
+		PackagistAdvisoryID: new("PKSA-relabel"), AffectedVersions: ">=6.7.0.0,<6.7.10.1",
+	}))
+	require.NoError(t, env.Queries.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
+		AdvisoryID: "CVE-2026-9611", Title: "Already acknowledged", Cve: new("CVE-2026-9611"),
+		GhsaID: new("GHSA-other-0001"), Sources: []byte(`[]`),
+	}))
+	require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+		AdvisoryID: "CVE-2026-9611", PackageName: "shopware/storefront",
+		PackagistAdvisoryID: new("PKSA-other"), AffectedVersions: "<1.0.0",
+	}))
+	_, err := env.Queries.CreateAdvisorySuppression(ctx, queries.CreateAdvisorySuppressionParams{
+		OrganizationID: "org-1", ShopID: int32(shopID), AdvisoryID: "CVE-2026-9611",
+		Reason: "accepted the other advisory", CreatedBy: new("user-1"),
+	})
+	require.NoError(t, err)
+
+	feed := []map[string]any{
+		{
+			"advisoryId": "PKSA-relabel", "packageName": "shopware/core",
+			"title": "Relabeled", "cve": "CVE-2026-9611",
+			"affectedVersions": ">=6.7.0.0,<6.7.11.0", "severity": "high",
+			"reportedAt": "2026-10-01 12:00:00",
+			"sources":    []map[string]string{{"name": "GitHub", "remoteId": "GHSA-orig-0001"}},
+		},
+	}
+	server := advisoryFeedServer(t, &feed)
+	svc := catalogadvisory.NewServiceWithClient(env.Pool, env.Queries, server.URL, server.Client())
+	require.NoError(t, svc.Sync(ctx))
+
+	kept, err := env.Queries.ListComposerAdvisoryPackagesForAdvisory(ctx, "CVE-2026-9610")
+	require.NoError(t, err)
+	require.Len(t, kept, 1)
+	assert.Equal(t, "shopware/core", kept[0].PackageName)
+	assert.Equal(t, ">=6.7.0.0,<6.7.11.0", kept[0].AffectedVersions)
+
+	other, err := env.Queries.GetComposerAdvisory(ctx, "CVE-2026-9611")
+	require.NoError(t, err)
+	assert.Equal(t, "Already acknowledged", other.Title)
+	otherPkgs, err := env.Queries.ListComposerAdvisoryPackagesForAdvisory(ctx, "CVE-2026-9611")
+	require.NoError(t, err)
+	require.Len(t, otherPkgs, 1)
+	assert.Equal(t, "shopware/storefront", otherPkgs[0].PackageName)
+}
+
 // A hidden Shopmon advisory has no enriched_at. Absorbing a visible upstream
 // row must not publish it. A permanent acknowledgement on the upstream row
 // must also outlive a shorter one already stored on the Shopmon row.

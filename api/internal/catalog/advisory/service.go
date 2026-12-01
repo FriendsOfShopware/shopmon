@@ -321,8 +321,11 @@ func (s *Service) upsertOne(ctx context.Context, txq *queries.Queries, adv repos
 	// Moving it onto the claimed id would let that advisory's acknowledgement
 	// hide a vulnerability the shop never accepted. No second insert happens,
 	// so the packagist id unique index is not involved.
+	// A corrected CVE uses the same path as a new claim: the destination may
+	// already be a different vulnerability. Check lineage whenever the id
+	// would change, not only when the whole advisory would be absorbed.
 	lineageOK := true
-	if absorb && previousID != "" && previousID != effectiveID {
+	if previousID != "" && previousID != effectiveID {
 		lineageOK, err = s.survivorLineageMatches(ctx, txq, effectiveID, previousID)
 		if err != nil {
 			return err
