@@ -1567,14 +1567,24 @@ func (q *Queries) UpdateComposerAdvisoryContent(ctx context.Context, arg UpdateC
 
 const updateComposerAdvisoryDetailsByCve = `-- name: UpdateComposerAdvisoryDetailsByCve :exec
 UPDATE composer_advisory SET
-  summary = $2,
-  description = $3,
-  cvss_score = $4,
-  cvss_vector = $5,
+  summary = COALESCE($2, summary),
+  description = COALESCE($3, description),
+  cvss_score = COALESCE($4, cvss_score),
+  cvss_vector = COALESCE($5, cvss_vector),
   cwes = $6,
   external_references = $7,
-  details_source = $8,
-  details_synced_at = NOW(),
+  -- NVD often publishes a CVE before it has a CVSS score. Replacing a GitHub
+  -- score with NULL and stamping the row NVD-sourced would drop it from the
+  -- queue, so a later score could never land. Keep the GitHub values and
+  -- leave that row pending until a score arrives.
+  details_source = CASE
+    WHEN $4 IS NULL AND details_source = 'github' THEN details_source
+    ELSE $8
+  END,
+  details_synced_at = CASE
+    WHEN $4 IS NULL AND details_source = 'github' THEN details_synced_at
+    ELSE NOW()
+  END,
   updated_at = NOW()
 WHERE cve = $1
   AND (details_synced_at IS NULL OR details_source = $8 OR details_source = 'github')

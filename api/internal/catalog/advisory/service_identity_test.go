@@ -743,6 +743,123 @@ func TestSyncRollsBackWhenPackageUpsertFails(t *testing.T) {
 	assert.Contains(t, *state.LastError, "forced advisory sync failure")
 }
 
+// NVD can publish a CVE before it has a CVSS score. Replacing a GitHub score
+// with NULL would also mark the row NVD-sourced and drop it from the queue.
+func TestNVDKeepsGitHubCVSSWhenScoreMissing(t *testing.T) {
+	env := testutil.Setup(t)
+	ctx := context.Background()
+
+	_, err := env.Pool.Exec(ctx, `
+		INSERT INTO composer_advisory (
+			advisory_id, title, cve, summary, cvss_score, cvss_vector,
+			details_source, details_synced_at, origin
+		) VALUES (
+			'CVE-2026-9910', 'GitHub scored', 'CVE-2026-9910', 'github summary',
+			7.5, 'CVSS:3.1/AV:N', 'github', NOW(), 'upstream'
+		)
+	`)
+	require.NoError(t, err)
+
+	require.NoError(t, env.Queries.UpdateComposerAdvisoryDetailsByCve(ctx, queries.UpdateComposerAdvisoryDetailsByCveParams{
+		Cve:                new("CVE-2026-9910"),
+		Summary:            new("nvd summary without a score"),
+		Description:        new("nvd description"),
+		Cwes:               []byte("[]"),
+		ExternalReferences: []byte("[]"),
+		DetailsSource:      new("nvd"),
+	}))
+
+	row, err := env.Queries.GetComposerAdvisory(ctx, "CVE-2026-9910")
+	require.NoError(t, err)
+	require.NotNil(t, row.CvssScore)
+	assert.Equal(t, 7.5, *row.CvssScore)
+	require.NotNil(t, row.CvssVector)
+	assert.Equal(t, "CVSS:3.1/AV:N", *row.CvssVector)
+	require.NotNil(t, row.DetailsSource)
+	assert.Equal(t, "github", *row.DetailsSource)
+	require.NotNil(t, row.Summary)
+	assert.Equal(t, "nvd summary without a score", *row.Summary)
+
+	pending, err := env.Queries.ListComposerAdvisoryCvePendingDetails(ctx, 10)
+	require.NoError(t, err)
+	var ids []string
+	for _, id := range pending {
+		if id != nil {
+			ids = append(ids, *id)
+		}
+	}
+	assert.Contains(t, ids, "CVE-2026-9910")
+}
+
+// A package advisory that later claims an existing CVE must not carry a shop's
+// acknowledgement of that package onto the real vulnerability.
+func TestSyncDoesNotMoveSuppressionOntoUnrelatedCVE(t *testing.T) {
+	env := testutil.Setup(t)
+	ctx := context.Background()
+
+	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
+	env.SeedOrganization(t, "org-1", "Org One", "org-one", "user-1")
+	shopID := env.SeedShop(t, "org-1", "Shop One")
+
+	require.NoError(t, env.Queries.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
+		AdvisoryID: "CVE-2026-9920",
+		Title:      "Real Shopware issue",
+		Cve:        new("CVE-2026-9920"),
+		GhsaID:     new("GHSA-real-0001"),
+		Sources:    []byte(`[]`),
+	}))
+	require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+		AdvisoryID: "CVE-2026-9920", PackageName: "shopware/core",
+		PackagistAdvisoryID: new("PKSA-real"), AffectedVersions: ">=6.7.0.0,<6.7.10.1",
+	}))
+	require.NoError(t, env.Queries.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
+		AdvisoryID: "GHSA-evil-0001",
+		Title:      "Unrelated package issue",
+		GhsaID:     new("GHSA-evil-0001"),
+		Sources:    []byte(`[]`),
+	}))
+	require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+		AdvisoryID: "GHSA-evil-0001", PackageName: "shopware/storefront",
+		PackagistAdvisoryID: new("PKSA-evil"), AffectedVersions: "<1.0.0",
+	}))
+	_, err := env.Queries.CreateAdvisorySuppression(ctx, queries.CreateAdvisorySuppressionParams{
+		OrganizationID: "org-1",
+		ShopID:         int32(shopID),
+		AdvisoryID:     "GHSA-evil-0001",
+		Reason:         "accepted the unrelated package",
+		CreatedBy:      new("user-1"),
+	})
+	require.NoError(t, err)
+
+	feed := []map[string]any{
+		{
+			"advisoryId": "PKSA-evil", "packageName": "shopware/storefront",
+			"title": "Unrelated package issue", "cve": "CVE-2026-9920",
+			"affectedVersions": "<1.0.0", "severity": "low",
+			"reportedAt": "2026-11-01 00:00:00",
+			"sources":    []map[string]string{{"name": "GitHub", "remoteId": "GHSA-evil-0001"}},
+		},
+	}
+	server := advisoryFeedServer(t, &feed)
+	svc := catalogadvisory.NewServiceWithClient(env.Pool, env.Queries, server.URL, server.Client())
+	require.NoError(t, svc.Sync(ctx))
+
+	var n int
+	err = env.Pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM advisory_suppression WHERE advisory_id = 'CVE-2026-9920'
+	`).Scan(&n)
+	require.NoError(t, err)
+	assert.Equal(t, 0, n, "the unrelated acknowledgement must not hide the real CVE")
+
+	core, err := env.Queries.ListComposerAdvisoryPackagesForAdvisory(ctx, "CVE-2026-9920")
+	require.NoError(t, err)
+	var names []string
+	for _, pkg := range core {
+		names = append(names, pkg.PackageName)
+	}
+	assert.Contains(t, names, "shopware/core")
+}
+
 // advisoryFeedServer serves the Packagist endpoints the sync calls.
 // feed is read on each request so a test can advance the payload between runs.
 func advisoryFeedServer(t *testing.T, feed *[]map[string]any) *httptest.Server {

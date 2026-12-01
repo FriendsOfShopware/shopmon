@@ -316,18 +316,34 @@ func (s *Service) upsertOne(ctx context.Context, txq *queries.Queries, adv repos
 		return err
 	}
 
-	if err := txq.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
-		AdvisoryID:         effectiveID,
-		Title:              adv.Title,
-		Link:               link,
-		Cve:                cvePtr,
-		GhsaID:             ghsaPtr,
-		Severity:           severity,
-		Sources:            sourcesJSON,
-		ReportedAt:         reportedAt,
-		ComposerRepository: repo,
-	}); err != nil {
-		return fmt.Errorf("upsert advisory %s: %w", effectiveID, err)
+	// A claimed CVE that already belongs to a different GHSA must not rewrite
+	// that advisory. The package still has to move, or the packagist id unique
+	// index rejects the sync, but the shop's acknowledgement stays put.
+	lineageOK := true
+	if absorb && previousID != "" && previousID != effectiveID {
+		lineageOK, err = s.survivorLineageMatches(ctx, txq, effectiveID, previousID)
+		if err != nil {
+			return err
+		}
+		if !lineageOK {
+			absorb = false
+		}
+	}
+
+	if lineageOK {
+		if err := txq.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
+			AdvisoryID:         effectiveID,
+			Title:              adv.Title,
+			Link:               link,
+			Cve:                cvePtr,
+			GhsaID:             ghsaPtr,
+			Severity:           severity,
+			Sources:            sourcesJSON,
+			ReportedAt:         reportedAt,
+			ComposerRepository: repo,
+		}); err != nil {
+			return fmt.Errorf("upsert advisory %s: %w", effectiveID, err)
+		}
 	}
 	// Lock/update the parent before touching its packages, matching the order
 	// used by admin edits and linking to avoid deadlocks with content saves.
@@ -339,7 +355,7 @@ func (s *Service) upsertOne(ctx context.Context, txq *queries.Queries, adv repos
 			return fmt.Errorf("replace manual advisory packages %s: %w", effectiveID, err)
 		}
 	}
-	if absorb && previousID != "" && previousID != effectiveID {
+	if previousID != "" && previousID != effectiveID && (absorb || !lineageOK) {
 		if err := s.absorbAdvisory(ctx, txq, previousID, effectiveID); err != nil {
 			return err
 		}

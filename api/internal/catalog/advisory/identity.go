@@ -104,6 +104,47 @@ func (s *Service) matchingStoredIdentity(ctx context.Context, txq *queries.Queri
 	return row.AdvisoryID, true
 }
 
+// sameAdvisoryLineage reports whether retired's shop state belongs on survivor.
+// A survivor with no packages was created for this rekey. An existing advisory
+// is the same vulnerability only when both rows already name the same GHSA.
+func (s *Service) survivorLineageMatches(ctx context.Context, txq *queries.Queries, survivorID, retiredID string) (bool, error) {
+	survivor, err := txq.GetComposerAdvisory(ctx, survivorID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return true, nil
+		}
+		return false, fmt.Errorf("load advisory %s: %w", survivorID, err)
+	}
+	retired, err := txq.GetComposerAdvisory(ctx, retiredID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return true, nil
+		}
+		return false, fmt.Errorf("load advisory %s: %w", retiredID, err)
+	}
+	n, err := txq.CountComposerAdvisoryPackagesForAdvisory(ctx, survivorID)
+	if err != nil {
+		return false, fmt.Errorf("count packages for %s: %w", survivorID, err)
+	}
+	return sameAdvisoryLineage(survivor, retired, n), nil
+}
+
+func sameAdvisoryLineage(survivor, retired queries.ComposerAdvisory, survivorPackages int32) bool {
+	if survivorPackages == 0 {
+		return true
+	}
+	return ghsasEqual(survivor.GhsaID, retired.GhsaID)
+}
+
+func ghsasEqual(a, b *string) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	left := strings.TrimSpace(*a)
+	right := strings.TrimSpace(*b)
+	return left != "" && strings.EqualFold(left, right)
+}
+
 func cvesConflict(stored *string, incoming string) bool {
 	incoming = strings.TrimSpace(incoming)
 	if stored == nil || strings.TrimSpace(*stored) == "" || incoming == "" {
@@ -132,11 +173,27 @@ func (s *Service) absorbAdvisory(ctx context.Context, txq *queries.Queries, from
 		return nil
 	}
 
-	if err := txq.FillComposerAdvisoryFromRetired(ctx, queries.FillComposerAdvisoryFromRetiredParams{
-		SurvivorID: toID,
-		RetiredID:  fromID,
-	}); err != nil {
-		return fmt.Errorf("keep details from %s: %w", fromID, err)
+	survivor, err := txq.GetComposerAdvisory(ctx, toID)
+	if err != nil {
+		return fmt.Errorf("load advisory %s: %w", toID, err)
+	}
+	survivorPackages, err := txq.CountComposerAdvisoryPackagesForAdvisory(ctx, toID)
+	if err != nil {
+		return fmt.Errorf("count packages for %s: %w", toID, err)
+	}
+	// A feed-claimed CVE can name an advisory that already exists. Moving this
+	// row's suppressions and notification markers onto it would let one
+	// package's acknowledgement hide a different vulnerability. Follow state
+	// only for a brand-new id, or when both rows already share a GHSA.
+	transferState := sameAdvisoryLineage(survivor, from, survivorPackages)
+
+	if transferState {
+		if err := txq.FillComposerAdvisoryFromRetired(ctx, queries.FillComposerAdvisoryFromRetiredParams{
+			SurvivorID: toID,
+			RetiredID:  fromID,
+		}); err != nil {
+			return fmt.Errorf("keep details from %s: %w", fromID, err)
+		}
 	}
 	if err := txq.MoveComposerAdvisoryPackagesNoConflict(ctx, queries.MoveComposerAdvisoryPackagesNoConflictParams{
 		NewID: toID,
@@ -150,8 +207,10 @@ func (s *Service) absorbAdvisory(ctx context.Context, txq *queries.Queries, from
 	}); err != nil {
 		return fmt.Errorf("drop colliding packages from %s: %w", fromID, err)
 	}
-	if err := transferAdvisoryReferences(ctx, txq, toID, fromID); err != nil {
-		return err
+	if transferState {
+		if err := transferAdvisoryReferences(ctx, txq, toID, fromID); err != nil {
+			return err
+		}
 	}
 
 	remaining, err := txq.CountComposerAdvisoryPackagesForAdvisory(ctx, fromID)
