@@ -317,10 +317,10 @@ func (s *Service) upsertOne(ctx context.Context, txq *queries.Queries, adv repos
 	}
 
 	// A claimed CVE that already belongs to another advisory is not proof they
-	// are the same vulnerability. Do not rewrite that advisory, and do not
-	// delete the old row: its notes, suppressions, and notification markers
-	// have to stay until the link is actually known. placePackagistPackage
-	// still moves this PKSA so the unique index does not fail the sync.
+	// are the same vulnerability. Leave this PKSA on its current advisory.
+	// Moving it onto the claimed id would let that advisory's acknowledgement
+	// hide a vulnerability the shop never accepted. No second insert happens,
+	// so the packagist id unique index is not involved.
 	lineageOK := true
 	if absorb && previousID != "" && previousID != effectiveID {
 		lineageOK, err = s.survivorLineageMatches(ctx, txq, effectiveID, previousID)
@@ -330,6 +330,10 @@ func (s *Service) upsertOne(ctx context.Context, txq *queries.Queries, adv repos
 		if !lineageOK {
 			absorb = false
 		}
+	}
+	packageAdvisoryID := effectiveID
+	if !lineageOK && previousID != "" {
+		packageAdvisoryID = previousID
 	}
 
 	if lineageOK {
@@ -362,12 +366,12 @@ func (s *Service) upsertOne(ctx context.Context, txq *queries.Queries, adv repos
 			return err
 		}
 	}
-	if err := s.placePackagistPackage(ctx, txq, adv.AdvisoryID, effectiveID, adv.PackageName); err != nil {
+	if err := s.placePackagistPackage(ctx, txq, adv.AdvisoryID, packageAdvisoryID, adv.PackageName); err != nil {
 		return err
 	}
 
 	if err := txq.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
-		AdvisoryID:          effectiveID,
+		AdvisoryID:          packageAdvisoryID,
 		PackageName:         adv.PackageName,
 		PackagistAdvisoryID: &adv.AdvisoryID,
 		AffectedVersions:    affected,

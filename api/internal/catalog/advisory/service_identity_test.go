@@ -866,6 +866,14 @@ func TestSyncDoesNotMoveSuppressionOntoUnrelatedCVE(t *testing.T) {
 		names = append(names, pkg.PackageName)
 	}
 	assert.Contains(t, names, "shopware/core")
+	assert.NotContains(t, names, "shopware/storefront")
+
+	kept, err := env.Queries.ListComposerAdvisoryPackagesForAdvisory(ctx, "GHSA-evil-0001")
+	require.NoError(t, err)
+	require.Len(t, kept, 1)
+	assert.Equal(t, "shopware/storefront", kept[0].PackageName)
+	require.NotNil(t, kept[0].PackagistAdvisoryID)
+	assert.Equal(t, "PKSA-evil", *kept[0].PackagistAdvisoryID)
 }
 
 // advisoryFeedServer serves the Packagist endpoints the sync calls.
