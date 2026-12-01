@@ -41,35 +41,75 @@ func advisoryIDRank(id string) int {
 // GHSA- or PKSA-keyed row from the previous sync. Upgrading moves that row.
 // Downgrading (a feed entry that has lost its CVE) keeps the stronger id, or
 // the same sync would fork the vulnerability and then fail the unique index.
-func (s *Service) resolveAdvisoryIdentity(ctx context.Context, txq *queries.Queries, packagistID, canonicalID string, manual bool) (effectiveID, previousID string, err error) {
+func (s *Service) resolveAdvisoryIdentity(ctx context.Context, txq *queries.Queries, packagistID, canonicalID, cve, ghsa string, manual bool) (effectiveID, previousID string, absorb bool, err error) {
 	existing, err := txq.GetComposerAdvisoryPackageByPackagistID(ctx, &packagistID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return canonicalID, "", nil
+			if reused, ok := s.matchingStoredIdentity(ctx, txq, canonicalID, cve, ghsa); ok {
+				return reused, "", false, nil
+			}
+			return canonicalID, "", false, nil
 		}
-		return "", "", fmt.Errorf("lookup package %s: %w", packagistID, err)
+		return "", "", false, fmt.Errorf("lookup package %s: %w", packagistID, err)
 	}
 	previousID = existing.AdvisoryID
-	if previousID == canonicalID || manual {
-		return canonicalID, previousID, nil
+	if previousID == canonicalID {
+		return canonicalID, previousID, false, nil
 	}
 
 	holder, err := txq.GetComposerAdvisory(ctx, previousID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return canonicalID, previousID, nil
+			return canonicalID, previousID, true, nil
 		}
-		return "", "", fmt.Errorf("load advisory %s: %w", previousID, err)
+		return "", "", false, fmt.Errorf("load advisory %s: %w", previousID, err)
 	}
-	// A Shopmon or GitHub row is the stable identity shops were alerted
-	// against. Leave the PKSA there even when the feed would prefer a CVE.
+	// A PKSA already on a Shopmon or GitHub row stays there. A different
+	// manual match (a GHSA import found before the Shopmon row) must not
+	// pull the package off that holder. An upstream holder may still be
+	// absorbed into the linked manual row.
 	if holder.Origin != originUpstream {
-		return previousID, previousID, nil
+		return previousID, previousID, false, nil
 	}
-	if advisoryIDRank(canonicalID) > advisoryIDRank(previousID) {
-		return canonicalID, previousID, nil
+	// A corrected CVE is a different vulnerability. Reusing the old key would
+	// write the new CVE onto it, and the next PKSA for the old CVE would join
+	// the wrong parent. Move only this package. An omitted CVE is not a
+	// correction: the stored identity stays.
+	if cvesConflict(holder.Cve, cve) {
+		return canonicalID, previousID, false, nil
 	}
-	return previousID, previousID, nil
+	if manual || advisoryIDRank(canonicalID) > advisoryIDRank(previousID) {
+		return canonicalID, previousID, true, nil
+	}
+	return previousID, previousID, false, nil
+}
+
+// matchingStoredIdentity finds an advisory that already carries this GHSA
+// under a stronger id. A later package for the same GHSA, with no CVE yet,
+// must join that row instead of recreating the GHSA key the rekey just retired.
+func (s *Service) matchingStoredIdentity(ctx context.Context, txq *queries.Queries, canonicalID, cve, ghsa string) (string, bool) {
+	if strings.TrimSpace(ghsa) == "" {
+		return "", false
+	}
+	row, err := txq.GetComposerAdvisoryByGhsa(ctx, &ghsa)
+	if err != nil {
+		return "", false
+	}
+	if row.AdvisoryID == canonicalID || cvesConflict(row.Cve, cve) {
+		return "", false
+	}
+	if advisoryIDRank(row.AdvisoryID) < advisoryIDRank(canonicalID) {
+		return "", false
+	}
+	return row.AdvisoryID, true
+}
+
+func cvesConflict(stored *string, incoming string) bool {
+	incoming = strings.TrimSpace(incoming)
+	if stored == nil || strings.TrimSpace(*stored) == "" || incoming == "" {
+		return false
+	}
+	return !strings.EqualFold(strings.TrimSpace(*stored), incoming)
 }
 
 // absorbAdvisory folds an upstream advisory into the id the sync is keeping.

@@ -311,7 +311,7 @@ func (s *Service) upsertOne(ctx context.Context, txq *queries.Queries, adv repos
 	// CVE) still occupies the packagist_advisory_id unique index. Writing a
 	// second package row under the new id fails that index, the sync
 	// transaction rolls back, and every later run dies on the same row.
-	effectiveID, previousID, err := s.resolveAdvisoryIdentity(ctx, txq, adv.AdvisoryID, canonicalID, manual)
+	effectiveID, previousID, absorb, err := s.resolveAdvisoryIdentity(ctx, txq, adv.AdvisoryID, canonicalID, cve, ghsa, manual)
 	if err != nil {
 		return err
 	}
@@ -339,7 +339,7 @@ func (s *Service) upsertOne(ctx context.Context, txq *queries.Queries, adv repos
 			return fmt.Errorf("replace manual advisory packages %s: %w", effectiveID, err)
 		}
 	}
-	if previousID != "" && previousID != effectiveID {
+	if absorb && previousID != "" && previousID != effectiveID {
 		if err := s.absorbAdvisory(ctx, txq, previousID, effectiveID); err != nil {
 			return err
 		}

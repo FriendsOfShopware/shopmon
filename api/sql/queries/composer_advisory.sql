@@ -94,6 +94,7 @@ UPDATE composer_advisory AS dst SET
     WHEN dst.external_references = '[]'::jsonb THEN src.external_references
     ELSE dst.external_references
   END,
+  ghsa_id = COALESCE(dst.ghsa_id, src.ghsa_id),
   details_source = COALESCE(dst.details_source, src.details_source),
   details_synced_at = COALESCE(dst.details_synced_at, src.details_synced_at),
   github_synced_at = COALESCE(dst.github_synced_at, src.github_synced_at),
@@ -117,6 +118,7 @@ UPDATE composer_advisory AS dst SET
   enriched_at = COALESCE(dst.enriched_at, src.enriched_at),
   enriched_by = COALESCE(dst.enriched_by, src.enriched_by),
   is_visible = CASE
+    WHEN NOT dst.is_visible THEN false
     WHEN dst.enriched_at IS NULL AND (src.enriched_at IS NOT NULL OR NOT src.is_visible)
       THEN src.is_visible
     ELSE dst.is_visible
@@ -498,7 +500,25 @@ UPDATE advisory_suppression SET revoked_at = NOW()
 WHERE advisory_id = ANY(sqlc.arg('advisory_ids')::text[])
   AND revoked_at IS NULL AND expires_at <= NOW();
 
+-- A permanent acknowledgement outlives any expiry, and a later expiry outlives
+-- an earlier one. Extend the survivor before the move so a shorter row on the
+-- survivor cannot discard a longer one on the advisory being retired.
 -- name: MergeActiveAdvisorySuppressions :exec
+WITH extended AS (
+  UPDATE advisory_suppression dst
+  SET expires_at = src.expires_at
+  FROM advisory_suppression src
+  WHERE dst.advisory_id = $1
+    AND src.advisory_id = $2
+    AND dst.revoked_at IS NULL
+    AND src.revoked_at IS NULL
+    AND dst.shop_id = src.shop_id
+    AND dst.environment_id IS NOT DISTINCT FROM src.environment_id
+    AND (
+      (src.expires_at IS NULL AND dst.expires_at IS NOT NULL)
+      OR (dst.expires_at IS NOT NULL AND src.expires_at IS NOT NULL AND src.expires_at > dst.expires_at)
+    )
+)
 UPDATE advisory_suppression s SET advisory_id = $1
 WHERE s.advisory_id = $2
   AND s.revoked_at IS NULL

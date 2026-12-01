@@ -418,8 +418,262 @@ func TestSyncRelocatesPackageWhenPackagistIDChangesName(t *testing.T) {
 	assert.Equal(t, 1, n)
 }
 
+// A GHSA stored on the old row must survive a CVE rekey even when the feed no
+// longer repeats it, and a later package that only knows the GHSA must join
+// the CVE row instead of recreating the retired key.
+func TestSyncKeepsGHSAAndJoinsSiblingPackage(t *testing.T) {
+	env := testutil.Setup(t)
+	ctx := context.Background()
+
+	_, err := env.Pool.Exec(ctx, `
+		INSERT INTO composer_advisory (advisory_id, title, ghsa_id, origin)
+		VALUES ('GHSA-sib-0001', 'Sibling issue', 'GHSA-sib-0001', 'upstream')
+	`)
+	require.NoError(t, err)
+	require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+		AdvisoryID:          "GHSA-sib-0001",
+		PackageName:         "shopware/core",
+		PackagistAdvisoryID: new("PKSA-sib-a"),
+		AffectedVersions:    ">=6.7.0.0,<6.7.10.1",
+	}))
+
+	feed := []map[string]any{
+		{
+			"advisoryId": "PKSA-sib-a", "packageName": "shopware/core",
+			"title": "Sibling issue", "cve": "CVE-2026-9500",
+			"affectedVersions": ">=6.7.0.0,<6.7.10.1", "severity": "high",
+			"reportedAt": "2026-10-01 12:00:00",
+		},
+	}
+	server := advisoryFeedServer(t, &feed)
+	svc := catalogadvisory.NewServiceWithClient(env.Pool, env.Queries, server.URL, server.Client())
+	require.NoError(t, svc.Sync(ctx))
+
+	row, err := env.Queries.GetComposerAdvisory(ctx, "CVE-2026-9500")
+	require.NoError(t, err)
+	require.NotNil(t, row.GhsaID)
+	assert.Equal(t, "GHSA-sib-0001", *row.GhsaID)
+
+	feed = []map[string]any{
+		{
+			"advisoryId": "PKSA-sib-b", "packageName": "shopware/storefront",
+			"title": "Sibling issue", "affectedVersions": ">=6.7.0.0,<6.7.9.0",
+			"severity": "high", "reportedAt": "2026-10-01 12:00:00",
+			"sources": []map[string]string{{"name": "GitHub", "remoteId": "GHSA-sib-0001"}},
+		},
+	}
+	require.NoError(t, svc.Sync(ctx))
+
+	_, err = env.Queries.GetComposerAdvisory(ctx, "GHSA-sib-0001")
+	assert.ErrorIs(t, err, pgx.ErrNoRows)
+	pkgs, err := env.Queries.ListComposerAdvisoryPackagesForAdvisory(ctx, "CVE-2026-9500")
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, pkg := range pkgs {
+		require.NotNil(t, pkg.PackagistAdvisoryID)
+		got[pkg.PackageName] = *pkg.PackagistAdvisoryID
+	}
+	assert.Equal(t, map[string]string{
+		"shopware/core":       "PKSA-sib-a",
+		"shopware/storefront": "PKSA-sib-b",
+	}, got)
+}
+
+// A PKSA whose CVE is corrected must not overwrite the old CVE row. The other
+// packages of that CVE stay where they are.
+func TestSyncDoesNotMergeConflictingCVEs(t *testing.T) {
+	env := testutil.Setup(t)
+	ctx := context.Background()
+
+	require.NoError(t, env.Queries.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
+		AdvisoryID: "CVE-2026-9601",
+		Title:      "First CVE",
+		Cve:        new("CVE-2026-9601"),
+		Sources:    []byte(`[]`),
+	}))
+	require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+		AdvisoryID: "CVE-2026-9601", PackageName: "shopware/core",
+		PackagistAdvisoryID: new("PKSA-conf-a"), AffectedVersions: ">=6.7.0.0,<6.7.10.1",
+	}))
+	require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+		AdvisoryID: "CVE-2026-9601", PackageName: "shopware/storefront",
+		PackagistAdvisoryID: new("PKSA-conf-b"), AffectedVersions: ">=6.7.0.0,<6.7.9.0",
+	}))
+
+	feed := []map[string]any{
+		{
+			"advisoryId": "PKSA-conf-a", "packageName": "shopware/core",
+			"title": "Corrected CVE", "cve": "CVE-2026-9602",
+			"affectedVersions": ">=6.7.0.0,<6.7.10.1", "severity": "high",
+			"reportedAt": "2026-10-01 12:00:00",
+		},
+	}
+	server := advisoryFeedServer(t, &feed)
+	svc := catalogadvisory.NewServiceWithClient(env.Pool, env.Queries, server.URL, server.Client())
+	require.NoError(t, svc.Sync(ctx))
+
+	old, err := env.Queries.GetComposerAdvisory(ctx, "CVE-2026-9601")
+	require.NoError(t, err)
+	require.NotNil(t, old.Cve)
+	assert.Equal(t, "CVE-2026-9601", *old.Cve)
+	oldPkgs, err := env.Queries.ListComposerAdvisoryPackagesForAdvisory(ctx, "CVE-2026-9601")
+	require.NoError(t, err)
+	require.Len(t, oldPkgs, 1)
+	assert.Equal(t, "shopware/storefront", oldPkgs[0].PackageName)
+
+	newPkgs, err := env.Queries.ListComposerAdvisoryPackagesForAdvisory(ctx, "CVE-2026-9602")
+	require.NoError(t, err)
+	require.Len(t, newPkgs, 1)
+	assert.Equal(t, "shopware/core", newPkgs[0].PackageName)
+	require.NotNil(t, newPkgs[0].PackagistAdvisoryID)
+	assert.Equal(t, "PKSA-conf-a", *newPkgs[0].PackagistAdvisoryID)
+}
+
+// A hidden Shopmon advisory has no enriched_at. Absorbing a visible upstream
+// row must not publish it. A permanent acknowledgement on the upstream row
+// must also outlive a shorter one already stored on the Shopmon row.
+func TestSyncKeepsHiddenAdvisoryAndLongerSuppression(t *testing.T) {
+	env := testutil.Setup(t)
+	ctx := context.Background()
+
+	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
+	env.SeedOrganization(t, "org-1", "Org One", "org-one", "user-1")
+	shopID := env.SeedShop(t, "org-1", "Shop One")
+
+	_, err := env.Queries.InsertManualAdvisory(ctx, queries.InsertManualAdvisoryParams{
+		AdvisoryID:         "SHOPMON-2026-0091",
+		Title:              "Hidden early warning",
+		Cve:                new("CVE-2026-9700"),
+		Severity:           new("high"),
+		Sources:            []byte(`[]`),
+		Cwes:               []byte("[]"),
+		ExternalReferences: []byte("[]"),
+		IsVisible:          false,
+		AffectedComponents: []string{},
+		Tags:               []string{},
+		Origin:             "shopmon",
+		CreatedBy:          new("user-1"),
+	})
+	require.NoError(t, err)
+	require.NoError(t, env.Queries.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
+		AdvisoryID: "CVE-2026-9700",
+		Title:      "Upstream title",
+		Cve:        new("CVE-2026-9700"),
+		Sources:    []byte(`[]`),
+	}))
+	_, err = env.Pool.Exec(ctx, `
+		UPDATE composer_advisory
+		SET enriched_at = NOW(), summary = 'upstream summary', is_visible = true
+		WHERE advisory_id = 'CVE-2026-9700'
+	`)
+	require.NoError(t, err)
+	require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+		AdvisoryID: "CVE-2026-9700", PackageName: "shopware/core",
+		PackagistAdvisoryID: new("PKSA-hide-1"), AffectedVersions: ">=6.7.0.0,<6.7.10.1",
+	}))
+	_, err = env.Pool.Exec(ctx, `
+		INSERT INTO advisory_suppression (organization_id, shop_id, advisory_id, reason, expires_at, created_by)
+		VALUES
+			('org-1', $1, 'SHOPMON-2026-0091', 'short', NOW() + INTERVAL '1 day', 'user-1'),
+			('org-1', $1, 'CVE-2026-9700', 'permanent', NULL, 'user-1')
+	`, shopID)
+	require.NoError(t, err)
+
+	feed := []map[string]any{
+		{
+			"advisoryId": "PKSA-hide-1", "packageName": "shopware/core",
+			"title": "Upstream title", "cve": "CVE-2026-9700",
+			"affectedVersions": ">=6.7.0.0,<6.7.10.1", "severity": "high",
+			"reportedAt": "2026-10-01 12:00:00",
+		},
+	}
+	server := advisoryFeedServer(t, &feed)
+	svc := catalogadvisory.NewServiceWithClient(env.Pool, env.Queries, server.URL, server.Client())
+	require.NoError(t, svc.Sync(ctx))
+
+	row, err := env.Queries.GetComposerAdvisory(ctx, "SHOPMON-2026-0091")
+	require.NoError(t, err)
+	assert.False(t, row.IsVisible)
+
+	var expiresNull bool
+	err = env.Pool.QueryRow(ctx, `
+		SELECT expires_at IS NULL
+		FROM advisory_suppression
+		WHERE advisory_id = 'SHOPMON-2026-0091' AND revoked_at IS NULL
+	`).Scan(&expiresNull)
+	require.NoError(t, err)
+	assert.True(t, expiresNull, "the permanent acknowledgement replaces the shorter one")
+}
+
+// A PKSA already on a Shopmon row must stay there when the feed also matches
+// a different GitHub import. The manual lookup orders by advisory id, so the
+// GHSA row would otherwise win.
+func TestSyncKeepsExistingManualHolder(t *testing.T) {
+	env := testutil.Setup(t)
+	ctx := context.Background()
+
+	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
+	_, err := env.Queries.InsertManualAdvisory(ctx, queries.InsertManualAdvisoryParams{
+		AdvisoryID:         "SHOPMON-2026-0092",
+		Title:              "Shopmon holder",
+		Cve:                new("CVE-2026-9800"),
+		Severity:           new("high"),
+		Sources:            []byte(`[]`),
+		Cwes:               []byte("[]"),
+		ExternalReferences: []byte("[]"),
+		IsVisible:          true,
+		AffectedComponents: []string{},
+		Tags:               []string{},
+		Origin:             "shopmon",
+		CreatedBy:          new("user-1"),
+	})
+	require.NoError(t, err)
+	require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+		AdvisoryID: "SHOPMON-2026-0092", PackageName: "shopware/core",
+		PackagistAdvisoryID: new("PKSA-hold-1"), AffectedVersions: ">=6.7.0.0,<6.7.10.1",
+	}))
+	_, err = env.Queries.InsertManualAdvisory(ctx, queries.InsertManualAdvisoryParams{
+		AdvisoryID:         "GHSA-hold-0001",
+		Title:              "GitHub import",
+		GhsaID:             new("GHSA-hold-0001"),
+		Severity:           new("high"),
+		Sources:            []byte(`[]`),
+		Cwes:               []byte("[]"),
+		ExternalReferences: []byte("[]"),
+		IsVisible:          true,
+		AffectedComponents: []string{},
+		Tags:               []string{},
+		Origin:             "github",
+		CreatedBy:          new("user-1"),
+	})
+	require.NoError(t, err)
+
+	feed := []map[string]any{
+		{
+			"advisoryId": "PKSA-hold-1", "packageName": "shopware/core",
+			"title": "Upstream title", "cve": "CVE-2026-9800",
+			"affectedVersions": ">=6.7.0.0,<6.7.10.1", "severity": "high",
+			"reportedAt": "2026-10-01 12:00:00",
+			"sources":    []map[string]string{{"name": "GitHub", "remoteId": "GHSA-hold-0001"}},
+		},
+	}
+	server := advisoryFeedServer(t, &feed)
+	svc := catalogadvisory.NewServiceWithClient(env.Pool, env.Queries, server.URL, server.Client())
+	require.NoError(t, svc.Sync(ctx))
+
+	pkgs, err := env.Queries.ListComposerAdvisoryPackagesForAdvisory(ctx, "SHOPMON-2026-0092")
+	require.NoError(t, err)
+	require.Len(t, pkgs, 1)
+	require.NotNil(t, pkgs[0].PackagistAdvisoryID)
+	assert.Equal(t, "PKSA-hold-1", *pkgs[0].PackagistAdvisoryID)
+	githubPkgs, err := env.Queries.ListComposerAdvisoryPackagesForAdvisory(ctx, "GHSA-hold-0001")
+	require.NoError(t, err)
+	assert.Empty(t, githubPkgs)
+}
+
 // upsertAll writes every advisory in one transaction. A failure on a later
-// row must not leave the earlier rows of that run committed.
+// row must not leave the earlier rows of that run committed, including a
+// rekey of a row that was already stored.
 func TestSyncRollsBackWhenPackageUpsertFails(t *testing.T) {
 	env := testutil.Setup(t)
 	ctx := context.Background()
@@ -455,12 +709,13 @@ func TestSyncRollsBackWhenPackageUpsertFails(t *testing.T) {
 
 	feed := []map[string]any{
 		{
-			"advisoryId": "PKSA-keep-new", "packageName": "shopware/storefront",
-			"title": "should roll back", "affectedVersions": ">=1.0.0,<2.0.0",
-			"severity": "low", "reportedAt": "2026-10-02 00:00:00",
+			"advisoryId": "PKSA-keep-old", "packageName": "shopware/core",
+			"title": "already stored", "cve": "CVE-2026-7777",
+			"affectedVersions": ">=1.0.0,<2.0.0", "severity": "low",
+			"reportedAt": "2026-10-02 00:00:00",
 		},
 		{
-			"advisoryId": "PKSA-boom", "packageName": "shopware/storefront",
+			"advisoryId": "PKSA-boom", "packageName": "shopware/core",
 			"title": "boom", "affectedVersions": ">=1.0.0,<2.0.0",
 			"severity": "low", "reportedAt": "2026-10-03 00:00:00",
 		},
@@ -473,8 +728,12 @@ func TestSyncRollsBackWhenPackageUpsertFails(t *testing.T) {
 
 	_, err = env.Queries.GetComposerAdvisory(ctx, "PKSA-keep-old")
 	require.NoError(t, err)
-	_, err = env.Queries.GetComposerAdvisory(ctx, "PKSA-keep-new")
-	assert.ErrorIs(t, err, pgx.ErrNoRows, "an advisory written earlier in the failed run is not committed")
+	kept, err := env.Queries.ListComposerAdvisoryPackagesForAdvisory(ctx, "PKSA-keep-old")
+	require.NoError(t, err)
+	require.Len(t, kept, 1)
+	assert.Equal(t, "shopware/core", kept[0].PackageName)
+	_, err = env.Queries.GetComposerAdvisory(ctx, "CVE-2026-7777")
+	assert.ErrorIs(t, err, pgx.ErrNoRows, "a rekey started in the failed run is not committed")
 	_, err = env.Queries.GetComposerAdvisory(ctx, "PKSA-boom")
 	assert.ErrorIs(t, err, pgx.ErrNoRows)
 
