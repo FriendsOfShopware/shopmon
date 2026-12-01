@@ -150,10 +150,14 @@ func classifyAttemptError(ctx context.Context, log *slog.Logger, recordID string
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) && (lastStatus >= 500 || status >= 500) {
 		return deadlineExhausted(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, preflight)
 	}
+	// An HTTP response keeps its own classification. 408 and 429 stay
+	// retryable, and other 4xx stay unrecoverable. Only a missing response
+	// is a connection failure.
+	if status != 0 {
+		annotateUpstream(ctx, recordID, status, attempt, preflight)
+		return nil
+	}
 	if ctx.Err() != nil {
-		if status != 0 {
-			annotateUpstream(ctx, recordID, status, attempt, preflight)
-		}
 		return nil
 	}
 	return transportAfterUpstreamFailure(ctx, log, recordID, lastStatus, lastDuration, attempt, priorPreflight)

@@ -525,6 +525,35 @@ func TestDeadlineSkipsAnotherPreflight(t *testing.T) {
 	assert.Zero(t, repo.inserted)
 }
 
+func TestRetryableStatusAfterUpstreamFailureStaysRetryable(t *testing.T) {
+	var posts int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveHealthz(w, r) {
+			return
+		}
+		posts++
+		if posts == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer upstream.Close()
+
+	repo := &repositoryStub{environments: []queries.GetEnvironmentsWithSitespeedEnabledRow{{ID: 1, Url: "https://shop.example/private-path"}}}
+	svc := NewService(repo, &config.Config{SitespeedEndpoint: upstream.URL, SitespeedAPIKey: "api-key-secret"})
+	svc.sleep = func(context.Context, time.Duration) error { return nil }
+
+	err := svc.Scrape(context.Background(), 1)
+
+	require.Error(t, err)
+	assert.Equal(t, 2, posts)
+	assert.False(t, goqueue.IsUnrecoverable(err))
+	assert.NotErrorIs(t, err, errUpstreamExhausted)
+	assert.Contains(t, err.Error(), "HTTP 429")
+	assert.Zero(t, repo.inserted)
+}
+
 func TestTransportErrorAfterHTTP500EndsMeasurement(t *testing.T) {
 	const shopURL = "https://shop.example/private-path"
 	var healthz int
