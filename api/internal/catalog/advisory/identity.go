@@ -45,7 +45,11 @@ func (s *Service) resolveAdvisoryIdentity(ctx context.Context, txq *queries.Quer
 	existing, err := txq.GetComposerAdvisoryPackageByPackagistID(ctx, &packagistID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			if reused, ok := s.matchingStoredIdentity(ctx, txq, canonicalID, cve, ghsa); ok {
+			reused, ok, lookupErr := s.matchingStoredIdentity(ctx, txq, canonicalID, cve, ghsa)
+			if lookupErr != nil {
+				return "", "", false, lookupErr
+			}
+			if ok {
 				return reused, "", false, nil
 			}
 			return canonicalID, "", false, nil
@@ -87,21 +91,24 @@ func (s *Service) resolveAdvisoryIdentity(ctx context.Context, txq *queries.Quer
 // matchingStoredIdentity finds an advisory that already carries this GHSA
 // under a stronger id. A later package for the same GHSA, with no CVE yet,
 // must join that row instead of recreating the GHSA key the rekey just retired.
-func (s *Service) matchingStoredIdentity(ctx context.Context, txq *queries.Queries, canonicalID, cve, ghsa string) (string, bool) {
+func (s *Service) matchingStoredIdentity(ctx context.Context, txq *queries.Queries, canonicalID, cve, ghsa string) (string, bool, error) {
 	if strings.TrimSpace(ghsa) == "" {
-		return "", false
+		return "", false, nil
 	}
 	row, err := txq.GetComposerAdvisoryByGhsa(ctx, &ghsa)
 	if err != nil {
-		return "", false
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("lookup ghsa %s: %w", ghsa, err)
 	}
 	if row.AdvisoryID == canonicalID || cvesConflict(row.Cve, cve) {
-		return "", false
+		return "", false, nil
 	}
 	if advisoryIDRank(row.AdvisoryID) < advisoryIDRank(canonicalID) {
-		return "", false
+		return "", false, nil
 	}
-	return row.AdvisoryID, true
+	return row.AdvisoryID, true, nil
 }
 
 // sameAdvisoryLineage reports whether retired's shop state belongs on survivor.
