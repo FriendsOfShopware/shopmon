@@ -227,6 +227,142 @@ func TestSyncAbsorbsUpstreamRowIntoLinkedShopmonAdvisory(t *testing.T) {
 	assert.Equal(t, []string{"SHOPMON-2026-0090"}, notified)
 }
 
+// A manual advisory and an upstream advisory can cover the same packages.
+// Placeholders must not collide with the upstream rows: a package this fetch
+// does not mention has to keep the PKSA and range already stored for it.
+func TestSyncKeepsUpstreamPackagesOutsideTheFetch(t *testing.T) {
+	env := testutil.Setup(t)
+	ctx := context.Background()
+
+	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
+	_, err := env.Queries.InsertManualAdvisory(ctx, queries.InsertManualAdvisoryParams{
+		AdvisoryID:         "GHSA-keep-0001",
+		Title:              "Imported early",
+		GhsaID:             new("GHSA-keep-0001"),
+		Severity:           new("high"),
+		Sources:            []byte(`[]`),
+		Cwes:               []byte("[]"),
+		ExternalReferences: []byte("[]"),
+		IsVisible:          true,
+		AffectedComponents: []string{},
+		Tags:               []string{},
+		Origin:             "github",
+		CreatedBy:          new("user-1"),
+	})
+	require.NoError(t, err)
+	for _, pkg := range []string{"shopware/core", "shopware/storefront"} {
+		require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+			AdvisoryID:       "GHSA-keep-0001",
+			PackageName:      pkg,
+			AffectedVersions: ">=6.7.0.0,<6.7.10.1",
+		}))
+	}
+
+	require.NoError(t, env.Queries.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
+		AdvisoryID: "CVE-2026-9030",
+		Title:      "Upstream title",
+		Cve:        new("CVE-2026-9030"),
+		GhsaID:     new("GHSA-keep-0001"),
+		Sources:    []byte(`[]`),
+	}))
+	require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+		AdvisoryID:          "CVE-2026-9030",
+		PackageName:         "shopware/core",
+		PackagistAdvisoryID: new("PKSA-keep-a"),
+		AffectedVersions:    ">=6.7.0.0,<6.7.10.1",
+	}))
+	require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+		AdvisoryID:          "CVE-2026-9030",
+		PackageName:         "shopware/storefront",
+		PackagistAdvisoryID: new("PKSA-keep-b"),
+		AffectedVersions:    ">=6.7.0.0,<6.7.9.0",
+	}))
+
+	feed := []map[string]any{
+		{
+			"advisoryId": "PKSA-keep-a", "packageName": "shopware/core",
+			"title": "Upstream title", "cve": "CVE-2026-9030",
+			"affectedVersions": ">=6.7.0.0,<6.7.10.1", "severity": "high",
+			"reportedAt": "2026-10-01 12:00:00",
+			"sources":    []map[string]string{{"name": "GitHub", "remoteId": "GHSA-keep-0001"}},
+		},
+	}
+	server := advisoryFeedServer(t, &feed)
+	svc := catalogadvisory.NewServiceWithClient(env.Pool, env.Queries, server.URL, server.Client())
+	require.NoError(t, svc.Sync(ctx))
+
+	_, err = env.Queries.GetComposerAdvisory(ctx, "CVE-2026-9030")
+	assert.ErrorIs(t, err, pgx.ErrNoRows)
+
+	pkgs, err := env.Queries.ListComposerAdvisoryPackagesForAdvisory(ctx, "GHSA-keep-0001")
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, pkg := range pkgs {
+		require.NotNil(t, pkg.PackagistAdvisoryID)
+		got[pkg.PackageName] = *pkg.PackagistAdvisoryID
+	}
+	assert.Equal(t, map[string]string{
+		"shopware/core":       "PKSA-keep-a",
+		"shopware/storefront": "PKSA-keep-b",
+	}, got)
+}
+
+// GitHub details copied onto a newly assigned CVE are a fallback. The CVE must
+// stay in the NVD queue; copying details_synced_at would exclude it forever.
+func TestSyncLeavesRekeyedCVEPendingNVD(t *testing.T) {
+	env := testutil.Setup(t)
+	ctx := context.Background()
+
+	_, err := env.Pool.Exec(ctx, `
+		INSERT INTO composer_advisory (
+			advisory_id, title, ghsa_id, summary, details_source,
+			details_synced_at, github_synced_at, origin
+		) VALUES (
+			'GHSA-nvd-0001', 'GitHub first', 'GHSA-nvd-0001', 'github summary', 'github',
+			NOW(), NOW(), 'upstream'
+		)
+	`)
+	require.NoError(t, err)
+	require.NoError(t, env.Queries.UpsertComposerAdvisoryPackage(ctx, queries.UpsertComposerAdvisoryPackageParams{
+		AdvisoryID:          "GHSA-nvd-0001",
+		PackageName:         "shopware/core",
+		PackagistAdvisoryID: new("PKSA-nvd-1"),
+		AffectedVersions:    ">=6.7.0.0,<6.7.10.1",
+	}))
+
+	feed := []map[string]any{
+		{
+			"advisoryId": "PKSA-nvd-1", "packageName": "shopware/core",
+			"title": "GitHub first", "cve": "CVE-2026-9100",
+			"affectedVersions": ">=6.7.0.0,<6.7.10.1", "severity": "high",
+			"reportedAt": "2026-10-01 12:00:00",
+			"sources":    []map[string]string{{"name": "GitHub", "remoteId": "GHSA-nvd-0001"}},
+		},
+	}
+	server := advisoryFeedServer(t, &feed)
+	svc := catalogadvisory.NewServiceWithClient(env.Pool, env.Queries, server.URL, server.Client())
+	require.NoError(t, svc.Sync(ctx))
+
+	row, err := env.Queries.GetComposerAdvisory(ctx, "CVE-2026-9100")
+	require.NoError(t, err)
+	require.NotNil(t, row.Summary)
+	assert.Equal(t, "github summary", *row.Summary)
+	require.NotNil(t, row.DetailsSource)
+	assert.Equal(t, "github", *row.DetailsSource)
+	assert.True(t, row.DetailsSyncedAt.Valid, "copied GitHub details stay in place until NVD replaces them")
+	assert.True(t, row.GithubSyncedAt.Valid)
+
+	pending, err := env.Queries.ListComposerAdvisoryCvePendingDetails(ctx, 10)
+	require.NoError(t, err)
+	var ids []string
+	for _, id := range pending {
+		if id != nil {
+			ids = append(ids, *id)
+		}
+	}
+	assert.Contains(t, ids, "CVE-2026-9100")
+}
+
 // Packagist can rename the package on an existing PKSA. The primary key is
 // (advisory_id, package_name), so the upsert does not see the old row and the
 // packagist id unique index rejects the new one.

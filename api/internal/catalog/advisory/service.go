@@ -331,14 +331,17 @@ func (s *Service) upsertOne(ctx context.Context, txq *queries.Queries, adv repos
 	}
 	// Lock/update the parent before touching its packages, matching the order
 	// used by admin edits and linking to avoid deadlocks with content saves.
-	if previousID != "" && previousID != effectiveID {
-		if err := s.absorbAdvisory(ctx, txq, previousID, effectiveID); err != nil {
-			return err
-		}
-	}
+	// Manual placeholders have no PKSA. They must go before the upstream rows
+	// move, or a placeholder for a package this fetch does not mention collides
+	// with the synced row, both are deleted, and that package's coverage is gone.
 	if manual {
 		if err := txq.DeleteManualComposerAdvisoryPackages(ctx, effectiveID); err != nil {
 			return fmt.Errorf("replace manual advisory packages %s: %w", effectiveID, err)
+		}
+	}
+	if previousID != "" && previousID != effectiveID {
+		if err := s.absorbAdvisory(ctx, txq, previousID, effectiveID); err != nil {
+			return err
 		}
 	}
 	if err := s.placePackagistPackage(ctx, txq, adv.AdvisoryID, effectiveID, adv.PackageName); err != nil {

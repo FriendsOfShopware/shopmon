@@ -911,7 +911,7 @@ const listComposerAdvisoryCvePendingDetails = `-- name: ListComposerAdvisoryCveP
 SELECT cve
 FROM composer_advisory
 WHERE cve IS NOT NULL AND cve <> ''
-  AND details_synced_at IS NULL
+  AND (details_synced_at IS NULL OR details_source = 'github')
 GROUP BY cve
 ORDER BY MIN(details_attempted_at) ASC NULLS FIRST, cve
 LIMIT $1
@@ -919,6 +919,10 @@ LIMIT $1
 
 // Least-recently-attempted first: a fetch that keeps failing drifts to the
 // back of the queue instead of occupying the whole batch every run.
+// GitHub-sourced rows stay queued after a CVE arrives. Their text is the
+// fallback until NVD, which is preferred for CVE descriptions, replaces it.
+// Clearing details_synced_at instead would also reopen the GitHub pass and
+// let that refetch wipe the fallback.
 func (q *Queries) ListComposerAdvisoryCvePendingDetails(ctx context.Context, limit int32) ([]*string, error) {
 	rows, err := q.db.Query(ctx, listComposerAdvisoryCvePendingDetails, limit)
 	if err != nil {
@@ -1553,7 +1557,7 @@ UPDATE composer_advisory SET
   details_synced_at = NOW(),
   updated_at = NOW()
 WHERE cve = $1
-  AND (details_synced_at IS NULL OR details_source = $8)
+  AND (details_synced_at IS NULL OR details_source = $8 OR details_source = 'github')
 `
 
 type UpdateComposerAdvisoryDetailsByCveParams struct {
@@ -1569,6 +1573,8 @@ type UpdateComposerAdvisoryDetailsByCveParams struct {
 
 // The WHERE guards stop one identifier's fetch from clobbering sibling rows
 // that share the cve/ghsa but were already enriched from another source.
+// GitHub is the exception on the CVE path: NVD is the preferred description
+// once a CVE exists, including after a GHSA-only row is rekeyed onto that CVE.
 func (q *Queries) UpdateComposerAdvisoryDetailsByCve(ctx context.Context, arg UpdateComposerAdvisoryDetailsByCveParams) error {
 	_, err := q.db.Exec(ctx, updateComposerAdvisoryDetailsByCve,
 		arg.Cve,
