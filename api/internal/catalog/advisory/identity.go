@@ -111,9 +111,7 @@ func (s *Service) matchingStoredIdentity(ctx context.Context, txq *queries.Queri
 	return row.AdvisoryID, true, nil
 }
 
-// sameAdvisoryLineage reports whether retired's shop state belongs on survivor.
-// A survivor with no packages was created for this rekey. An existing advisory
-// is the same vulnerability only when both rows already name the same GHSA.
+// survivorLineageMatches reports whether retired's shop state belongs on survivor.
 func (s *Service) survivorLineageMatches(ctx context.Context, txq *queries.Queries, survivorID, retiredID string) (bool, error) {
 	survivor, err := txq.GetComposerAdvisory(ctx, survivorID)
 	if err != nil {
@@ -137,7 +135,10 @@ func (s *Service) survivorLineageMatches(ctx context.Context, txq *queries.Queri
 }
 
 func sameAdvisoryLineage(survivor, retired queries.ComposerAdvisory, survivorPackages int32) bool {
-	if survivorPackages == 0 {
+	// A Shopmon or GitHub survivor was selected by an explicit CVE or GHSA
+	// link. An empty upstream row was created for this rekey. An existing
+	// upstream advisory is the same vulnerability only when the GHSAs agree.
+	if survivor.Origin != originUpstream || survivorPackages == 0 {
 		return true
 	}
 	return ghsasEqual(survivor.GhsaID, retired.GhsaID)

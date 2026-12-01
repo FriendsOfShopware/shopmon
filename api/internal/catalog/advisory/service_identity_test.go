@@ -851,6 +851,14 @@ func TestSyncDoesNotMoveSuppressionOntoUnrelatedCVE(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 0, n, "the unrelated acknowledgement must not hide the real CVE")
 
+	_, err = env.Queries.GetComposerAdvisory(ctx, "GHSA-evil-0001")
+	require.NoError(t, err, "an unproven link must not delete the advisory the shop acknowledged")
+	err = env.Pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM advisory_suppression WHERE advisory_id = 'GHSA-evil-0001' AND revoked_at IS NULL
+	`).Scan(&n)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+
 	core, err := env.Queries.ListComposerAdvisoryPackagesForAdvisory(ctx, "CVE-2026-9920")
 	require.NoError(t, err)
 	var names []string
