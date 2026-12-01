@@ -430,6 +430,77 @@ func TestMissingHealthzStillRunsAnalysis(t *testing.T) {
 	assert.Equal(t, 1, repo.inserted)
 }
 
+func TestDeadlineSkipsAnotherSlowAnalysis(t *testing.T) {
+	const shopURL = "https://shop.example/private-path"
+	var posts int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveHealthz(w, r) {
+			return
+		}
+		posts++
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("secret upstream body"))
+	}))
+	defer upstream.Close()
+
+	repo := &repositoryStub{environments: []queries.GetEnvironmentsWithSitespeedEnabledRow{{ID: 3, Url: shopURL}}}
+	svc := NewService(repo, &config.Config{SitespeedEndpoint: upstream.URL, SitespeedAPIKey: "api-key-secret", SitespeedPrefix: "prod-"})
+	svc.sleep = func(context.Context, time.Duration) error { return nil }
+
+	// Shorter than a full analysis timeout, long enough for one fast 500.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	logs := captureLogs(t)
+	err := svc.Scrape(ctx, 3)
+
+	require.Error(t, err)
+	assert.Equal(t, 1, posts)
+	assert.True(t, goqueue.IsUnrecoverable(err))
+	assert.ErrorIs(t, err, errUpstreamExhausted)
+	assert.NotErrorIs(t, err, context.DeadlineExceeded)
+	assert.Contains(t, err.Error(), "after 1 attempts")
+	text := logs.String()
+	assert.Contains(t, text, "sitespeed measurement failed")
+	assert.Contains(t, text, "attempts=1")
+	assert.Contains(t, text, "preflight=false")
+	assert.NotContains(t, text, shopURL)
+	assert.NotContains(t, text, "secret upstream body")
+	assert.Zero(t, repo.inserted)
+}
+
+func TestDeadlineSkipsAnotherPreflight(t *testing.T) {
+	var healthzCalls int
+	var posts int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			healthzCalls++
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		posts++
+	}))
+	defer upstream.Close()
+
+	repo := &repositoryStub{environments: []queries.GetEnvironmentsWithSitespeedEnabledRow{{ID: 5, Url: "https://shop.example/private-path"}}}
+	svc := NewService(repo, &config.Config{SitespeedEndpoint: upstream.URL, SitespeedAPIKey: "api-key-secret", SitespeedPrefix: "prod-"})
+	svc.sleep = func(context.Context, time.Duration) error { return nil }
+
+	// Less than the next health-check timeout once the first 503 has returned.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	logs := captureLogs(t)
+	err := svc.Scrape(ctx, 5)
+
+	require.Error(t, err)
+	assert.Equal(t, 1, healthzCalls)
+	assert.Zero(t, posts)
+	assert.True(t, goqueue.IsUnrecoverable(err))
+	assert.ErrorIs(t, err, errUpstreamExhausted)
+	assert.Contains(t, logs.String(), "preflight=true")
+	assert.Contains(t, logs.String(), "sitespeed measurement failed")
+	assert.Zero(t, repo.inserted)
+}
+
 func serveHealthz(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path != "/healthz" {
 		return false

@@ -32,6 +32,12 @@ const (
 	upstreamBaseDelay   = 15 * time.Second
 	upstreamMaxDelay    = 60 * time.Second
 	preflightTimeout    = 5 * time.Second
+	// analysisTimeout matches the sitespeed service's default analysis limit.
+	// The worker cancels a handler after 10 minutes, which cannot hold four
+	// full analyses plus the backoff. Another try is skipped when the
+	// remaining deadline cannot cover it, so a retryable timeout does not
+	// start a fresh four-attempt budget on the next delivery.
+	analysisTimeout = 300 * time.Second
 )
 
 // errUpstreamExhausted is a transient sitespeed HTTP failure whose retry
@@ -42,16 +48,20 @@ var errUpstreamExhausted = errors.New("sitespeed upstream retries exhausted")
 func (s *Service) callSitespeed(ctx context.Context, log *slog.Logger, environmentID int32, recordID string, reqBody []byte) (*http.Response, error) {
 	endpoint := fmt.Sprintf("%s/api/result/%s", s.cfg.SitespeedEndpoint, recordID)
 	preflightClient := newSitespeedClient(preflightTimeout)
-	analysisClient := newSitespeedClient(300 * time.Second)
+	analysisClient := newSitespeedClient(analysisTimeout)
 
 	var lastStatus int
 	var lastDuration time.Duration
 	failedPreflight := false
 	for attempt := 1; attempt <= upstreamMaxAttempts; attempt++ {
+		if attempt > 1 && !attemptFits(ctx, failedPreflight) {
+			return nil, upstreamExhausted(ctx, log, recordID, lastStatus, lastDuration, attempt-1, failedPreflight)
+		}
+
 		proceed, status, duration, err := s.preflightSitespeed(ctx, preflightClient, log, attempt)
 		if err != nil {
-			if status != 0 {
-				annotateUpstream(ctx, recordID, status, attempt, true)
+			if stopped, stopErr := deadlineExhausted(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, true, err); stopped {
+				return nil, stopErr
 			}
 			return nil, err
 		}
@@ -61,7 +71,9 @@ func (s *Service) callSitespeed(ctx context.Context, log *slog.Logger, environme
 				break
 			}
 			if err := s.pause(ctx, log, status, attempt); err != nil {
-				annotateUpstream(ctx, recordID, status, attempt, true)
+				if stopped, stopErr := deadlineExhausted(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, true, err); stopped {
+					return nil, stopErr
+				}
 				return nil, fmt.Errorf("wait before sitespeed retry: %w", err)
 			}
 			continue
@@ -69,8 +81,8 @@ func (s *Service) callSitespeed(ctx context.Context, log *slog.Logger, environme
 
 		resp, status, duration, err := s.postAnalysis(ctx, analysisClient, log, environmentID, endpoint, reqBody, attempt)
 		if err != nil {
-			if status != 0 {
-				annotateUpstream(ctx, recordID, status, attempt, false)
+			if stopped, stopErr := deadlineExhausted(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, false, err); stopped {
+				return nil, stopErr
 			}
 			return nil, err
 		}
@@ -84,19 +96,62 @@ func (s *Service) callSitespeed(ctx context.Context, log *slog.Logger, environme
 			break
 		}
 		if err := s.pause(ctx, log, status, attempt); err != nil {
-			annotateUpstream(ctx, recordID, status, attempt, false)
+			if stopped, stopErr := deadlineExhausted(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, false, err); stopped {
+				return nil, stopErr
+			}
 			return nil, fmt.Errorf("wait before sitespeed retry: %w", err)
 		}
 	}
 
-	annotateUpstream(ctx, recordID, lastStatus, upstreamMaxAttempts, failedPreflight)
+	return nil, upstreamExhausted(ctx, log, recordID, lastStatus, lastDuration, upstreamMaxAttempts, failedPreflight)
+}
+
+// attemptFits reports whether the handler deadline can hold another try.
+// A context without a deadline always fits. A preflight-only retry needs the
+// short health timeout; a failed analysis needs a full analysis timeout.
+func attemptFits(ctx context.Context, preflightOnly bool) bool {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return true
+	}
+	need := analysisTimeout + preflightTimeout
+	if preflightOnly {
+		need = preflightTimeout
+	}
+	return time.Until(deadline) >= need
+}
+
+// deadlineExhausted turns a handler-deadline abort into the terminal
+// measurement failure when this delivery already saw a transient HTTP status.
+// A cancelled context with no HTTP status stays retryable so shutdown can
+// requeue the job. Returning that timeout as a normal error would make the
+// queue run another four attempts.
+func deadlineExhausted(ctx context.Context, log *slog.Logger, recordID string, lastStatus int, lastDuration time.Duration, status int, duration time.Duration, attempt int, preflight bool, err error) (bool, error) {
+	if err == nil || ctx.Err() == nil || (lastStatus < 500 && status < 500) {
+		if status != 0 {
+			annotateUpstream(ctx, recordID, status, attempt, preflight)
+		}
+		return false, nil
+	}
+	usedStatus, usedDuration, usedAttempts := lastStatus, lastDuration, attempt-1
+	if status >= 500 {
+		usedStatus, usedDuration, usedAttempts = status, duration, attempt
+	}
+	if usedAttempts < 1 {
+		usedAttempts = 1
+	}
+	return true, upstreamExhausted(ctx, log, recordID, usedStatus, usedDuration, usedAttempts, preflight)
+}
+
+func upstreamExhausted(ctx context.Context, log *slog.Logger, recordID string, status int, duration time.Duration, attempts int, preflight bool) error {
+	annotateUpstream(ctx, recordID, status, attempts, preflight)
 	log.ErrorContext(ctx, "sitespeed measurement failed",
-		"status", lastStatus,
-		"durationMs", lastDuration.Milliseconds(),
-		"attempts", upstreamMaxAttempts,
-		"preflight", failedPreflight,
+		"status", status,
+		"durationMs", duration.Milliseconds(),
+		"attempts", attempts,
+		"preflight", preflight,
 	)
-	return nil, goqueue.Unrecoverable(fmt.Errorf("%w: sitespeed service returned HTTP %d after %d attempts", errUpstreamExhausted, lastStatus, upstreamMaxAttempts))
+	return goqueue.Unrecoverable(fmt.Errorf("%w: sitespeed service returned HTTP %d after %d attempts", errUpstreamExhausted, status, attempts))
 }
 
 // preflightSitespeed calls GET /healthz. proceed is true when the analysis
