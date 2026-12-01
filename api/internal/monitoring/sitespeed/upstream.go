@@ -62,11 +62,8 @@ func (s *Service) callSitespeed(ctx context.Context, log *slog.Logger, environme
 
 		proceed, status, duration, err := s.preflightSitespeed(ctx, preflightClient, log, attempt)
 		if err != nil {
-			if stopped, stopErr := deadlineExhausted(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, true, err); stopped {
+			if stopErr := classifyAttemptError(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, true, failedPreflight, err); stopErr != nil {
 				return nil, stopErr
-			}
-			if err := transportAfterUpstreamFailure(ctx, log, recordID, lastStatus, lastDuration, attempt, failedPreflight); err != nil {
-				return nil, err
 			}
 			return nil, err
 		}
@@ -76,7 +73,7 @@ func (s *Service) callSitespeed(ctx context.Context, log *slog.Logger, environme
 				break
 			}
 			if err := s.pause(ctx, log, status, attempt); err != nil {
-				if stopped, stopErr := deadlineExhausted(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, true, err); stopped {
+				if stopErr := classifyAttemptError(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, true, true, err); stopErr != nil {
 					return nil, stopErr
 				}
 				return nil, fmt.Errorf("wait before sitespeed retry: %w", err)
@@ -86,11 +83,8 @@ func (s *Service) callSitespeed(ctx context.Context, log *slog.Logger, environme
 
 		resp, status, duration, err := s.postAnalysis(ctx, analysisClient, log, environmentID, endpoint, reqBody, attempt)
 		if err != nil {
-			if stopped, stopErr := deadlineExhausted(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, false, err); stopped {
+			if stopErr := classifyAttemptError(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, false, failedPreflight, err); stopErr != nil {
 				return nil, stopErr
-			}
-			if err := transportAfterUpstreamFailure(ctx, log, recordID, lastStatus, lastDuration, attempt, failedPreflight); err != nil {
-				return nil, err
 			}
 			return nil, err
 		}
@@ -104,7 +98,7 @@ func (s *Service) callSitespeed(ctx context.Context, log *slog.Logger, environme
 			break
 		}
 		if err := s.pause(ctx, log, status, attempt); err != nil {
-			if stopped, stopErr := deadlineExhausted(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, false, err); stopped {
+			if stopErr := classifyAttemptError(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, false, false, err); stopErr != nil {
 				return nil, stopErr
 			}
 			return nil, fmt.Errorf("wait before sitespeed retry: %w", err)
@@ -144,18 +138,29 @@ func attemptFits(ctx context.Context, preflightOnly bool) bool {
 	return time.Until(deadline) >= need
 }
 
-// deadlineExhausted turns a handler-deadline abort into the terminal
-// measurement failure when this delivery already saw a transient HTTP status.
-// A cancelled context with no HTTP status stays retryable so shutdown can
-// requeue the job. Returning that timeout as a normal error would make the
-// queue run another four attempts.
-func deadlineExhausted(ctx context.Context, log *slog.Logger, recordID string, lastStatus int, lastDuration time.Duration, status int, duration time.Duration, attempt int, preflight bool, err error) (bool, error) {
-	if err == nil || ctx.Err() == nil || (lastStatus < 500 && status < 500) {
+// classifyAttemptError returns a terminal measurement error when this attempt
+// must not be redelivered. An expired handler deadline after a transient HTTP
+// status is terminal. Shutdown uses context.Canceled and stays retryable so
+// the worker can requeue the message. A connection failure after a transient
+// HTTP status is also terminal; one before any HTTP status is not.
+func classifyAttemptError(ctx context.Context, log *slog.Logger, recordID string, lastStatus int, lastDuration time.Duration, status int, duration time.Duration, attempt int, preflight bool, priorPreflight bool, err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) && (lastStatus >= 500 || status >= 500) {
+		return deadlineExhausted(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, preflight)
+	}
+	if ctx.Err() != nil {
 		if status != 0 {
 			annotateUpstream(ctx, recordID, status, attempt, preflight)
 		}
-		return false, nil
+		return nil
 	}
+	return transportAfterUpstreamFailure(ctx, log, recordID, lastStatus, lastDuration, attempt, priorPreflight)
+}
+
+// deadlineExhausted records the final failure for an expired handler deadline.
+func deadlineExhausted(ctx context.Context, log *slog.Logger, recordID string, lastStatus int, lastDuration time.Duration, status int, duration time.Duration, attempt int, preflight bool) error {
 	usedStatus, usedDuration, usedAttempts := lastStatus, lastDuration, attempt-1
 	if status >= 500 {
 		usedStatus, usedDuration, usedAttempts = status, duration, attempt
@@ -163,7 +168,7 @@ func deadlineExhausted(ctx context.Context, log *slog.Logger, recordID string, l
 	if usedAttempts < 1 {
 		usedAttempts = 1
 	}
-	return true, upstreamExhausted(ctx, log, recordID, usedStatus, usedDuration, usedAttempts, preflight)
+	return upstreamExhausted(ctx, log, recordID, usedStatus, usedDuration, usedAttempts, preflight)
 }
 
 func upstreamExhausted(ctx context.Context, log *slog.Logger, recordID string, status int, duration time.Duration, attempts int, preflight bool) error {

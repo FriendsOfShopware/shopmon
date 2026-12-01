@@ -295,10 +295,15 @@ func TestRetryWaitCancellationStaysRetryable(t *testing.T) {
 
 	repo := &repositoryStub{environments: []queries.GetEnvironmentsWithSitespeedEnabledRow{{ID: 1, Url: "https://shop.example/private-path"}}}
 	svc := NewService(repo, &config.Config{SitespeedEndpoint: upstream.URL, SitespeedAPIKey: "api-key-secret"})
-	svc.sleep = func(context.Context, time.Duration) error { return context.Canceled }
+	ctx, cancel := context.WithCancel(context.Background())
+	svc.sleep = func(sleepCtx context.Context, _ time.Duration) error {
+		cancel()
+		return sleepCtx.Err()
+	}
 
 	logs := captureLogs(t)
-	err := svc.Scrape(context.Background(), 1)
+	err := svc.Scrape(ctx, 1)
+	cancel()
 
 	require.Error(t, err)
 	assert.Equal(t, 1, calls)
@@ -428,6 +433,25 @@ func TestMissingHealthzStillRunsAnalysis(t *testing.T) {
 	assert.Equal(t, 1, healthzCalls)
 	assert.Equal(t, 1, posts)
 	assert.Equal(t, 1, repo.inserted)
+}
+
+func TestDeadlineAfterUpstreamFailureIsTerminal(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer upstream.Close()
+
+	repo := &repositoryStub{environments: []queries.GetEnvironmentsWithSitespeedEnabledRow{{ID: 1, Url: "https://shop.example/private-path"}}}
+	svc := NewService(repo, &config.Config{SitespeedEndpoint: upstream.URL, SitespeedAPIKey: "api-key-secret"})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	err := svc.Scrape(ctx, 1)
+
+	require.Error(t, err)
+	assert.True(t, goqueue.IsUnrecoverable(err))
+	assert.ErrorIs(t, err, errUpstreamExhausted)
+	assert.Zero(t, repo.inserted)
 }
 
 func TestDeadlineSkipsAnotherSlowAnalysis(t *testing.T) {
