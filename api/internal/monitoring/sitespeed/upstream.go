@@ -27,7 +27,9 @@ const (
 	// a pod. A failed health check does not start a measurement.
 	//
 	// The queue's 5s/10s/20s retries are not stacked on top: once this budget
-	// is spent the measurement is terminal and logged as such.
+	// is spent, or a connection failure follows a transient HTTP response,
+	// the measurement is terminal and logged as such. A connection failure
+	// before any HTTP status stays retryable.
 	upstreamMaxAttempts = 4
 	upstreamBaseDelay   = 15 * time.Second
 	upstreamMaxDelay    = 60 * time.Second
@@ -63,6 +65,9 @@ func (s *Service) callSitespeed(ctx context.Context, log *slog.Logger, environme
 			if stopped, stopErr := deadlineExhausted(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, true, err); stopped {
 				return nil, stopErr
 			}
+			if err := transportAfterUpstreamFailure(ctx, log, recordID, lastStatus, lastDuration, attempt, failedPreflight); err != nil {
+				return nil, err
+			}
 			return nil, err
 		}
 		if !proceed {
@@ -84,6 +89,9 @@ func (s *Service) callSitespeed(ctx context.Context, log *slog.Logger, environme
 			if stopped, stopErr := deadlineExhausted(ctx, log, recordID, lastStatus, lastDuration, status, duration, attempt, false, err); stopped {
 				return nil, stopErr
 			}
+			if err := transportAfterUpstreamFailure(ctx, log, recordID, lastStatus, lastDuration, attempt, failedPreflight); err != nil {
+				return nil, err
+			}
 			return nil, err
 		}
 		if resp != nil {
@@ -104,6 +112,21 @@ func (s *Service) callSitespeed(ctx context.Context, log *slog.Logger, environme
 	}
 
 	return nil, upstreamExhausted(ctx, log, recordID, lastStatus, lastDuration, upstreamMaxAttempts, failedPreflight)
+}
+
+// transportAfterUpstreamFailure ends the measurement when a connection failure
+// follows a transient HTTP response in this delivery. Returning the transport
+// error would redeliver the message and start the four-attempt budget over.
+// A transport error before any HTTP status stays retryable.
+func transportAfterUpstreamFailure(ctx context.Context, log *slog.Logger, recordID string, lastStatus int, lastDuration time.Duration, attempt int, preflight bool) error {
+	if lastStatus < 500 {
+		return nil
+	}
+	n := attempt - 1
+	if n < 1 {
+		n = 1
+	}
+	return upstreamExhausted(ctx, log, recordID, lastStatus, lastDuration, n, preflight)
 }
 
 // attemptFits reports whether the handler deadline can hold another try.

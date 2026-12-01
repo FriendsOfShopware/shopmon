@@ -501,6 +501,50 @@ func TestDeadlineSkipsAnotherPreflight(t *testing.T) {
 	assert.Zero(t, repo.inserted)
 }
 
+func TestTransportErrorAfterHTTP500EndsMeasurement(t *testing.T) {
+	const shopURL = "https://shop.example/private-path"
+	var healthz int
+	var posts int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			healthz++
+			if healthz > 1 {
+				conn, _, err := w.(http.Hijacker).Hijack()
+				require.NoError(t, err)
+				_ = conn.Close()
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		posts++
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("secret upstream body"))
+	}))
+	defer upstream.Close()
+
+	repo := &repositoryStub{environments: []queries.GetEnvironmentsWithSitespeedEnabledRow{{ID: 8, Url: shopURL}}}
+	svc := NewService(repo, &config.Config{SitespeedEndpoint: upstream.URL, SitespeedAPIKey: "api-key-secret", SitespeedPrefix: "prod-"})
+	svc.sleep = func(context.Context, time.Duration) error { return nil }
+
+	logs := captureLogs(t)
+	err := svc.Scrape(context.Background(), 8)
+
+	require.Error(t, err)
+	assert.Equal(t, 1, posts)
+	assert.GreaterOrEqual(t, healthz, 2)
+	assert.True(t, goqueue.IsUnrecoverable(err))
+	assert.ErrorIs(t, err, errUpstreamExhausted)
+	assert.Contains(t, err.Error(), "after 1 attempts")
+	assert.NotContains(t, err.Error(), shopURL)
+	text := logs.String()
+	assert.Contains(t, text, "sitespeed measurement failed")
+	assert.Contains(t, text, "status=500")
+	assert.NotContains(t, text, shopURL)
+	assert.NotContains(t, text, "secret upstream body")
+	assert.Zero(t, repo.inserted)
+}
+
 func serveHealthz(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path != "/healthz" {
 		return false
