@@ -58,6 +58,11 @@ type Verification struct {
 type CredentialRepository interface {
 	EmailExists(ctx context.Context, email string) (bool, error)
 	CreateCredentialUser(ctx context.Context, user CredentialUser, accountID, passwordHash string) error
+	// CreateInvitedCredentialUser creates the user and consumes the invitation
+	// atomically: it returns ErrInvalidInvitation when the invitation is not
+	// pending and ErrInvitationEmail when it is addressed to another email,
+	// creating nothing in either case.
+	CreateInvitedCredentialUser(ctx context.Context, user CredentialUser, accountID, passwordHash, invitationID, memberID string) error
 	FindUserByEmail(ctx context.Context, email string) (CredentialUser, error)
 	CredentialPassword(ctx context.Context, userID string) (string, error)
 	CreateVerification(ctx context.Context, verification Verification) error
@@ -71,18 +76,8 @@ type CredentialMailer interface {
 	SendPasswordReset(ctx context.Context, recipient, name, token string) error
 }
 
-// SignupInvitations lets an invited person register while public registration
-// is disabled. The invitation link proves the person was invited by an
-// organization admin, so it replaces the open-registration gate.
-type SignupInvitations interface {
-	PendingInvitationEmail(ctx context.Context, invitationID string) (email string, found bool, err error)
-	AcceptInvitation(ctx context.Context, invitationID, userID, userEmail string) error
-}
-
 type CredentialConfig struct {
 	RegistrationEnabled bool
-	// Invitations is optional; without it only open registration is possible.
-	Invitations SignupInvitations
 }
 
 type CredentialService struct {
@@ -121,11 +116,10 @@ type Authentication struct {
 }
 
 func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) error {
-	if command.InvitationID != "" {
-		if err := s.checkInvitation(ctx, command.InvitationID, command.Email); err != nil {
-			return err
-		}
-	} else if !s.config.RegistrationEnabled {
+	// An organization invitation proves an admin asked this person to join, so
+	// it replaces the open-registration gate. It is validated and consumed when
+	// the account is created.
+	if command.InvitationID == "" && !s.config.RegistrationEnabled {
 		return ErrRegistrationDisabled
 	}
 	if len(command.Password) < 8 {
@@ -143,42 +137,19 @@ func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) e
 		return fmt.Errorf("hash signup password: %w", err)
 	}
 	user := CredentialUser{ID: uuid.NewString(), Name: command.Name, Email: command.Email, Role: "user"}
-	if err := s.repository.CreateCredentialUser(ctx, user, uuid.NewString(), string(hash)); err != nil {
-		return fmt.Errorf("create credential user: %w", err)
-	}
-
 	if command.InvitationID != "" {
-		// The account exists either way; on failure the person can still accept
-		// through the invitation link after signing in.
-		if err := s.config.Invitations.AcceptInvitation(ctx, command.InvitationID, user.ID, user.Email); err != nil {
-			slog.ErrorContext(ctx, "failed to accept invitation on signup", "userID", user.ID, "invitationID", command.InvitationID, "error", err)
-		}
+		err = s.repository.CreateInvitedCredentialUser(ctx, user, uuid.NewString(), string(hash), command.InvitationID, uuid.NewString())
+	} else {
+		err = s.repository.CreateCredentialUser(ctx, user, uuid.NewString(), string(hash))
+	}
+	if err != nil {
+		return fmt.Errorf("create credential user: %w", err)
 	}
 
 	if err := s.SendEmailVerification(ctx, user.Email); err != nil {
 		slog.ErrorContext(ctx, "failed to send email verification", "userID", user.ID, "error", err)
 	}
 
-	return nil
-}
-
-// checkInvitation ensures the signup uses a pending invitation addressed to
-// email. The account keeps the address as typed: sign-in matches it exactly,
-// while invitation acceptance ignores case.
-func (s *CredentialService) checkInvitation(ctx context.Context, invitationID, email string) error {
-	if s.config.Invitations == nil {
-		return ErrInvalidInvitation
-	}
-	invitedEmail, found, err := s.config.Invitations.PendingInvitationEmail(ctx, invitationID)
-	if err != nil {
-		return fmt.Errorf("check signup invitation: %w", err)
-	}
-	if !found {
-		return ErrInvalidInvitation
-	}
-	if !strings.EqualFold(strings.TrimSpace(email), strings.TrimSpace(invitedEmail)) {
-		return ErrInvitationEmail
-	}
 	return nil
 }
 

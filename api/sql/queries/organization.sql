@@ -58,6 +58,13 @@ JOIN "user" u ON u.id = i.inviter_id
 WHERE i.organization_id = $1 AND i.status = 'pending'
 ORDER BY i.created_at DESC;
 
+-- name: ClaimPendingInvitation :one
+-- Atomically consumes a pending invitation. Concurrent claims serialize on the
+-- row lock; only the first one sees status = 'pending' and gets a row back.
+UPDATE invitation SET status = 'accepted'
+WHERE id = $1 AND status = 'pending' AND expires_at > NOW()
+RETURNING id, organization_id, email, role;
+
 -- name: UpdateInvitationStatus :exec
 UPDATE invitation SET status = $1 WHERE id = $2;
 

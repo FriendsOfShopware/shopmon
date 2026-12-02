@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 
 	"github.com/friendsofshopware/shopmon/api/internal/config"
@@ -80,9 +81,10 @@ func TestSignUpEmail_WithInvitationWhileRegistrationDisabled(t *testing.T) {
 	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT status FROM invitation WHERE id = $1`, invitationID).Scan(&status))
 	assert.Equal(t, "accepted", status)
 
-	// The invitation cannot open registration a second time.
+	// The invitation cannot open registration a second time, even with an address
+	// variant that slips past the case-sensitive "email in use" check.
 	again := postSignUp(t, env, map[string]string{
-		"email": "invitee@example.com", "password": "password123!", "name": "Again",
+		"email": "INVITEE@example.com", "password": "password123!", "name": "Again",
 		"invitationId": invitationID,
 	})
 	defer func() { _ = again.Body.Close() }()
@@ -121,4 +123,44 @@ func TestSignUpEmail_InvalidOrExpiredInvitation(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode, fmt.Sprintf("invitation %s", name))
 		})
 	}
+}
+
+func TestSignUpEmail_ConcurrentInvitationSignupsCreateOneAccount(t *testing.T) {
+	env := testutil.Setup(t, disableRegistration)
+	invitationID, _ := inviteWithSeededOwner(t, env, "invitee@example.com")
+
+	// Casing variants dodge the case-sensitive user email uniqueness, so only
+	// the invitation claim can stop the second account.
+	emails := []string{"invitee@example.com", "Invitee@example.com", "INVITEE@example.com", "invitee@EXAMPLE.com"}
+	statuses := make([]int, len(emails))
+	var wg sync.WaitGroup
+	for i, email := range emails {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp := postSignUp(t, env, map[string]string{
+				"email": email, "password": "password123!", "name": "Invitee",
+				"invitationId": invitationID,
+			})
+			defer func() { _ = resp.Body.Close() }()
+			statuses[i] = resp.StatusCode
+		}()
+	}
+	wg.Wait()
+
+	succeeded := 0
+	for _, status := range statuses {
+		if status == http.StatusOK {
+			succeeded++
+		} else {
+			assert.Equal(t, http.StatusBadRequest, status)
+		}
+	}
+	assert.Equal(t, 1, succeeded)
+
+	var users, members int
+	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM "user" WHERE lower(email) = 'invitee@example.com'`).Scan(&users))
+	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM member WHERE organization_id = 'org-1'`).Scan(&members))
+	assert.Equal(t, 1, users)
+	assert.Equal(t, 2, members) // owner + invitee
 }

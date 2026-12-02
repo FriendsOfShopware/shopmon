@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
@@ -43,6 +44,41 @@ func (r *CredentialRepository) CreateCredentialUser(ctx context.Context, user id
 			ID: accountID, AccountID: user.ID, ProviderID: "credential", UserID: user.ID, Password: &passwordHash,
 		}); err != nil {
 			return fmt.Errorf("insert credential account: %w", err)
+		}
+		return nil
+	})
+}
+
+func (r *CredentialRepository) CreateInvitedCredentialUser(ctx context.Context, user identity.CredentialUser, accountID, passwordHash, invitationID, memberID string) error {
+	return r.withTx(ctx, func(txq *queries.Queries) error {
+		// Claiming first serializes concurrent signups on the invitation row: the
+		// loser sees no pending row and rolls back before creating anything.
+		invitation, err := txq.ClaimPendingInvitation(ctx, invitationID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return identity.ErrInvalidInvitation
+		}
+		if err != nil {
+			return fmt.Errorf("claim invitation: %w", err)
+		}
+		if !strings.EqualFold(strings.TrimSpace(invitation.Email), strings.TrimSpace(user.Email)) {
+			return identity.ErrInvitationEmail
+		}
+		if _, err := txq.CreateUser(ctx, queries.CreateUserParams{ID: user.ID, Name: user.Name, Email: user.Email}); err != nil {
+			return fmt.Errorf("insert user: %w", err)
+		}
+		if err := txq.CreateAccount(ctx, queries.CreateAccountParams{
+			ID: accountID, AccountID: user.ID, ProviderID: "credential", UserID: user.ID, Password: &passwordHash,
+		}); err != nil {
+			return fmt.Errorf("insert credential account: %w", err)
+		}
+		role := "member"
+		if invitation.Role != nil && *invitation.Role != "" {
+			role = *invitation.Role
+		}
+		if err := txq.CreateMember(ctx, queries.CreateMemberParams{
+			ID: memberID, OrganizationID: invitation.OrganizationID, UserID: user.ID, Role: role,
+		}); err != nil {
+			return fmt.Errorf("insert invited member: %w", err)
 		}
 		return nil
 	})

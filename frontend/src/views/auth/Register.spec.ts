@@ -51,6 +51,20 @@ describe("Register", () => {
     expect(mountComponent().find('[data-testid="invitation-hint"]').exists()).toBe(true);
   });
 
+  it("keeps the invitation on the sign-in link", () => {
+    const signInTarget = () =>
+      JSON.parse(
+        mountComponent()
+          .findAll("a")
+          .find((a) => a.text() === "Sign in to your account")!
+          .attributes("href")!,
+      );
+    expect(signInTarget()).toEqual({ name: "account.login" });
+
+    mockQuery.invitation = "inv-1";
+    expect(signInTarget()).toEqual({ name: "account.login", query: { invitation: "inv-1" } });
+  });
+
   it("sends the invitation with the signup request", async () => {
     mockQuery.invitation = "inv-1";
     vi.mocked(signUpEmail).mockResolvedValue({

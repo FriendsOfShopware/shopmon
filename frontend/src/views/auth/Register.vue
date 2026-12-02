@@ -8,7 +8,10 @@
         {{ $t("auth.alreadyHaveAccount", "Already have an account?") }}
         {{ " " }}
         <RouterLink
-          :to="{ name: 'account.login' }"
+          :to="{
+            name: 'account.login',
+            query: invitationId ? { invitation: invitationId } : undefined,
+          }"
           class="font-medium text-primary underline-offset-4 hover:underline"
         >
           {{ $t("auth.signIn") }}

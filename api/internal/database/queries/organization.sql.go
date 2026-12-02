@@ -11,6 +11,33 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimPendingInvitation = `-- name: ClaimPendingInvitation :one
+UPDATE invitation SET status = 'accepted'
+WHERE id = $1 AND status = 'pending' AND expires_at > NOW()
+RETURNING id, organization_id, email, role
+`
+
+type ClaimPendingInvitationRow struct {
+	ID             string  `json:"id"`
+	OrganizationID string  `json:"organization_id"`
+	Email          string  `json:"email"`
+	Role           *string `json:"role"`
+}
+
+// Atomically consumes a pending invitation. Concurrent claims serialize on the
+// row lock; only the first one sees status = 'pending' and gets a row back.
+func (q *Queries) ClaimPendingInvitation(ctx context.Context, id string) (ClaimPendingInvitationRow, error) {
+	row := q.db.QueryRow(ctx, claimPendingInvitation, id)
+	var i ClaimPendingInvitationRow
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Email,
+		&i.Role,
+	)
+	return i, err
+}
+
 const countOrgMembers = `-- name: CountOrgMembers :one
 SELECT COUNT(*)::int FROM member WHERE organization_id = $1
 `

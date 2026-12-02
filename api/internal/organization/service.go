@@ -218,19 +218,6 @@ func (s *Service) Invite(ctx context.Context, command InviteCommand) (string, er
 	return invitationID, nil
 }
 
-// PendingInvitationEmail returns the address a pending, unexpired invitation
-// was sent to. found is false when no such invitation exists.
-func (s *Service) PendingInvitationEmail(ctx context.Context, invitationID string) (string, bool, error) {
-	invitation, err := s.repository.FindInvitation(ctx, invitationID)
-	if errors.Is(err, ErrInvitationNotFound) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("find invitation for signup: %w", err)
-	}
-	return invitation.Email, true, nil
-}
-
 func (s *Service) AcceptInvitation(ctx context.Context, invitationID, userID, userEmail string) error {
 	invitation, err := s.repository.FindInvitation(ctx, invitationID)
 	if err != nil {
