@@ -58,12 +58,20 @@ JOIN "user" u ON u.id = i.inviter_id
 WHERE i.organization_id = $1 AND i.status = 'pending'
 ORDER BY i.created_at DESC;
 
+-- name: GetSignupInvitation :one
+SELECT i.email, u.role AS inviter_role
+FROM invitation i
+JOIN "user" u ON u.id = i.inviter_id
+WHERE i.id = $1 AND i.status = 'pending' AND i.expires_at > NOW();
+
 -- name: LockPendingInvitation :one
 -- Locks a pending, unexpired invitation for the rest of the transaction so
 -- concurrent signups from one invitation serialize.
-SELECT id, email FROM invitation
-WHERE id = $1 AND status = 'pending' AND expires_at > NOW()
-FOR UPDATE;
+SELECT i.email, u.role AS inviter_role
+FROM invitation i
+JOIN "user" u ON u.id = i.inviter_id
+WHERE i.id = $1 AND i.status = 'pending' AND i.expires_at > NOW()
+FOR UPDATE OF i;
 
 -- name: ClaimPendingInvitation :one
 -- Atomically consumes a pending invitation. Concurrent claims serialize on the

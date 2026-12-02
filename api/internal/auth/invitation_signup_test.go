@@ -16,11 +16,11 @@ import (
 
 func disableRegistration(cfg *config.Config) { cfg.DisableRegistration = true }
 
-// inviteWithSeededOwner creates an organization owned by a seeded user and
-// invites email to it, returning the invitation ID.
+// inviteWithSeededOwner creates an organization owned by a seeded instance
+// admin and invites email to it, returning the invitation ID.
 func inviteWithSeededOwner(t *testing.T, env *testutil.TestEnv, email string) (string, string) {
 	t.Helper()
-	ownerToken := env.SeedUser(t, "owner-1", "Owner", "owner@example.com", "user")
+	ownerToken := env.SeedUser(t, "owner-1", "Owner", "owner@example.com", "admin")
 	env.SeedOrganization(t, "org-1", "Invite Org", "invite-org", "owner-1")
 
 	resp := authPost(t, env.Server.URL, "/api/auth/organizations/org-1/invitations", ownerToken, map[string]string{
@@ -138,6 +138,41 @@ func TestSignUpEmail_InvitationEmailMismatch(t *testing.T) {
 	assert.Zero(t, users)
 }
 
+func TestSignUpEmail_InvitationFromNonAdminCannotCreateAccount(t *testing.T) {
+	env := testutil.Setup(t, disableRegistration)
+	memberToken := env.SeedUser(t, "member-1", "Member", "member@example.com", "user")
+	env.SeedOrganization(t, "own-org", "Own Org", "own-org", "member-1")
+
+	// A regular user owns an organization and invites a fresh address, e.g. to
+	// bring back a banned person. That must not open registration.
+	invite := authPost(t, env.Server.URL, "/api/auth/organizations/own-org/invitations", memberToken, map[string]string{
+		"email": "fresh@example.com", "role": "member",
+	})
+	invitationID := decodeJSON(t, invite)["id"].(string)
+	_ = invite.Body.Close()
+
+	resp := postSignUp(t, env, map[string]string{
+		"email": "fresh@example.com", "password": "password123!", "name": "Fresh",
+		"invitationId": invitationID,
+	})
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+	assert.Zero(t, countUsers(t, env, "fresh@example.com"))
+}
+
+func TestSignUpEmail_OpenRegistrationIgnoresInvitation(t *testing.T) {
+	env := testutil.Setup(t)
+
+	// With open registration a stale or foreign invitation does not block signup.
+	resp := postSignUp(t, env, map[string]string{
+		"email": "open@example.com", "password": "password123!", "name": "Open",
+		"invitationId": "made-up",
+	})
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, 1, countUsers(t, env, "open@example.com"))
+}
+
 func TestSignUpEmail_InvalidOrExpiredInvitation(t *testing.T) {
 	env := testutil.Setup(t, disableRegistration)
 	invitationID, _ := inviteWithSeededOwner(t, env, "invitee@example.com")
@@ -193,7 +228,7 @@ func TestSignUpEmail_ConcurrentInvitationSignupsCreateOneAccount(t *testing.T) {
 func TestSignUpEmail_InvitationDoesNotRevealAccounts(t *testing.T) {
 	env := testutil.Setup(t, disableRegistration)
 	env.SeedUser(t, "existing-1", "Existing", "existing@example.com", "user")
-	ownerToken := env.SeedUser(t, "prober-1", "Prober", "prober@example.com", "user")
+	ownerToken := env.SeedUser(t, "prober-1", "Prober", "prober@example.com", "admin")
 	env.SeedOrganization(t, "probe-org", "Probe Org", "probe-org", "prober-1")
 
 	for _, email := range []string{"existing@example.com", "unused@example.com"} {

@@ -129,6 +129,8 @@ func (h *AuthHandler) credentialError(ctx context.Context, operation string, err
 		return huma.Error403Forbidden("registration is disabled")
 	case errors.Is(err, identity.ErrInvalidInvitation):
 		return huma.Error400BadRequest("invitation is invalid or expired")
+	case errors.Is(err, identity.ErrInvitationSignupDenied):
+		return huma.Error403Forbidden("registration is disabled; ask an instance administrator to invite you")
 	case errors.Is(err, identity.ErrInvitationEmail):
 		return huma.Error400BadRequest("use the email address the invitation was sent to")
 	case errors.Is(err, identity.ErrPasswordTooShort):

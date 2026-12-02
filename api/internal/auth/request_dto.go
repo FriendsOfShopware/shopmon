@@ -103,7 +103,7 @@ type signUpEmailRequest struct {
 	Email        string `json:"email"`
 	Password     string `json:"password"`
 	Name         string `json:"name"`
-	InvitationID string `json:"invitationId,omitempty" doc:"Organization invitation to sign up from; allowed even when registration is disabled"`
+	InvitationID string `json:"invitationId,omitempty" doc:"Organization invitation to sign up from. While registration is disabled, an invitation from an instance administrator still allows creating the account."`
 }
 
 type signInEmailRequest struct {

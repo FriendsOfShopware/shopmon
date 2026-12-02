@@ -234,6 +234,25 @@ func (q *Queries) GetOrganizationByID(ctx context.Context, id string) (Organizat
 	return i, err
 }
 
+const getSignupInvitation = `-- name: GetSignupInvitation :one
+SELECT i.email, u.role AS inviter_role
+FROM invitation i
+JOIN "user" u ON u.id = i.inviter_id
+WHERE i.id = $1 AND i.status = 'pending' AND i.expires_at > NOW()
+`
+
+type GetSignupInvitationRow struct {
+	Email       string `json:"email"`
+	InviterRole string `json:"inviter_role"`
+}
+
+func (q *Queries) GetSignupInvitation(ctx context.Context, id string) (GetSignupInvitationRow, error) {
+	row := q.db.QueryRow(ctx, getSignupInvitation, id)
+	var i GetSignupInvitationRow
+	err := row.Scan(&i.Email, &i.InviterRole)
+	return i, err
+}
+
 const listInvitations = `-- name: ListInvitations :many
 SELECT i.id, i.organization_id, i.email, i.role, i.status, i.expires_at, i.created_at, i.inviter_id,
        u.name AS inviter_name
@@ -335,14 +354,16 @@ func (q *Queries) ListMembers(ctx context.Context, organizationID string) ([]Lis
 }
 
 const lockPendingInvitation = `-- name: LockPendingInvitation :one
-SELECT id, email FROM invitation
-WHERE id = $1 AND status = 'pending' AND expires_at > NOW()
-FOR UPDATE
+SELECT i.email, u.role AS inviter_role
+FROM invitation i
+JOIN "user" u ON u.id = i.inviter_id
+WHERE i.id = $1 AND i.status = 'pending' AND i.expires_at > NOW()
+FOR UPDATE OF i
 `
 
 type LockPendingInvitationRow struct {
-	ID    string `json:"id"`
-	Email string `json:"email"`
+	Email       string `json:"email"`
+	InviterRole string `json:"inviter_role"`
 }
 
 // Locks a pending, unexpired invitation for the rest of the transaction so
@@ -350,7 +371,7 @@ type LockPendingInvitationRow struct {
 func (q *Queries) LockPendingInvitation(ctx context.Context, id string) (LockPendingInvitationRow, error) {
 	row := q.db.QueryRow(ctx, lockPendingInvitation, id)
 	var i LockPendingInvitationRow
-	err := row.Scan(&i.ID, &i.Email)
+	err := row.Scan(&i.Email, &i.InviterRole)
 	return i, err
 }
 

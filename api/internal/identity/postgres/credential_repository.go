@@ -60,6 +60,9 @@ func (r *CredentialRepository) CreateInvitedCredentialUser(ctx context.Context, 
 		if err != nil {
 			return fmt.Errorf("lock invitation: %w", err)
 		}
+		if !(identity.SignupInvitation{Email: invitation.Email, InviterRole: invitation.InviterRole}).AllowsSignup() {
+			return identity.ErrInvitationSignupDenied
+		}
 		if !strings.EqualFold(strings.TrimSpace(invitation.Email), strings.TrimSpace(user.Email)) {
 			return identity.ErrInvitationEmail
 		}
@@ -82,15 +85,15 @@ func (r *CredentialRepository) CreateInvitedCredentialUser(ctx context.Context, 
 	})
 }
 
-func (r *CredentialRepository) PendingInvitationEmail(ctx context.Context, invitationID string) (string, error) {
-	invitation, err := r.queries.GetInvitationByID(ctx, invitationID)
+func (r *CredentialRepository) SignupInvitation(ctx context.Context, invitationID string) (identity.SignupInvitation, error) {
+	invitation, err := r.queries.GetSignupInvitation(ctx, invitationID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", identity.ErrInvalidInvitation
+		return identity.SignupInvitation{}, identity.ErrInvalidInvitation
 	}
 	if err != nil {
-		return "", fmt.Errorf("query signup invitation: %w", err)
+		return identity.SignupInvitation{}, fmt.Errorf("query signup invitation: %w", err)
 	}
-	return invitation.Email, nil
+	return identity.SignupInvitation{Email: invitation.Email, InviterRole: invitation.InviterRole}, nil
 }
 
 func (r *CredentialRepository) FindUserByEmail(ctx context.Context, email string) (identity.CredentialUser, error) {
