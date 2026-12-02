@@ -334,6 +334,26 @@ func (q *Queries) ListMembers(ctx context.Context, organizationID string) ([]Lis
 	return items, nil
 }
 
+const lockPendingInvitation = `-- name: LockPendingInvitation :one
+SELECT id, email FROM invitation
+WHERE id = $1 AND status = 'pending' AND expires_at > NOW()
+FOR UPDATE
+`
+
+type LockPendingInvitationRow struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+}
+
+// Locks a pending, unexpired invitation for the rest of the transaction so
+// concurrent signups from one invitation serialize.
+func (q *Queries) LockPendingInvitation(ctx context.Context, id string) (LockPendingInvitationRow, error) {
+	row := q.db.QueryRow(ctx, lockPendingInvitation, id)
+	var i LockPendingInvitationRow
+	err := row.Scan(&i.ID, &i.Email)
+	return i, err
+}
+
 const updateInvitationStatus = `-- name: UpdateInvitationStatus :exec
 UPDATE invitation SET status = $1 WHERE id = $2
 `

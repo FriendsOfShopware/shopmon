@@ -53,7 +53,7 @@ vi.mock("@/composables/useReturnUrl", () => ({
   }),
 }));
 
-import { sendVerificationEmail } from "@/api/generated";
+import { sendVerificationEmail, signInEmail } from "@/api/generated";
 
 describe("Login", () => {
   beforeEach(() => {
@@ -64,6 +64,24 @@ describe("Login", () => {
   function mountComponent() {
     return mount(Login);
   }
+
+  it("opens a remembered invitation after signing in", async () => {
+    localStorage.setItem("shopmon-pending-invitation", "inv-1");
+    vi.mocked(signInEmail).mockResolvedValue({
+      data: { token: "tok" },
+      error: undefined,
+      request: new Request("http://localhost"),
+      response: new Response(),
+    } as never);
+    const wrapper = mountComponent();
+    await wrapper.find('input[type="email"]').setValue("invitee@example.com");
+    await wrapper.find('input[type="password"]').setValue("password123!");
+    await wrapper.find("form").trigger("submit");
+    await vi.waitFor(() => expect(mockPush).toHaveBeenCalled());
+
+    expect(mockPush).toHaveBeenCalledWith("/app/organizations/accept/inv-1");
+    expect(localStorage.getItem("shopmon-pending-invitation")).toBeNull();
+  });
 
   it("shows the invitation hint only when coming from an invitation", () => {
     expect(mountComponent().find('[data-testid="invitation-hint"]').exists()).toBe(false);

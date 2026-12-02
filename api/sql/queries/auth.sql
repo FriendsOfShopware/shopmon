@@ -7,6 +7,9 @@ RETURNING id;
 SELECT id, name, email, email_verified, image, created_at, updated_at, role, banned, ban_reason, ban_expires, notifications
 FROM "user" WHERE email = $1;
 
+-- name: UserEmailExistsIgnoringCase :one
+SELECT EXISTS (SELECT 1 FROM "user" WHERE lower(email) = lower(@email::text))::bool;
+
 -- name: UpdateUserEmailVerified :exec
 UPDATE "user" SET email_verified = true, updated_at = NOW() WHERE id = $1;
 

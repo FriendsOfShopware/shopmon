@@ -82,6 +82,10 @@ describe("Register", () => {
     await flushPromises();
 
     await vi.waitFor(() => expect(signUpEmail).toHaveBeenCalled());
+    await flushPromises();
+    // Remembered so the first sign-in after email confirmation accepts it.
+    expect(localStorage.getItem("shopmon-pending-invitation")).toBe("inv-1");
+    localStorage.clear();
     expect(signUpEmail).toHaveBeenCalledWith({
       body: {
         email: "invitee@example.com",

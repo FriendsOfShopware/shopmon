@@ -63,32 +63,52 @@ func TestSignUpEmail_WithInvitationWhileRegistrationDisabled(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
-	// Email verification is still required before signing in, and the account
-	// keeps the address as the invitee typed it.
-	verifyEmail(t, env, "invitee@example.com")
-	inviteeToken := signIn(t, env, "invitee@example.com", "password123!")
-	require.NotEmpty(t, inviteeToken)
+	// Signup alone grants nothing: the invitation stays pending and there is
+	// no membership until the invitee proves control of the mailbox.
+	assert.Equal(t, "pending", invitationStatus(t, env, invitationID))
+	assert.Len(t, listMembers(t, env, ownerToken), 1)
 
-	// The invitation was accepted during signup.
-	members := authGet(t, env.Server.URL, "/api/auth/organizations/org-1/members", ownerToken)
-	defer func() { _ = members.Body.Close() }()
-	require.Equal(t, http.StatusOK, members.StatusCode)
-	var list []map[string]any
-	require.NoError(t, json.NewDecoder(members.Body).Decode(&list))
-	assert.Len(t, list, 2)
-
-	var status string
-	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT status FROM invitation WHERE id = $1`, invitationID).Scan(&status))
-	assert.Equal(t, "accepted", status)
-
-	// The invitation cannot open registration a second time, even with an address
+	// The invitation cannot be used for a second account, even with an address
 	// variant that slips past the case-sensitive "email in use" check.
 	again := postSignUp(t, env, map[string]string{
 		"email": "INVITEE@example.com", "password": "password123!", "name": "Again",
 		"invitationId": invitationID,
 	})
 	defer func() { _ = again.Body.Close() }()
-	assert.Equal(t, http.StatusBadRequest, again.StatusCode)
+	assert.Equal(t, http.StatusConflict, again.StatusCode)
+
+	// After verifying the address, the invitee accepts through the regular flow.
+	// The account keeps the address as typed; acceptance ignores case.
+	verifyEmail(t, env, "invitee@example.com")
+	inviteeToken := signIn(t, env, "invitee@example.com", "password123!")
+	accept := authPost(t, env.Server.URL, fmt.Sprintf("/api/auth/invitations/%s/accept", invitationID), inviteeToken, nil)
+	defer func() { _ = accept.Body.Close() }()
+	require.Equal(t, http.StatusOK, accept.StatusCode)
+
+	assert.Equal(t, "accepted", invitationStatus(t, env, invitationID))
+	assert.Len(t, listMembers(t, env, ownerToken), 2)
+
+	// The claim is single-use.
+	twice := authPost(t, env.Server.URL, fmt.Sprintf("/api/auth/invitations/%s/accept", invitationID), inviteeToken, nil)
+	defer func() { _ = twice.Body.Close() }()
+	assert.NotEqual(t, http.StatusOK, twice.StatusCode)
+}
+
+func invitationStatus(t *testing.T, env *testutil.TestEnv, invitationID string) string {
+	t.Helper()
+	var status string
+	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT status FROM invitation WHERE id = $1`, invitationID).Scan(&status))
+	return status
+}
+
+func listMembers(t *testing.T, env *testutil.TestEnv, token string) []map[string]any {
+	t.Helper()
+	resp := authGet(t, env.Server.URL, "/api/auth/organizations/org-1/members", token)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var list []map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&list))
+	return list
 }
 
 func TestSignUpEmail_InvitationEmailMismatch(t *testing.T) {
@@ -153,7 +173,7 @@ func TestSignUpEmail_ConcurrentInvitationSignupsCreateOneAccount(t *testing.T) {
 		if status == http.StatusOK {
 			succeeded++
 		} else {
-			assert.Equal(t, http.StatusBadRequest, status)
+			assert.Equal(t, http.StatusConflict, status)
 		}
 	}
 	assert.Equal(t, 1, succeeded)
@@ -162,7 +182,7 @@ func TestSignUpEmail_ConcurrentInvitationSignupsCreateOneAccount(t *testing.T) {
 	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM "user" WHERE lower(email) = 'invitee@example.com'`).Scan(&users))
 	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM member WHERE organization_id = 'org-1'`).Scan(&members))
 	assert.Equal(t, 1, users)
-	assert.Equal(t, 2, members) // owner + invitee
+	assert.Equal(t, 1, members) // only the owner: signup does not grant membership
 }
 
 func TestSignUpEmail_BogusInvitationDoesNotRevealAccounts(t *testing.T) {

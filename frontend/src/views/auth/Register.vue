@@ -71,7 +71,7 @@ import { toTypedSchema } from "@/helpers/toTypedSchema";
 
 import { useRoute, useRouter } from "vue-router";
 import { useAlert } from "@/composables/useAlert";
-import { useReturnUrl } from "@/composables/useReturnUrl";
+import { savePendingInvitation } from "@/composables/usePendingInvitation";
 import { signUpEmail } from "@/api/generated";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -83,7 +83,6 @@ const { t } = useI18n();
 const router = useRouter();
 const route = useRoute();
 const alert = useAlert();
-const { clearReturnUrl } = useReturnUrl();
 const invitationId =
   typeof route.query.invitation === "string" ? route.query.invitation : undefined;
 const schema = z.object({
@@ -117,8 +116,8 @@ const onSubmit = handleSubmit(async (values) => {
   }
 
   if (invitationId) {
-    // Signup already accepted the invitation; revisiting the link would fail.
-    clearReturnUrl();
+    // Joining happens on first sign-in, after the address is confirmed.
+    savePendingInvitation(invitationId);
   }
   await router.push({ name: "account.login" });
   alert.success(

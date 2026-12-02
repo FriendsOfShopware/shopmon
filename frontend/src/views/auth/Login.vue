@@ -151,6 +151,7 @@ import { startAuthentication } from "@simplewebauthn/browser";
 import { useAlert } from "@/composables/useAlert";
 import { useInstanceConfig } from "@/composables/useInstanceConfig";
 import { useReturnUrl } from "@/composables/useReturnUrl";
+import { takePendingInvitation } from "@/composables/usePendingInvitation";
 import { fetchSession } from "@/composables/useSession";
 import { setToken } from "@/helpers/api";
 import {
@@ -193,7 +194,12 @@ const { handleSubmit, isSubmitting, values } = useForm({
 
 async function goToDashboard() {
   await fetchSession();
-  const redirectUrl = returnUrl.value ?? "/app/dashboard";
+  const pendingInvitation = takePendingInvitation();
+  const redirectUrl =
+    returnUrl.value ??
+    (pendingInvitation
+      ? `/app/organizations/accept/${encodeURIComponent(pendingInvitation)}`
+      : "/app/dashboard");
   clearReturnUrl();
   await router.push(redirectUrl);
 }

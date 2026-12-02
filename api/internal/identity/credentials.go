@@ -58,11 +58,12 @@ type Verification struct {
 type CredentialRepository interface {
 	EmailExists(ctx context.Context, email string) (bool, error)
 	CreateCredentialUser(ctx context.Context, user CredentialUser, accountID, passwordHash string) error
-	// CreateInvitedCredentialUser creates the user and consumes the invitation
-	// atomically: it returns ErrInvalidInvitation when the invitation is not
-	// pending and ErrInvitationEmail when it is addressed to another email,
-	// creating nothing in either case.
-	CreateInvitedCredentialUser(ctx context.Context, user CredentialUser, accountID, passwordHash, invitationID, memberID string) error
+	// CreateInvitedCredentialUser creates the user only while the invitation is
+	// pending and addressed to the user's email, and no account exists for that
+	// address in any letter case. It returns ErrInvalidInvitation,
+	// ErrInvitationEmail or ErrEmailInUse otherwise. The invitation itself is
+	// not accepted: that still requires signing in with the verified address.
+	CreateInvitedCredentialUser(ctx context.Context, user CredentialUser, accountID, passwordHash, invitationID string) error
 	// PendingInvitationEmail returns the address of a pending, unexpired
 	// invitation, or ErrInvalidInvitation.
 	PendingInvitationEmail(ctx context.Context, invitationID string) (string, error)
@@ -108,8 +109,7 @@ type SignUpCommand struct {
 	Password string
 	Name     string
 	// InvitationID is the organization invitation the person signs up from.
-	// A valid invitation allows signup even when registration is disabled and
-	// is accepted for the new account.
+	// A valid invitation allows signup even when registration is disabled.
 	InvitationID string
 }
 
@@ -120,15 +120,16 @@ type Authentication struct {
 
 func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) error {
 	// An organization invitation proves an admin asked this person to join, so
-	// it replaces the open-registration gate. It is validated and consumed when
-	// the account is created.
+	// it replaces the open-registration gate. It only permits creating the
+	// account: joining the organization still goes through the regular accept
+	// flow, which requires a verified mailbox.
 	if command.InvitationID == "" && !s.config.RegistrationEnabled {
 		return ErrRegistrationDisabled
 	}
 	if command.InvitationID != "" {
 		// Reject unusable invitations before looking the address up, so a made-up
 		// invitation cannot probe which emails have accounts. The transaction
-		// below still re-checks and consumes the invitation.
+		// below re-checks it under a row lock.
 		invitedEmail, err := s.repository.PendingInvitationEmail(ctx, command.InvitationID)
 		if err != nil {
 			return err
@@ -153,7 +154,7 @@ func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) e
 	}
 	user := CredentialUser{ID: uuid.NewString(), Name: command.Name, Email: command.Email, Role: "user"}
 	if command.InvitationID != "" {
-		err = s.repository.CreateInvitedCredentialUser(ctx, user, uuid.NewString(), string(hash), command.InvitationID, uuid.NewString())
+		err = s.repository.CreateInvitedCredentialUser(ctx, user, uuid.NewString(), string(hash), command.InvitationID)
 	} else {
 		err = s.repository.CreateCredentialUser(ctx, user, uuid.NewString(), string(hash))
 	}

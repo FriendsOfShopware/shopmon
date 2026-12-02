@@ -49,19 +49,26 @@ func (r *CredentialRepository) CreateCredentialUser(ctx context.Context, user id
 	})
 }
 
-func (r *CredentialRepository) CreateInvitedCredentialUser(ctx context.Context, user identity.CredentialUser, accountID, passwordHash, invitationID, memberID string) error {
+func (r *CredentialRepository) CreateInvitedCredentialUser(ctx context.Context, user identity.CredentialUser, accountID, passwordHash, invitationID string) error {
 	return r.withTx(ctx, func(txq *queries.Queries) error {
-		// Claiming first serializes concurrent signups on the invitation row: the
-		// loser sees no pending row and rolls back before creating anything.
-		invitation, err := txq.ClaimPendingInvitation(ctx, invitationID)
+		// Locking the invitation serializes concurrent signups from it, so the
+		// case-insensitive address check below cannot be raced into duplicates.
+		invitation, err := txq.LockPendingInvitation(ctx, invitationID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return identity.ErrInvalidInvitation
 		}
 		if err != nil {
-			return fmt.Errorf("claim invitation: %w", err)
+			return fmt.Errorf("lock invitation: %w", err)
 		}
 		if !strings.EqualFold(strings.TrimSpace(invitation.Email), strings.TrimSpace(user.Email)) {
 			return identity.ErrInvitationEmail
+		}
+		exists, err := txq.UserEmailExistsIgnoringCase(ctx, user.Email)
+		if err != nil {
+			return fmt.Errorf("check invited email: %w", err)
+		}
+		if exists {
+			return identity.ErrEmailInUse
 		}
 		if _, err := txq.CreateUser(ctx, queries.CreateUserParams{ID: user.ID, Name: user.Name, Email: user.Email}); err != nil {
 			return fmt.Errorf("insert user: %w", err)
@@ -70,15 +77,6 @@ func (r *CredentialRepository) CreateInvitedCredentialUser(ctx context.Context, 
 			ID: accountID, AccountID: user.ID, ProviderID: "credential", UserID: user.ID, Password: &passwordHash,
 		}); err != nil {
 			return fmt.Errorf("insert credential account: %w", err)
-		}
-		role := "member"
-		if invitation.Role != nil && *invitation.Role != "" {
-			role = *invitation.Role
-		}
-		if err := txq.CreateMember(ctx, queries.CreateMemberParams{
-			ID: memberID, OrganizationID: invitation.OrganizationID, UserID: user.ID, Role: role,
-		}); err != nil {
-			return fmt.Errorf("insert invited member: %w", err)
 		}
 		return nil
 	})
