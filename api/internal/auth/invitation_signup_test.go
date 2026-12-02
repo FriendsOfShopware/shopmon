@@ -68,14 +68,18 @@ func TestSignUpEmail_WithInvitationWhileRegistrationDisabled(t *testing.T) {
 	assert.Equal(t, "pending", invitationStatus(t, env, invitationID))
 	assert.Len(t, listMembers(t, env, ownerToken), 1)
 
-	// The invitation cannot be used for a second account, even with an address
-	// variant that slips past the case-sensitive "email in use" check.
-	again := postSignUp(t, env, map[string]string{
-		"email": "INVITEE@example.com", "password": "password123!", "name": "Again",
-		"invitationId": invitationID,
-	})
-	defer func() { _ = again.Body.Close() }()
-	assert.Equal(t, http.StatusConflict, again.StatusCode)
+	// The invitation cannot be used for a second account, even with address
+	// variants that slip past the case-sensitive "email in use" check. The
+	// answer is the same as for a new account, so it reveals nothing.
+	for _, variant := range []string{"INVITEE@example.com", "  invitee@example.com  "} {
+		again := postSignUp(t, env, map[string]string{
+			"email": variant, "password": "password123!", "name": "Again",
+			"invitationId": invitationID,
+		})
+		_ = again.Body.Close()
+		assert.Equal(t, http.StatusOK, again.StatusCode, variant)
+	}
+	assert.Equal(t, 1, countUsers(t, env, "invitee@example.com"))
 
 	// After verifying the address, the invitee accepts through the regular flow.
 	// The account keeps the address as typed; acceptance ignores case.
@@ -92,6 +96,13 @@ func TestSignUpEmail_WithInvitationWhileRegistrationDisabled(t *testing.T) {
 	twice := authPost(t, env.Server.URL, fmt.Sprintf("/api/auth/invitations/%s/accept", invitationID), inviteeToken, nil)
 	defer func() { _ = twice.Body.Close() }()
 	assert.NotEqual(t, http.StatusOK, twice.StatusCode)
+}
+
+func countUsers(t *testing.T, env *testutil.TestEnv, email string) int {
+	t.Helper()
+	var users int
+	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM "user" WHERE lower(trim(email)) = lower($1)`, email).Scan(&users))
+	return users
 }
 
 func invitationStatus(t *testing.T, env *testutil.TestEnv, invitationID string) string {
@@ -168,34 +179,51 @@ func TestSignUpEmail_ConcurrentInvitationSignupsCreateOneAccount(t *testing.T) {
 	}
 	wg.Wait()
 
-	succeeded := 0
+	// Every request gets the same answer, but only one account exists.
 	for _, status := range statuses {
-		if status == http.StatusOK {
-			succeeded++
-		} else {
-			assert.Equal(t, http.StatusConflict, status)
-		}
+		assert.Equal(t, http.StatusOK, status)
 	}
-	assert.Equal(t, 1, succeeded)
 
-	var users, members int
-	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM "user" WHERE lower(email) = 'invitee@example.com'`).Scan(&users))
+	var members int
 	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM member WHERE organization_id = 'org-1'`).Scan(&members))
-	assert.Equal(t, 1, users)
+	assert.Equal(t, 1, countUsers(t, env, "invitee@example.com"))
 	assert.Equal(t, 1, members) // only the owner: signup does not grant membership
 }
 
-func TestSignUpEmail_BogusInvitationDoesNotRevealAccounts(t *testing.T) {
+func TestSignUpEmail_InvitationDoesNotRevealAccounts(t *testing.T) {
 	env := testutil.Setup(t, disableRegistration)
 	env.SeedUser(t, "existing-1", "Existing", "existing@example.com", "user")
+	ownerToken := env.SeedUser(t, "prober-1", "Prober", "prober@example.com", "user")
+	env.SeedOrganization(t, "probe-org", "Probe Org", "probe-org", "prober-1")
 
-	// Existing and unknown addresses must get the same answer.
-	for _, email := range []string{"existing@example.com", "unknown@example.com"} {
+	for _, email := range []string{"existing@example.com", "unused@example.com"} {
+		// A made-up invitation is rejected before the address is looked up.
 		resp := postSignUp(t, env, map[string]string{
 			"email": email, "password": "password123!", "name": "Probe",
 			"invitationId": "made-up",
 		})
 		_ = resp.Body.Close()
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, email)
+
+		// Anyone can invite any address to their own organization; signing up
+		// from that invitation must not tell existing from unused addresses.
+		invite := authPost(t, env.Server.URL, "/api/auth/organizations/probe-org/invitations", ownerToken, map[string]string{
+			"email": email, "role": "member",
+		})
+		invitationID := decodeJSON(t, invite)["id"].(string)
+		_ = invite.Body.Close()
+
+		resp = postSignUp(t, env, map[string]string{
+			"email": email, "password": "password123!", "name": "Probe",
+			"invitationId": invitationID,
+		})
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode, email)
 	}
+
+	// The existing account was left untouched.
+	assert.Equal(t, 1, countUsers(t, env, "existing@example.com"))
+	var accounts int
+	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM account WHERE user_id = 'existing-1'`).Scan(&accounts))
+	assert.Zero(t, accounts)
 }

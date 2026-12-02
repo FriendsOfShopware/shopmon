@@ -194,12 +194,12 @@ const { handleSubmit, isSubmitting, values } = useForm({
 
 async function goToDashboard() {
   await fetchSession();
+  // A remembered invitation wins over the return URL: the router sets that to
+  // the dashboard whenever the login page opens, e.g. after confirming email.
   const pendingInvitation = takePendingInvitation();
-  const redirectUrl =
-    returnUrl.value ??
-    (pendingInvitation
-      ? `/app/organizations/accept/${encodeURIComponent(pendingInvitation)}`
-      : "/app/dashboard");
+  const redirectUrl = pendingInvitation
+    ? `/app/organizations/accept/${encodeURIComponent(pendingInvitation)}`
+    : (returnUrl.value ?? "/app/dashboard");
   clearReturnUrl();
   await router.push(redirectUrl);
 }

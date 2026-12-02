@@ -119,24 +119,14 @@ type Authentication struct {
 }
 
 func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) error {
-	// An organization invitation proves an admin asked this person to join, so
-	// it replaces the open-registration gate. It only permits creating the
-	// account: joining the organization still goes through the regular accept
-	// flow, which requires a verified mailbox.
-	if command.InvitationID == "" && !s.config.RegistrationEnabled {
-		return ErrRegistrationDisabled
-	}
+	// Surrounding whitespace would otherwise yield distinct stored addresses
+	// for the same mailbox.
+	command.Email = strings.TrimSpace(command.Email)
 	if command.InvitationID != "" {
-		// Reject unusable invitations before looking the address up, so a made-up
-		// invitation cannot probe which emails have accounts. The transaction
-		// below re-checks it under a row lock.
-		invitedEmail, err := s.repository.PendingInvitationEmail(ctx, command.InvitationID)
-		if err != nil {
-			return err
-		}
-		if !strings.EqualFold(strings.TrimSpace(invitedEmail), strings.TrimSpace(command.Email)) {
-			return ErrInvitationEmail
-		}
+		return s.signUpInvited(ctx, command)
+	}
+	if !s.config.RegistrationEnabled {
+		return ErrRegistrationDisabled
 	}
 	if len(command.Password) < 8 {
 		return ErrPasswordTooShort
@@ -153,12 +143,7 @@ func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) e
 		return fmt.Errorf("hash signup password: %w", err)
 	}
 	user := CredentialUser{ID: uuid.NewString(), Name: command.Name, Email: command.Email, Role: "user"}
-	if command.InvitationID != "" {
-		err = s.repository.CreateInvitedCredentialUser(ctx, user, uuid.NewString(), string(hash), command.InvitationID)
-	} else {
-		err = s.repository.CreateCredentialUser(ctx, user, uuid.NewString(), string(hash))
-	}
-	if err != nil {
+	if err := s.repository.CreateCredentialUser(ctx, user, uuid.NewString(), string(hash)); err != nil {
 		return fmt.Errorf("create credential user: %w", err)
 	}
 
@@ -166,6 +151,45 @@ func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) e
 		slog.ErrorContext(ctx, "failed to send email verification", "userID", user.ID, "error", err)
 	}
 
+	return nil
+}
+
+// signUpInvited creates an account from an organization invitation. The
+// invitation proves an admin asked this person to join, so it replaces the
+// open-registration gate. It only permits creating the account: joining still
+// goes through the regular accept flow, which requires a verified mailbox.
+func (s *CredentialService) signUpInvited(ctx context.Context, command SignUpCommand) error {
+	// Reject unusable invitations before anything touches the address, so a
+	// made-up invitation cannot probe which emails have accounts.
+	invitedEmail, err := s.repository.PendingInvitationEmail(ctx, command.InvitationID)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(strings.TrimSpace(invitedEmail), command.Email) {
+		return ErrInvitationEmail
+	}
+	if len(command.Password) < 8 {
+		return ErrPasswordTooShort
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(command.Password), 12)
+	if err != nil {
+		return fmt.Errorf("hash signup password: %w", err)
+	}
+	user := CredentialUser{ID: uuid.NewString(), Name: command.Name, Email: command.Email, Role: "user"}
+	err = s.repository.CreateInvitedCredentialUser(ctx, user, uuid.NewString(), string(hash), command.InvitationID)
+	if errors.Is(err, ErrEmailInUse) {
+		// Anyone can invite any address to their own organization, so a distinct
+		// answer here would reveal which addresses have accounts. Respond as if
+		// the account was created; the owner can simply sign in and accept.
+		slog.InfoContext(ctx, "invited signup for an existing account ignored", "invitationID", command.InvitationID)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("create invited credential user: %w", err)
+	}
+	if err := s.SendEmailVerification(ctx, user.Email); err != nil {
+		slog.ErrorContext(ctx, "failed to send email verification", "userID", user.ID, "error", err)
+	}
 	return nil
 }
 

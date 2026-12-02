@@ -46,9 +46,10 @@ vi.mock("@/composables/useAlert", () => ({
 }));
 
 // Mock useReturnUrl composable
+const mockReturnUrl = vi.hoisted(() => ({ value: null as string | null }));
 vi.mock("@/composables/useReturnUrl", () => ({
   useReturnUrl: () => ({
-    returnUrl: { value: null },
+    returnUrl: mockReturnUrl,
     clearReturnUrl: vi.fn(),
   }),
 }));
@@ -66,6 +67,8 @@ describe("Login", () => {
   }
 
   it("opens a remembered invitation after signing in", async () => {
+    // The router guard sets this whenever the login page opens.
+    mockReturnUrl.value = "/app/dashboard";
     localStorage.setItem("shopmon-pending-invitation", "inv-1");
     vi.mocked(signInEmail).mockResolvedValue({
       data: { token: "tok" },
@@ -81,6 +84,7 @@ describe("Login", () => {
 
     expect(mockPush).toHaveBeenCalledWith("/app/organizations/accept/inv-1");
     expect(localStorage.getItem("shopmon-pending-invitation")).toBeNull();
+    mockReturnUrl.value = null;
   });
 
   it("shows the invitation hint only when coming from an invitation", () => {
