@@ -8,6 +8,7 @@ import { routes, setupRouterGuards } from "./router";
 
 const useHead = vi.hoisted(() => vi.fn());
 const mockSession = vi.hoisted(() => ({ value: null as unknown }));
+const mockConfig = vi.hoisted(() => ({ registrationEnabled: true }));
 
 vi.mock("@unhead/vue", () => ({
   useHead,
@@ -27,7 +28,7 @@ vi.mock("@/composables/useSession", () => ({
 
 vi.mock("@/composables/useInstanceConfig", () => ({
   useInstanceConfig: () => ({
-    config: ref({ registrationEnabled: true }),
+    config: ref(mockConfig),
     load: vi.fn().mockResolvedValue(undefined),
   }),
 }));
@@ -85,5 +86,29 @@ describe("App", () => {
     // Restricted pages still redirect to login when unauthenticated.
     await router.push("/app/dashboard");
     expect(router.currentRoute.value.name).toBe("account.login");
+  });
+
+  it("lets an invited visitor sign up while registration is disabled", async () => {
+    mockSession.value = null;
+    mockConfig.registrationEnabled = false;
+    try {
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes,
+      });
+      setupRouterGuards(router);
+
+      await router.push("/app/organizations/accept/inv-1");
+      expect(router.currentRoute.value.name).toBe("account.login");
+      expect(router.currentRoute.value.query.invitation).toBe("inv-1");
+
+      await router.push({ name: "account.register", query: { invitation: "inv-1" } });
+      expect(router.currentRoute.value.name).toBe("account.register");
+
+      await router.push({ name: "account.register" });
+      expect(router.currentRoute.value.name).toBe("account.login");
+    } finally {
+      mockConfig.registrationEnabled = true;
+    }
   });
 });

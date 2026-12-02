@@ -4,10 +4,12 @@ import Login from "./Login.vue";
 
 // Mock router
 const mockPush = vi.fn();
+const mockQuery = vi.hoisted(() => ({}) as Record<string, string>);
 vi.mock("vue-router", () => ({
   useRouter: () => ({
     push: mockPush,
   }),
+  useRoute: () => ({ query: mockQuery }),
   RouterLink: {
     name: "RouterLink",
     props: ["to"],
@@ -56,11 +58,21 @@ import { sendVerificationEmail } from "@/api/generated";
 describe("Login", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    delete mockQuery.invitation;
   });
 
   function mountComponent() {
     return mount(Login);
   }
+
+  it("shows the invitation hint only when coming from an invitation", () => {
+    expect(mountComponent().find('[data-testid="invitation-hint"]').exists()).toBe(false);
+
+    mockQuery.invitation = "inv-1";
+    const wrapper = mountComponent();
+    expect(wrapper.find('[data-testid="invitation-hint"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain("Create an account");
+  });
 
   it("can resend confirmation without a password", async () => {
     vi.mocked(sendVerificationEmail).mockResolvedValue({

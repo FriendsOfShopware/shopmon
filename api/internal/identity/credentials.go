@@ -19,6 +19,8 @@ var (
 	ErrInvalidCredentials   = errors.New("invalid email or password")
 	ErrAccountBanned        = errors.New("account is banned")
 	ErrInvalidVerification  = errors.New("invalid or expired verification")
+	ErrInvalidInvitation    = errors.New("invitation is invalid or expired")
+	ErrInvitationEmail      = errors.New("email does not match the invitation")
 )
 
 const (
@@ -69,8 +71,18 @@ type CredentialMailer interface {
 	SendPasswordReset(ctx context.Context, recipient, name, token string) error
 }
 
+// SignupInvitations lets an invited person register while public registration
+// is disabled. The invitation link proves the person was invited by an
+// organization admin, so it replaces the open-registration gate.
+type SignupInvitations interface {
+	PendingInvitationEmail(ctx context.Context, invitationID string) (email string, found bool, err error)
+	AcceptInvitation(ctx context.Context, invitationID, userID, userEmail string) error
+}
+
 type CredentialConfig struct {
 	RegistrationEnabled bool
+	// Invitations is optional; without it only open registration is possible.
+	Invitations SignupInvitations
 }
 
 type CredentialService struct {
@@ -97,6 +109,10 @@ type SignUpCommand struct {
 	Email    string
 	Password string
 	Name     string
+	// InvitationID is the organization invitation the person signs up from.
+	// A valid invitation allows signup even when registration is disabled and
+	// is accepted for the new account.
+	InvitationID string
 }
 
 type Authentication struct {
@@ -105,7 +121,11 @@ type Authentication struct {
 }
 
 func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) error {
-	if !s.config.RegistrationEnabled {
+	if command.InvitationID != "" {
+		if err := s.checkInvitation(ctx, command.InvitationID, command.Email); err != nil {
+			return err
+		}
+	} else if !s.config.RegistrationEnabled {
 		return ErrRegistrationDisabled
 	}
 	if len(command.Password) < 8 {
@@ -127,10 +147,38 @@ func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) e
 		return fmt.Errorf("create credential user: %w", err)
 	}
 
+	if command.InvitationID != "" {
+		// The account exists either way; on failure the person can still accept
+		// through the invitation link after signing in.
+		if err := s.config.Invitations.AcceptInvitation(ctx, command.InvitationID, user.ID, user.Email); err != nil {
+			slog.ErrorContext(ctx, "failed to accept invitation on signup", "userID", user.ID, "invitationID", command.InvitationID, "error", err)
+		}
+	}
+
 	if err := s.SendEmailVerification(ctx, user.Email); err != nil {
 		slog.ErrorContext(ctx, "failed to send email verification", "userID", user.ID, "error", err)
 	}
 
+	return nil
+}
+
+// checkInvitation ensures the signup uses a pending invitation addressed to
+// email. The account keeps the address as typed: sign-in matches it exactly,
+// while invitation acceptance ignores case.
+func (s *CredentialService) checkInvitation(ctx context.Context, invitationID, email string) error {
+	if s.config.Invitations == nil {
+		return ErrInvalidInvitation
+	}
+	invitedEmail, found, err := s.config.Invitations.PendingInvitationEmail(ctx, invitationID)
+	if err != nil {
+		return fmt.Errorf("check signup invitation: %w", err)
+	}
+	if !found {
+		return ErrInvalidInvitation
+	}
+	if !strings.EqualFold(strings.TrimSpace(email), strings.TrimSpace(invitedEmail)) {
+		return ErrInvitationEmail
+	}
 	return nil
 }
 

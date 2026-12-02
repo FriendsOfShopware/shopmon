@@ -14,6 +14,9 @@
           {{ $t("auth.signIn") }}
         </RouterLink>
       </CardDescription>
+      <CardDescription v-if="invitationId" data-testid="invitation-hint">
+        {{ $t("auth.invitationSignupHint") }}
+      </CardDescription>
     </CardHeader>
 
     <CardContent class="px-6 pb-6">
@@ -63,8 +66,9 @@ import { z } from "zod";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
 
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useAlert } from "@/composables/useAlert";
+import { useReturnUrl } from "@/composables/useReturnUrl";
 import { signUpEmail } from "@/api/generated";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -74,7 +78,11 @@ import PasswordInput from "@/components/PasswordInput.vue";
 
 const { t } = useI18n();
 const router = useRouter();
+const route = useRoute();
 const alert = useAlert();
+const { clearReturnUrl } = useReturnUrl();
+const invitationId =
+  typeof route.query.invitation === "string" ? route.query.invitation : undefined;
 const schema = z.object({
   displayName: z.string().min(1, t("validation.displayNameRequired")),
   email: z.string().min(1, t("validation.emailRequired")),
@@ -96,6 +104,7 @@ const onSubmit = handleSubmit(async (values) => {
       email: values.email,
       password: values.password,
       name: values.displayName,
+      invitationId,
     },
   });
 
@@ -104,7 +113,13 @@ const onSubmit = handleSubmit(async (values) => {
     return;
   }
 
+  if (invitationId) {
+    // Signup already accepted the invitation; revisiting the link would fail.
+    clearReturnUrl();
+  }
   await router.push({ name: "account.login" });
-  alert.success(t("auth.registrationSuccess"));
+  alert.success(
+    t(invitationId ? "auth.invitationRegistrationSuccess" : "auth.registrationSuccess"),
+  );
 });
 </script>

@@ -1278,6 +1278,10 @@ export type SignInEmailRequest = {
 
 export type SignUpEmailRequest = {
     email: string;
+    /**
+     * Organization invitation to sign up from; allowed even when registration is disabled
+     */
+    invitationId?: string;
     name: string;
     password: string;
 };

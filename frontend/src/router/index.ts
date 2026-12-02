@@ -59,14 +59,25 @@ export function setupRouterGuards(router: Router) {
 
     if (authRequired && !session.value) {
       setReturnUrl(to.fullPath);
+      // An invitation link may reach someone without an account yet: carry the
+      // invitation so the login page can offer signup from it.
+      if (to.name === "account.organization.accept") {
+        return { name: "account.login", query: { invitation: String(to.params.token) } };
+      }
       return { name: "account.login" };
     } else if (to.name === "account.login") {
       setReturnUrl("/app/dashboard");
     }
 
-    // Block registration page when registration is disabled
+    // Block registration page when registration is disabled, unless the visitor
+    // signs up from an organization invitation
     const { config } = useInstanceConfig();
-    if (to.name === "account.register" && config.value && !config.value.registrationEnabled) {
+    if (
+      to.name === "account.register" &&
+      config.value &&
+      !config.value.registrationEnabled &&
+      !to.query.invitation
+    ) {
       return { name: "account.login" };
     }
 

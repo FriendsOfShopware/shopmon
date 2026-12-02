@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import Register from "./Register.vue";
+import { signUpEmail } from "@/api/generated";
 
 // Mock router
 vi.mock("@/router", () => ({
@@ -11,10 +12,12 @@ vi.mock("@/router", () => ({
 
 // Mock vue-router for RouterLink and useRouter
 const mockPush = vi.fn();
+const mockQuery = vi.hoisted(() => ({}) as Record<string, string>);
 vi.mock("vue-router", () => ({
   useRouter: () => ({
     push: mockPush,
   }),
+  useRoute: () => ({ query: mockQuery }),
   RouterLink: {
     name: "RouterLink",
     props: ["to"],
@@ -38,6 +41,41 @@ vi.mock("@/composables/useAlert", () => ({
 describe("Register", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    delete mockQuery.invitation;
+  });
+
+  it("shows the invitation hint when signing up from an invitation", () => {
+    expect(mountComponent().find('[data-testid="invitation-hint"]').exists()).toBe(false);
+
+    mockQuery.invitation = "inv-1";
+    expect(mountComponent().find('[data-testid="invitation-hint"]').exists()).toBe(true);
+  });
+
+  it("sends the invitation with the signup request", async () => {
+    mockQuery.invitation = "inv-1";
+    vi.mocked(signUpEmail).mockResolvedValue({
+      data: { status: "ok" },
+      error: undefined,
+      request: new Request("http://localhost"),
+      response: new Response(),
+    });
+    const wrapper = mountComponent();
+    const inputs = wrapper.findAll("input");
+    await inputs[0]!.setValue("Invitee");
+    await wrapper.find('input[type="email"]').setValue("invitee@example.com");
+    await wrapper.find('input[type="password"]').setValue("password123!");
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    await vi.waitFor(() => expect(signUpEmail).toHaveBeenCalled());
+    expect(signUpEmail).toHaveBeenCalledWith({
+      body: {
+        email: "invitee@example.com",
+        password: "password123!",
+        name: "Invitee",
+        invitationId: "inv-1",
+      },
+    });
   });
 
   function mountComponent() {

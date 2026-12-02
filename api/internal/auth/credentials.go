@@ -22,6 +22,7 @@ func (h *AuthHandler) SignUpEmail(ctx context.Context, input *signUpEmailInput) 
 
 	err := h.credentials.SignUp(ctx, identity.SignUpCommand{
 		Email: request.Email, Password: request.Password, Name: request.Name,
+		InvitationID: request.InvitationID,
 	})
 	if err != nil {
 		return nil, h.credentialError(ctx, "sign up", err)
@@ -126,6 +127,10 @@ func (h *AuthHandler) credentialError(ctx context.Context, operation string, err
 		)
 	case errors.Is(err, identity.ErrRegistrationDisabled):
 		return huma.Error403Forbidden("registration is disabled")
+	case errors.Is(err, identity.ErrInvalidInvitation):
+		return huma.Error400BadRequest("invitation is invalid or expired")
+	case errors.Is(err, identity.ErrInvitationEmail):
+		return huma.Error400BadRequest("use the email address the invitation was sent to")
 	case errors.Is(err, identity.ErrPasswordTooShort):
 		return huma.Error400BadRequest("password must be at least 8 characters")
 	case errors.Is(err, identity.ErrEmailInUse):

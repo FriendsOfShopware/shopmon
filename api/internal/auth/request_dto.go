@@ -100,9 +100,10 @@ type ssoSignInRequest struct {
 }
 
 type signUpEmailRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-	Name     string `json:"name"`
+	Email        string `json:"email"`
+	Password     string `json:"password"`
+	Name         string `json:"name"`
+	InvitationID string `json:"invitationId,omitempty" doc:"Organization invitation to sign up from; allowed even when registration is disabled"`
 }
 
 type signInEmailRequest struct {

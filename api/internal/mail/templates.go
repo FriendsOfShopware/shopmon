@@ -85,7 +85,10 @@ func (s *Service) BuildOrgInviteEmail(inviterName, orgName, acceptURL, rejectURL
 	return s.generate("You have been invited to join "+orgName+" at Shopmon", hermes.Email{
 		Body: hermes.Body{
 			Signature: "Best regards,",
-			Intros:    []string{inviterName + " has invited you to join **" + orgName + "** on Shopmon."},
+			Intros: []string{
+				inviterName + " has invited you to join **" + orgName + "** on Shopmon.",
+				"No Shopmon account yet? The invitation link lets you create one. Use this email address so the invitation can be matched to your account.",
+			},
 			Actions: []hermes.Action{
 				{
 					Button: hermes.Button{

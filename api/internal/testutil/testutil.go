@@ -221,6 +221,7 @@ func Setup(t *testing.T, cfgFn ...func(*config.Config)) *TestEnv {
 	credentialMailer := credentialmail.New(mailSender, cfg.FrontendURL)
 	credentialService := identity.NewCredentialService(credentialRepository, sessionService, credentialMailer, identity.CredentialConfig{
 		RegistrationEnabled: !cfg.DisableRegistration,
+		Invitations:         organizationService,
 	})
 	federatedRepository := identitypostgres.NewFederatedRepository(pool, q)
 	federatedService := identity.NewFederatedService(federatedRepository)

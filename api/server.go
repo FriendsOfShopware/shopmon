@@ -183,6 +183,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	credentialMailer := credentialmail.New(mailSvc, cfg.FrontendURL)
 	credentialService := identity.NewCredentialService(credentialRepository, sessionService, credentialMailer, identity.CredentialConfig{
 		RegistrationEnabled: !cfg.DisableRegistration,
+		Invitations:         organizationService,
 	})
 	federatedRepository := identitypostgres.NewFederatedRepository(pool, q)
 	federatedService := identity.NewFederatedService(federatedRepository)

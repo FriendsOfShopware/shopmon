@@ -177,3 +177,17 @@ func TestBuildEmailDefaultProductLink(t *testing.T) {
 	email := svc.BuildPasswordResetEmail("Bob", "https://app.example.test/reset/tok")
 	assert.Contains(t, email.HTML, defaultProductLink)
 }
+
+func TestBuildOrgInviteEmailExplainsSignup(t *testing.T) {
+	rec := mailertest.NewRecordingTransport("")
+	svc, err := NewServiceWithTransport(rec, "sender@example.com", "", "https://app.example.com")
+	require.NoError(t, err)
+
+	email := svc.BuildOrgInviteEmail("Owner", "Acme", "https://app.example.com/accept/1", "https://app.example.com/reject/1")
+
+	// The custom theme drops action instructions, so the hint must live in the
+	// body to reach invitees without an account.
+	assert.Contains(t, email.HTML, "No Shopmon account yet?")
+	assert.Contains(t, email.Text, "No Shopmon account yet?")
+	assert.Contains(t, email.HTML, "https://app.example.com/accept/1")
+}
