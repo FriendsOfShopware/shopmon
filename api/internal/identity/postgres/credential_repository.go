@@ -84,6 +84,17 @@ func (r *CredentialRepository) CreateInvitedCredentialUser(ctx context.Context, 
 	})
 }
 
+func (r *CredentialRepository) PendingInvitationEmail(ctx context.Context, invitationID string) (string, error) {
+	invitation, err := r.queries.GetInvitationByID(ctx, invitationID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", identity.ErrInvalidInvitation
+	}
+	if err != nil {
+		return "", fmt.Errorf("query signup invitation: %w", err)
+	}
+	return invitation.Email, nil
+}
+
 func (r *CredentialRepository) FindUserByEmail(ctx context.Context, email string) (identity.CredentialUser, error) {
 	row, err := r.queries.GetUserByEmail(ctx, email)
 	if err != nil {

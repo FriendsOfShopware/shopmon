@@ -164,3 +164,18 @@ func TestSignUpEmail_ConcurrentInvitationSignupsCreateOneAccount(t *testing.T) {
 	assert.Equal(t, 1, users)
 	assert.Equal(t, 2, members) // owner + invitee
 }
+
+func TestSignUpEmail_BogusInvitationDoesNotRevealAccounts(t *testing.T) {
+	env := testutil.Setup(t, disableRegistration)
+	env.SeedUser(t, "existing-1", "Existing", "existing@example.com", "user")
+
+	// Existing and unknown addresses must get the same answer.
+	for _, email := range []string{"existing@example.com", "unknown@example.com"} {
+		resp := postSignUp(t, env, map[string]string{
+			"email": email, "password": "password123!", "name": "Probe",
+			"invitationId": "made-up",
+		})
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, email)
+	}
+}

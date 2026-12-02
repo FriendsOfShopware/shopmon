@@ -63,6 +63,9 @@ type CredentialRepository interface {
 	// pending and ErrInvitationEmail when it is addressed to another email,
 	// creating nothing in either case.
 	CreateInvitedCredentialUser(ctx context.Context, user CredentialUser, accountID, passwordHash, invitationID, memberID string) error
+	// PendingInvitationEmail returns the address of a pending, unexpired
+	// invitation, or ErrInvalidInvitation.
+	PendingInvitationEmail(ctx context.Context, invitationID string) (string, error)
 	FindUserByEmail(ctx context.Context, email string) (CredentialUser, error)
 	CredentialPassword(ctx context.Context, userID string) (string, error)
 	CreateVerification(ctx context.Context, verification Verification) error
@@ -121,6 +124,18 @@ func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) e
 	// the account is created.
 	if command.InvitationID == "" && !s.config.RegistrationEnabled {
 		return ErrRegistrationDisabled
+	}
+	if command.InvitationID != "" {
+		// Reject unusable invitations before looking the address up, so a made-up
+		// invitation cannot probe which emails have accounts. The transaction
+		// below still re-checks and consumes the invitation.
+		invitedEmail, err := s.repository.PendingInvitationEmail(ctx, command.InvitationID)
+		if err != nil {
+			return err
+		}
+		if !strings.EqualFold(strings.TrimSpace(invitedEmail), strings.TrimSpace(command.Email)) {
+			return ErrInvitationEmail
+		}
 	}
 	if len(command.Password) < 8 {
 		return ErrPasswordTooShort
