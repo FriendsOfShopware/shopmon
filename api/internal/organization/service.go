@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -222,7 +223,9 @@ func (s *Service) AcceptInvitation(ctx context.Context, invitationID, userID, us
 	if err != nil {
 		return fmt.Errorf("find invitation for acceptance: %w", err)
 	}
-	if invitation.Email != userEmail {
+	// Email addresses are case-insensitive in practice; an invitation typed as
+	// Jane@Example.com belongs to the account jane@example.com.
+	if !strings.EqualFold(strings.TrimSpace(invitation.Email), strings.TrimSpace(userEmail)) {
 		return ErrInvitationEmailMismatch
 	}
 
@@ -241,7 +244,9 @@ func (s *Service) RejectInvitation(ctx context.Context, invitationID, userEmail 
 	if err != nil {
 		return fmt.Errorf("find invitation for rejection: %w", err)
 	}
-	if invitation.Email != userEmail {
+	// Email addresses are case-insensitive in practice; an invitation typed as
+	// Jane@Example.com belongs to the account jane@example.com.
+	if !strings.EqualFold(strings.TrimSpace(invitation.Email), strings.TrimSpace(userEmail)) {
 		return ErrInvitationEmailMismatch
 	}
 	if err := s.repository.UpdateInvitationStatus(ctx, invitationID, "rejected"); err != nil {

@@ -1203,3 +1203,14 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 	_, err := q.db.Exec(ctx, updateUserProfile, arg.Name, arg.Image, arg.ID)
 	return err
 }
+
+const userEmailExistsIgnoringCase = `-- name: UserEmailExistsIgnoringCase :one
+SELECT EXISTS (SELECT 1 FROM "user" WHERE lower(email) = lower($1::text))::bool
+`
+
+func (q *Queries) UserEmailExistsIgnoringCase(ctx context.Context, email string) (bool, error) {
+	row := q.db.QueryRow(ctx, userEmailExistsIgnoringCase, email)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}

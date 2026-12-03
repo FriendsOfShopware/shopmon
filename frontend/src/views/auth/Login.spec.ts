@@ -4,10 +4,12 @@ import Login from "./Login.vue";
 
 // Mock router
 const mockPush = vi.fn();
+const mockQuery = vi.hoisted(() => ({}) as Record<string, string>);
 vi.mock("vue-router", () => ({
   useRouter: () => ({
     push: mockPush,
   }),
+  useRoute: () => ({ query: mockQuery }),
   RouterLink: {
     name: "RouterLink",
     props: ["to"],
@@ -44,23 +46,55 @@ vi.mock("@/composables/useAlert", () => ({
 }));
 
 // Mock useReturnUrl composable
+const mockReturnUrl = vi.hoisted(() => ({ value: null as string | null }));
 vi.mock("@/composables/useReturnUrl", () => ({
   useReturnUrl: () => ({
-    returnUrl: { value: null },
+    returnUrl: mockReturnUrl,
     clearReturnUrl: vi.fn(),
   }),
 }));
 
-import { sendVerificationEmail } from "@/api/generated";
+import { sendVerificationEmail, signInEmail } from "@/api/generated";
 
 describe("Login", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    delete mockQuery.invitation;
   });
 
   function mountComponent() {
     return mount(Login);
   }
+
+  it("opens a remembered invitation after signing in", async () => {
+    // The router guard sets this whenever the login page opens.
+    mockReturnUrl.value = "/app/dashboard";
+    localStorage.setItem("shopmon-pending-invitation", "inv-1");
+    vi.mocked(signInEmail).mockResolvedValue({
+      data: { token: "tok" },
+      error: undefined,
+      request: new Request("http://localhost"),
+      response: new Response(),
+    } as never);
+    const wrapper = mountComponent();
+    await wrapper.find('input[type="email"]').setValue("invitee@example.com");
+    await wrapper.find('input[type="password"]').setValue("password123!");
+    await wrapper.find("form").trigger("submit");
+    await vi.waitFor(() => expect(mockPush).toHaveBeenCalled());
+
+    expect(mockPush).toHaveBeenCalledWith("/app/organizations/accept/inv-1");
+    expect(localStorage.getItem("shopmon-pending-invitation")).toBeNull();
+    mockReturnUrl.value = null;
+  });
+
+  it("shows the invitation hint only when coming from an invitation", () => {
+    expect(mountComponent().find('[data-testid="invitation-hint"]').exists()).toBe(false);
+
+    mockQuery.invitation = "inv-1";
+    const wrapper = mountComponent();
+    expect(wrapper.find('[data-testid="invitation-hint"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain("Create an account");
+  });
 
   it("can resend confirmation without a password", async () => {
     vi.mocked(sendVerificationEmail).mockResolvedValue({

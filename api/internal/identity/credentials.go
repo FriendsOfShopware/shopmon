@@ -19,6 +19,13 @@ var (
 	ErrInvalidCredentials   = errors.New("invalid email or password")
 	ErrAccountBanned        = errors.New("account is banned")
 	ErrInvalidVerification  = errors.New("invalid or expired verification")
+	ErrInvalidInvitation    = errors.New("invitation is invalid or expired")
+	ErrInvitationEmail      = errors.New("email does not match the invitation")
+	// ErrInvitationSignupDenied: while registration is disabled, only an
+	// invitation from an instance admin can create an account. Otherwise any
+	// member could mint accounts by inviting addresses to their own
+	// organization, e.g. to bring a banned user back.
+	ErrInvitationSignupDenied = errors.New("only invitations from an instance administrator can create an account")
 )
 
 const (
@@ -56,6 +63,16 @@ type Verification struct {
 type CredentialRepository interface {
 	EmailExists(ctx context.Context, email string) (bool, error)
 	CreateCredentialUser(ctx context.Context, user CredentialUser, accountID, passwordHash string) error
+	// CreateInvitedCredentialUser creates the user only while the invitation is
+	// pending, sent by an instance admin and addressed to the user's email, and
+	// no account exists for that address in any letter case. It returns
+	// ErrInvalidInvitation, ErrInvitationSignupDenied, ErrInvitationEmail or
+	// ErrEmailInUse otherwise. The invitation itself is not accepted: that still
+	// requires signing in with the verified address.
+	CreateInvitedCredentialUser(ctx context.Context, user CredentialUser, accountID, passwordHash, invitationID string) error
+	// SignupInvitation returns a pending, unexpired invitation, or
+	// ErrInvalidInvitation.
+	SignupInvitation(ctx context.Context, invitationID string) (SignupInvitation, error)
 	FindUserByEmail(ctx context.Context, email string) (CredentialUser, error)
 	CredentialPassword(ctx context.Context, userID string) (string, error)
 	CreateVerification(ctx context.Context, verification Verification) error
@@ -67,6 +84,18 @@ type CredentialRepository interface {
 type CredentialMailer interface {
 	SendConfirmation(ctx context.Context, recipient, name, token string) error
 	SendPasswordReset(ctx context.Context, recipient, name, token string) error
+}
+
+// SignupInvitation is what signup needs to know about an invitation.
+type SignupInvitation struct {
+	Email       string
+	InviterRole string
+}
+
+// AllowsSignup reports whether the invitation may create an account while
+// registration is disabled.
+func (i SignupInvitation) AllowsSignup() bool {
+	return i.InviterRole == "admin"
 }
 
 type CredentialConfig struct {
@@ -97,6 +126,9 @@ type SignUpCommand struct {
 	Email    string
 	Password string
 	Name     string
+	// InvitationID is the organization invitation the person signs up from.
+	// A valid invitation allows signup even when registration is disabled.
+	InvitationID string
 }
 
 type Authentication struct {
@@ -105,6 +137,14 @@ type Authentication struct {
 }
 
 func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) error {
+	// Surrounding whitespace would otherwise yield distinct stored addresses
+	// for the same mailbox.
+	command.Email = strings.TrimSpace(command.Email)
+	// With open registration an invitation changes nothing at signup; the
+	// person accepts it after signing in.
+	if command.InvitationID != "" && !s.config.RegistrationEnabled {
+		return s.signUpInvited(ctx, command)
+	}
 	if !s.config.RegistrationEnabled {
 		return ErrRegistrationDisabled
 	}
@@ -131,6 +171,48 @@ func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) e
 		slog.ErrorContext(ctx, "failed to send email verification", "userID", user.ID, "error", err)
 	}
 
+	return nil
+}
+
+// signUpInvited creates an account from an instance admin's invitation while
+// registration is disabled: the admin asking this person to join replaces the
+// open-registration gate. It only permits creating the account: joining still
+// goes through the regular accept flow, which requires a verified mailbox.
+func (s *CredentialService) signUpInvited(ctx context.Context, command SignUpCommand) error {
+	// Reject unusable invitations before anything touches the address, so a
+	// made-up invitation cannot probe which emails have accounts.
+	invitation, err := s.repository.SignupInvitation(ctx, command.InvitationID)
+	if err != nil {
+		return err
+	}
+	if !invitation.AllowsSignup() {
+		return ErrInvitationSignupDenied
+	}
+	if !strings.EqualFold(strings.TrimSpace(invitation.Email), command.Email) {
+		return ErrInvitationEmail
+	}
+	if len(command.Password) < 8 {
+		return ErrPasswordTooShort
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(command.Password), 12)
+	if err != nil {
+		return fmt.Errorf("hash signup password: %w", err)
+	}
+	user := CredentialUser{ID: uuid.NewString(), Name: command.Name, Email: command.Email, Role: "user"}
+	err = s.repository.CreateInvitedCredentialUser(ctx, user, uuid.NewString(), string(hash), command.InvitationID)
+	if errors.Is(err, ErrEmailInUse) {
+		// Anyone can invite any address to their own organization, so a distinct
+		// answer here would reveal which addresses have accounts. Respond as if
+		// the account was created; the owner can simply sign in and accept.
+		slog.InfoContext(ctx, "invited signup for an existing account ignored", "invitationID", command.InvitationID)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("create invited credential user: %w", err)
+	}
+	if err := s.SendEmailVerification(ctx, user.Email); err != nil {
+		slog.ErrorContext(ctx, "failed to send email verification", "userID", user.ID, "error", err)
+	}
 	return nil
 }
 

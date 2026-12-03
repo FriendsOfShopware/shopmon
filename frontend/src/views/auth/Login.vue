@@ -4,11 +4,17 @@
       <CardTitle as="h1" class="text-2xl font-semibold tracking-tight">
         {{ $t("auth.signIn") }}
       </CardTitle>
-      <CardDescription v-if="instanceConfig?.registrationEnabled !== false">
+      <CardDescription v-if="invitationId" data-testid="invitation-hint">
+        {{ $t("auth.invitationLoginHint") }}
+      </CardDescription>
+      <CardDescription v-if="invitationId || instanceConfig?.registrationEnabled !== false">
         {{ $t("auth.newToShopmon") }}
         {{ " " }}
         <RouterLink
-          :to="{ name: 'account.register' }"
+          :to="{
+            name: 'account.register',
+            query: invitationId ? { invitation: invitationId } : undefined,
+          }"
           class="font-medium text-primary underline-offset-4 hover:underline"
         >
           {{ $t("auth.createAccount") }}
@@ -136,7 +142,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { z } from "zod";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
@@ -145,6 +151,7 @@ import { startAuthentication } from "@simplewebauthn/browser";
 import { useAlert } from "@/composables/useAlert";
 import { useInstanceConfig } from "@/composables/useInstanceConfig";
 import { useReturnUrl } from "@/composables/useReturnUrl";
+import { takePendingInvitation } from "@/composables/usePendingInvitation";
 import { fetchSession } from "@/composables/useSession";
 import { setToken } from "@/helpers/api";
 import {
@@ -164,6 +171,9 @@ import PasswordInput from "@/components/PasswordInput.vue";
 
 const { t } = useI18n();
 const router = useRouter();
+const route = useRoute();
+const invitationId =
+  typeof route.query.invitation === "string" ? route.query.invitation : undefined;
 const { returnUrl, clearReturnUrl } = useReturnUrl();
 const { config: instanceConfig } = useInstanceConfig();
 
@@ -184,7 +194,12 @@ const { handleSubmit, isSubmitting, values } = useForm({
 
 async function goToDashboard() {
   await fetchSession();
-  const redirectUrl = returnUrl.value ?? "/app/dashboard";
+  // A remembered invitation wins over the return URL: the router sets that to
+  // the dashboard whenever the login page opens, e.g. after confirming email.
+  const pendingInvitation = takePendingInvitation();
+  const redirectUrl = pendingInvitation
+    ? `/app/organizations/accept/${encodeURIComponent(pendingInvitation)}`
+    : (returnUrl.value ?? "/app/dashboard");
   clearReturnUrl();
   await router.push(redirectUrl);
 }

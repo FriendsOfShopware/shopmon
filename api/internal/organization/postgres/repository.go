@@ -138,6 +138,13 @@ func (r *Repository) UpdateInvitationStatus(ctx context.Context, invitationID, s
 
 func (r *Repository) AcceptInvitation(ctx context.Context, invitationID, memberID, organizationID, userID string, role organization.Role) error {
 	return r.withTx(ctx, func(txq *queries.Queries) error {
+		// Claim first so concurrent accepts of one invitation cannot both succeed.
+		if _, err := txq.ClaimPendingInvitation(ctx, invitationID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return organization.ErrInvitationNotFound
+			}
+			return fmt.Errorf("claim invitation: %w", err)
+		}
 		if err := txq.CreateMember(ctx, queries.CreateMemberParams{
 			ID:             memberID,
 			OrganizationID: organizationID,
@@ -145,12 +152,6 @@ func (r *Repository) AcceptInvitation(ctx context.Context, invitationID, memberI
 			Role:           string(role),
 		}); err != nil {
 			return fmt.Errorf("insert invited member: %w", err)
-		}
-		if err := txq.UpdateInvitationStatus(ctx, queries.UpdateInvitationStatusParams{
-			Status: "accepted",
-			ID:     invitationID,
-		}); err != nil {
-			return fmt.Errorf("mark invitation accepted: %w", err)
 		}
 		return nil
 	})

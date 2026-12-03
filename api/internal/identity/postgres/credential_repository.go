@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
@@ -46,6 +47,53 @@ func (r *CredentialRepository) CreateCredentialUser(ctx context.Context, user id
 		}
 		return nil
 	})
+}
+
+func (r *CredentialRepository) CreateInvitedCredentialUser(ctx context.Context, user identity.CredentialUser, accountID, passwordHash, invitationID string) error {
+	return r.withTx(ctx, func(txq *queries.Queries) error {
+		// Locking the invitation serializes concurrent signups from it, so the
+		// case-insensitive address check below cannot be raced into duplicates.
+		invitation, err := txq.LockPendingInvitation(ctx, invitationID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return identity.ErrInvalidInvitation
+		}
+		if err != nil {
+			return fmt.Errorf("lock invitation: %w", err)
+		}
+		if !(identity.SignupInvitation{Email: invitation.Email, InviterRole: invitation.InviterRole}).AllowsSignup() {
+			return identity.ErrInvitationSignupDenied
+		}
+		if !strings.EqualFold(strings.TrimSpace(invitation.Email), strings.TrimSpace(user.Email)) {
+			return identity.ErrInvitationEmail
+		}
+		exists, err := txq.UserEmailExistsIgnoringCase(ctx, user.Email)
+		if err != nil {
+			return fmt.Errorf("check invited email: %w", err)
+		}
+		if exists {
+			return identity.ErrEmailInUse
+		}
+		if _, err := txq.CreateUser(ctx, queries.CreateUserParams{ID: user.ID, Name: user.Name, Email: user.Email}); err != nil {
+			return fmt.Errorf("insert user: %w", err)
+		}
+		if err := txq.CreateAccount(ctx, queries.CreateAccountParams{
+			ID: accountID, AccountID: user.ID, ProviderID: "credential", UserID: user.ID, Password: &passwordHash,
+		}); err != nil {
+			return fmt.Errorf("insert credential account: %w", err)
+		}
+		return nil
+	})
+}
+
+func (r *CredentialRepository) SignupInvitation(ctx context.Context, invitationID string) (identity.SignupInvitation, error) {
+	invitation, err := r.queries.GetSignupInvitation(ctx, invitationID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return identity.SignupInvitation{}, identity.ErrInvalidInvitation
+	}
+	if err != nil {
+		return identity.SignupInvitation{}, fmt.Errorf("query signup invitation: %w", err)
+	}
+	return identity.SignupInvitation{Email: invitation.Email, InviterRole: invitation.InviterRole}, nil
 }
 
 func (r *CredentialRepository) FindUserByEmail(ctx context.Context, email string) (identity.CredentialUser, error) {

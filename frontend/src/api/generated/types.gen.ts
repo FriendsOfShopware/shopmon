@@ -1278,6 +1278,10 @@ export type SignInEmailRequest = {
 
 export type SignUpEmailRequest = {
     email: string;
+    /**
+     * Organization invitation to sign up from. While registration is disabled, an invitation from an instance administrator still allows creating the account.
+     */
+    invitationId?: string;
     name: string;
     password: string;
 };

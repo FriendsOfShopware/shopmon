@@ -11,6 +11,33 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimPendingInvitation = `-- name: ClaimPendingInvitation :one
+UPDATE invitation SET status = 'accepted'
+WHERE id = $1 AND status = 'pending' AND expires_at > NOW()
+RETURNING id, organization_id, email, role
+`
+
+type ClaimPendingInvitationRow struct {
+	ID             string  `json:"id"`
+	OrganizationID string  `json:"organization_id"`
+	Email          string  `json:"email"`
+	Role           *string `json:"role"`
+}
+
+// Atomically consumes a pending invitation. Concurrent claims serialize on the
+// row lock; only the first one sees status = 'pending' and gets a row back.
+func (q *Queries) ClaimPendingInvitation(ctx context.Context, id string) (ClaimPendingInvitationRow, error) {
+	row := q.db.QueryRow(ctx, claimPendingInvitation, id)
+	var i ClaimPendingInvitationRow
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Email,
+		&i.Role,
+	)
+	return i, err
+}
+
 const countOrgMembers = `-- name: CountOrgMembers :one
 SELECT COUNT(*)::int FROM member WHERE organization_id = $1
 `
@@ -207,6 +234,25 @@ func (q *Queries) GetOrganizationByID(ctx context.Context, id string) (Organizat
 	return i, err
 }
 
+const getSignupInvitation = `-- name: GetSignupInvitation :one
+SELECT i.email, u.role AS inviter_role
+FROM invitation i
+JOIN "user" u ON u.id = i.inviter_id
+WHERE i.id = $1 AND i.status = 'pending' AND i.expires_at > NOW()
+`
+
+type GetSignupInvitationRow struct {
+	Email       string `json:"email"`
+	InviterRole string `json:"inviter_role"`
+}
+
+func (q *Queries) GetSignupInvitation(ctx context.Context, id string) (GetSignupInvitationRow, error) {
+	row := q.db.QueryRow(ctx, getSignupInvitation, id)
+	var i GetSignupInvitationRow
+	err := row.Scan(&i.Email, &i.InviterRole)
+	return i, err
+}
+
 const listInvitations = `-- name: ListInvitations :many
 SELECT i.id, i.organization_id, i.email, i.role, i.status, i.expires_at, i.created_at, i.inviter_id,
        u.name AS inviter_name
@@ -305,6 +351,28 @@ func (q *Queries) ListMembers(ctx context.Context, organizationID string) ([]Lis
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockPendingInvitation = `-- name: LockPendingInvitation :one
+SELECT i.email, u.role AS inviter_role
+FROM invitation i
+JOIN "user" u ON u.id = i.inviter_id
+WHERE i.id = $1 AND i.status = 'pending' AND i.expires_at > NOW()
+FOR UPDATE OF i
+`
+
+type LockPendingInvitationRow struct {
+	Email       string `json:"email"`
+	InviterRole string `json:"inviter_role"`
+}
+
+// Locks a pending, unexpired invitation for the rest of the transaction so
+// concurrent signups from one invitation serialize.
+func (q *Queries) LockPendingInvitation(ctx context.Context, id string) (LockPendingInvitationRow, error) {
+	row := q.db.QueryRow(ctx, lockPendingInvitation, id)
+	var i LockPendingInvitationRow
+	err := row.Scan(&i.Email, &i.InviterRole)
+	return i, err
 }
 
 const updateInvitationStatus = `-- name: UpdateInvitationStatus :exec
