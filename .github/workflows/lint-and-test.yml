@@ -41,29 +41,27 @@ jobs:
           npm: ${{ steps.changes.outputs.frontend }}
           go: ${{ steps.changes.outputs.go }}
 
-      # golangci-lint and the frontend checks run together. Vitest is not one of
-      # them: the Tests job runs the same suite with coverage.
-      - name: Run Lint
+      # Each check is its own step, so a failure stays in that step's log.
+      # The group waits for every step before the job continues. Vitest is not
+      # here: the Tests job runs the same suite with coverage.
+      - name: Lint
         if: steps.changes.outputs.go == 'true' || steps.changes.outputs.frontend == 'true'
-        env:
-          RUN_GO: ${{ steps.changes.outputs.go }}
-          RUN_FRONTEND: ${{ steps.changes.outputs.frontend }}
-        run: |
-          set -euo pipefail
-          pids=()
-          if [ "$RUN_GO" = "true" ]; then
-            mise run lint:api &
-            pids+=("$!")
-          fi
-          if [ "$RUN_FRONTEND" = "true" ]; then
-            mise run lint:fe:ci &
-            pids+=("$!")
-          fi
-          status=0
-          for pid in "${pids[@]}"; do
-            wait "$pid" || status=1
-          done
-          exit "$status"
+        parallel:
+          - name: golangci-lint
+            if: steps.changes.outputs.go == 'true'
+            run: mise run lint:api
+
+          - name: oxlint
+            if: steps.changes.outputs.frontend == 'true'
+            run: mise run lint:fe:oxlint
+
+          - name: oxfmt
+            if: steps.changes.outputs.frontend == 'true'
+            run: mise run lint:fe:format
+
+          - name: vue-tsc
+            if: steps.changes.outputs.frontend == 'true'
+            run: mise run lint:fe:tsc
 
   test:
     name: Tests
@@ -91,13 +89,18 @@ jobs:
           npm: ${{ steps.changes.outputs.frontend }}
           go: ${{ steps.changes.outputs.go }}
 
-      - name: Run Go Tests
-        if: steps.changes.outputs.go == 'true'
-        run: cd api && go test ./internal/... -count=1 -timeout 120s -coverprofile=coverage.out -covermode=atomic
+      # Go integration tests and Vitest do not share state. Coverage files are
+      # written before the uploads below, which run after this group finishes.
+      - name: Test
+        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.frontend == 'true'
+        parallel:
+          - name: Go tests
+            if: steps.changes.outputs.go == 'true'
+            run: cd api && go test ./internal/... -count=1 -timeout 180s -coverprofile=coverage.out -covermode=atomic
 
-      - name: Run Frontend Tests
-        if: steps.changes.outputs.frontend == 'true'
-        run: cd frontend && npm run test:coverage
+          - name: Frontend tests
+            if: steps.changes.outputs.frontend == 'true'
+            run: cd frontend && npm run test:coverage
 
       - name: Upload Go coverage
         if: ${{ !cancelled() && steps.changes.outputs.go == 'true' }}

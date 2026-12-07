@@ -40,14 +40,15 @@ jobs:
         if: steps.changes.outputs.e2e != 'true'
         run: echo "No API, frontend, compose, or workflow files changed."
 
-      # Postgres starts while dependencies install.
-      - name: Start infrastructure (Postgres + Redis)
+      # Postgres boots while npm and Go dependencies install.
+      - name: Prepare
         if: steps.changes.outputs.e2e == 'true'
-        run: docker compose up -d db redis
+        parallel:
+          - name: Start infrastructure (Postgres + Redis)
+            run: docker compose up -d db redis
 
-      - name: Setup workspace
-        if: steps.changes.outputs.e2e == 'true'
-        uses: ./.github/actions/setup-workspace
+          - name: Setup workspace
+            uses: ./.github/actions/setup-workspace
 
       - name: Playwright browser cache path
         id: playwright-cache
@@ -63,32 +64,32 @@ jobs:
           restore-keys: |
             playwright-${{ runner.os }}-${{ runner.arch }}-
 
-      # --with-deps still installs apt packages on a cache hit. The browser
-      # download itself is skipped when the cache restored them.
-      - name: Install Playwright browsers
+      # Browser install, the API compile, and the Postgres wait do not depend
+      # on each other. Migrate runs only after all three have finished.
+      # --with-deps still installs apt packages on a cache hit.
+      - name: Build and browsers
         if: steps.changes.outputs.e2e == 'true'
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        parallel:
+          - name: Install Playwright browsers
+            working-directory: frontend
+            run: npx playwright install --with-deps chromium
 
-      - name: Wait for Postgres
-        if: steps.changes.outputs.e2e == 'true'
-        run: |
-          for i in $(seq 1 30); do
-            if docker compose exec -T db pg_isready -U shopmon -d shopmon >/dev/null 2>&1; then
-              echo "Postgres is ready"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "::error::Postgres did not become ready in time"
-          exit 1
+          - name: Wait for Postgres
+            run: |
+              for i in $(seq 1 30); do
+                if docker compose exec -T db pg_isready -U shopmon -d shopmon >/dev/null 2>&1; then
+                  echo "Postgres is ready"
+                  exit 0
+                fi
+                sleep 2
+              done
+              echo "::error::Postgres did not become ready in time"
+              exit 1
 
-      # One binary: migrate, fixtures, and the server share it. Migrations are
-      # embedded, so the binary does not depend on the working directory.
-      - name: Build API binary
-        if: steps.changes.outputs.e2e == 'true'
-        working-directory: api
-        run: mise exec -- go build -o "${RUNNER_TEMP}/shopmon" .
+          # Migrations are embedded, so the binary does not depend on the working directory.
+          - name: Build API binary
+            working-directory: api
+            run: mise exec -- go build -o "${RUNNER_TEMP}/shopmon" .
 
       - name: Migrate and seed fixtures
         if: steps.changes.outputs.e2e == 'true'
