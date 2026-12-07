@@ -100,8 +100,7 @@ onBeforeUnmount(() => {
           :key="index"
           class="flex flex-wrap gap-x-2 font-mono text-muted-foreground"
         >
-          <span>{{ pkg.packageName }}</span
-          ><span>{{ pkg.affectedVersions }}</span>
+          <span>{{ pkg.packageName }}</span><span>{{ pkg.affectedVersions }}</span>
         </div>
       </div>
 
@@ -114,9 +113,7 @@ onBeforeUnmount(() => {
         {{ $t("admin.advisoryImpact.loading") }}
       </p>
       <div v-else-if="error" class="space-y-3">
-        <Alert variant="destructive"
-          ><AlertDescription>{{ error }}</AlertDescription></Alert
-        >
+        <Alert variant="destructive"><AlertDescription>{{ error }}</AlertDescription></Alert>
         <Button variant="outline" @click="checkImpact">{{
           $t("admin.advisoryImpact.retry")
         }}</Button>
