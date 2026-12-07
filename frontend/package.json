@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "postinstall": "patch-package",
     "dev": "SHOPMON_API_URL=http://127.0.0.1:5789 vite --port 3000 --host",
     "build": "vite-ssg build",
     "preview": "vite preview",
@@ -78,7 +77,6 @@
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
     "oxlint-tsgolint": "^7.0.2006",
-    "patch-package": "^8.0.1",
     "typescript": "6.0.3",
     "vite": "8.4.1",
     "vite-ssg": "^29.0.0",
@@ -86,9 +84,8 @@
     "vue-tsc": "3.3.14"
   },
   "overrides": {
-    "@unhead/dom": "3.4.3",
     "@unhead/vue": "$@unhead/vue",
-    "unhead": "3.4.3",
+    "unhead": "3.5.5",
     "vite-ssg": {
       "beasties": "$beasties"
     }
