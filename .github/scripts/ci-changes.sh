@@ -60,7 +60,9 @@ else
     write_outputs true true true
     exit 0
   fi
-  if ! diff_out="$(git diff --name-only "$base" "$head")"; then
+  # --no-renames lists both sides of a move. Without it, moving api/foo.go to
+  # docs/telemetry.md shows only the docs path and the Go suite would not run.
+  if ! diff_out="$(git diff --no-renames --name-only "$base" "$head")"; then
     echo "ci-changes: git diff failed; running every suite"
     write_outputs true true true
     exit 0
