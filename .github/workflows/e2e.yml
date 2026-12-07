@@ -17,7 +17,8 @@ concurrency:
 
 permissions:
   contents: read
-  actions: write
+  # actions/cache authenticates with the runner cache token. actions: write
+  # on GITHUB_TOKEN is not required, and this workflow runs on pull requests.
 
 jobs:
   e2e:
