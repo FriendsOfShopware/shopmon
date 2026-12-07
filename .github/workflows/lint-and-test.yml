@@ -12,11 +12,157 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Job names are the check names ("Lint", "Tests"). Path filters skip steps
-# inside the job so a docs-only change still reports success.
+# The workflow service on this repo rejects the `parallel` step keyword
+# ("Unexpected value 'parallel'"). Independent checks are separate jobs that
+# restore the same caches. The jobs named Lint and Tests are the required
+# checks: they fail when any of their workers fail.
 jobs:
+  lint-golangci:
+    name: Lint (golangci-lint)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Detect changed paths
+        id: changes
+        uses: ./.github/actions/changed-paths
+        with:
+          force_all: ${{ github.event.before == '0000000000000000000000000000000000000000' }}
+          base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          head: ${{ github.sha }}
+
+      - name: No Go lint for this diff
+        if: steps.changes.outputs.go != 'true'
+        run: echo "No Go files changed."
+
+      - name: Setup workspace
+        if: steps.changes.outputs.go == 'true'
+        uses: ./.github/actions/setup-workspace
+        with:
+          npm: "false"
+          go: "true"
+
+      - name: golangci-lint
+        if: steps.changes.outputs.go == 'true'
+        run: mise run lint:api
+
+  lint-oxlint:
+    name: Lint (oxlint)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Detect changed paths
+        id: changes
+        uses: ./.github/actions/changed-paths
+        with:
+          force_all: ${{ github.event.before == '0000000000000000000000000000000000000000' }}
+          base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          head: ${{ github.sha }}
+
+      - name: No frontend lint for this diff
+        if: steps.changes.outputs.frontend != 'true'
+        run: echo "No frontend files changed."
+
+      - name: Setup workspace
+        if: steps.changes.outputs.frontend == 'true'
+        uses: ./.github/actions/setup-workspace
+        with:
+          npm: "true"
+          go: "false"
+
+      - name: oxlint
+        if: steps.changes.outputs.frontend == 'true'
+        run: mise run lint:fe:oxlint
+
+  lint-oxfmt:
+    name: Lint (oxfmt)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Detect changed paths
+        id: changes
+        uses: ./.github/actions/changed-paths
+        with:
+          force_all: ${{ github.event.before == '0000000000000000000000000000000000000000' }}
+          base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          head: ${{ github.sha }}
+
+      - name: No frontend format check for this diff
+        if: steps.changes.outputs.frontend != 'true'
+        run: echo "No frontend files changed."
+
+      - name: Setup workspace
+        if: steps.changes.outputs.frontend == 'true'
+        uses: ./.github/actions/setup-workspace
+        with:
+          npm: "true"
+          go: "false"
+
+      - name: oxfmt
+        if: steps.changes.outputs.frontend == 'true'
+        run: mise run lint:fe:format
+
+  lint-tsc:
+    name: Lint (vue-tsc)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Detect changed paths
+        id: changes
+        uses: ./.github/actions/changed-paths
+        with:
+          force_all: ${{ github.event.before == '0000000000000000000000000000000000000000' }}
+          base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          head: ${{ github.sha }}
+
+      - name: No typecheck for this diff
+        if: steps.changes.outputs.frontend != 'true'
+        run: echo "No frontend files changed."
+
+      - name: Setup workspace
+        if: steps.changes.outputs.frontend == 'true'
+        uses: ./.github/actions/setup-workspace
+        with:
+          npm: "true"
+          go: "false"
+
+      - name: vue-tsc
+        if: steps.changes.outputs.frontend == 'true'
+        run: mise run lint:fe:tsc
+
   lint:
     name: Lint
+    needs: [lint-golangci, lint-oxlint, lint-oxfmt, lint-tsc]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require lint workers
+        env:
+          GOLANGCI: ${{ needs.lint-golangci.result }}
+          OXLINT: ${{ needs.lint-oxlint.result }}
+          OXFMT: ${{ needs.lint-oxfmt.result }}
+          TSC: ${{ needs.lint-tsc.result }}
+        run: |
+          set -euo pipefail
+          fail=0
+          for pair in "golangci-lint:$GOLANGCI" "oxlint:$OXLINT" "oxfmt:$OXFMT" "vue-tsc:$TSC"; do
+            echo "$pair"
+            case "${pair##*:}" in
+              success|skipped) ;;
+              *) fail=1 ;;
+            esac
+          done
+          exit "$fail"
+
+  test-go:
+    name: Tests (Go)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -30,77 +176,20 @@ jobs:
           base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           head: ${{ github.sha }}
 
-      - name: No lint for this diff
-        if: steps.changes.outputs.go != 'true' && steps.changes.outputs.frontend != 'true'
-        run: echo "No Go or frontend files changed."
+      - name: No Go tests for this diff
+        if: steps.changes.outputs.go != 'true'
+        run: echo "No Go files changed."
 
       - name: Setup workspace
-        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.frontend == 'true'
+        if: steps.changes.outputs.go == 'true'
         uses: ./.github/actions/setup-workspace
         with:
-          npm: ${{ steps.changes.outputs.frontend }}
-          go: ${{ steps.changes.outputs.go }}
+          npm: "false"
+          go: "true"
 
-      # Each check is its own step, so a failure stays in that step's log.
-      # The group waits for every step before the job continues. Vitest is not
-      # here: the Tests job runs the same suite with coverage.
-      - name: Lint
-        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.frontend == 'true'
-        parallel:
-          - name: golangci-lint
-            if: steps.changes.outputs.go == 'true'
-            run: mise run lint:api
-
-          - name: oxlint
-            if: steps.changes.outputs.frontend == 'true'
-            run: mise run lint:fe:oxlint
-
-          - name: oxfmt
-            if: steps.changes.outputs.frontend == 'true'
-            run: mise run lint:fe:format
-
-          - name: vue-tsc
-            if: steps.changes.outputs.frontend == 'true'
-            run: mise run lint:fe:tsc
-
-  test:
-    name: Tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Detect changed paths
-        id: changes
-        uses: ./.github/actions/changed-paths
-        with:
-          force_all: ${{ github.event.before == '0000000000000000000000000000000000000000' }}
-          base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          head: ${{ github.sha }}
-
-      - name: No tests for this diff
-        if: steps.changes.outputs.go != 'true' && steps.changes.outputs.frontend != 'true'
-        run: echo "No Go or frontend files changed."
-
-      - name: Setup workspace
-        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.frontend == 'true'
-        uses: ./.github/actions/setup-workspace
-        with:
-          npm: ${{ steps.changes.outputs.frontend }}
-          go: ${{ steps.changes.outputs.go }}
-
-      # Go integration tests and Vitest do not share state. Coverage files are
-      # written before the uploads below, which run after this group finishes.
-      - name: Test
-        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.frontend == 'true'
-        parallel:
-          - name: Go tests
-            if: steps.changes.outputs.go == 'true'
-            run: cd api && go test ./internal/... -count=1 -timeout 180s -coverprofile=coverage.out -covermode=atomic
-
-          - name: Frontend tests
-            if: steps.changes.outputs.frontend == 'true'
-            run: cd frontend && npm run test:coverage
+      - name: Go tests
+        if: steps.changes.outputs.go == 'true'
+        run: cd api && go test ./internal/... -count=1 -timeout 120s -coverprofile=coverage.out -covermode=atomic
 
       - name: Upload Go coverage
         if: ${{ !cancelled() && steps.changes.outputs.go == 'true' }}
@@ -110,6 +199,36 @@ jobs:
           files: api/coverage.out
           flags: go
 
+  test-frontend:
+    name: Tests (frontend)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Detect changed paths
+        id: changes
+        uses: ./.github/actions/changed-paths
+        with:
+          force_all: ${{ github.event.before == '0000000000000000000000000000000000000000' }}
+          base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          head: ${{ github.sha }}
+
+      - name: No frontend tests for this diff
+        if: steps.changes.outputs.frontend != 'true'
+        run: echo "No frontend files changed."
+
+      - name: Setup workspace
+        if: steps.changes.outputs.frontend == 'true'
+        uses: ./.github/actions/setup-workspace
+        with:
+          npm: "true"
+          go: "false"
+
+      - name: Frontend tests
+        if: steps.changes.outputs.frontend == 'true'
+        run: cd frontend && npm run test:coverage
+
       - name: Upload frontend coverage
         if: ${{ !cancelled() && steps.changes.outputs.frontend == 'true' }}
         uses: codecov/codecov-action@v7
@@ -117,3 +236,25 @@ jobs:
           disable_search: true
           files: frontend/coverage/lcov.info
           flags: frontend
+
+  test:
+    name: Tests
+    needs: [test-go, test-frontend]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require test workers
+        env:
+          GO: ${{ needs.test-go.result }}
+          FRONTEND: ${{ needs.test-frontend.result }}
+        run: |
+          set -euo pipefail
+          fail=0
+          for pair in "go:$GO" "frontend:$FRONTEND"; do
+            echo "$pair"
+            case "${pair##*:}" in
+              success|skipped) ;;
+              *) fail=1 ;;
+            esac
+          done
+          exit "$fail"

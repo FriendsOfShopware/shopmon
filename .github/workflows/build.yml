@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
   packages: write
-  actions: write
+  # type=gha uses the runner cache token (ACTIONS_RUNTIME_TOKEN), not GITHUB_TOKEN.
 
 jobs:
   build:
