@@ -1,0 +1,72 @@
+name: Setup workspace
+description: Restore npm and Go caches, then install the dependencies this job needs.
+
+inputs:
+  npm:
+    description: Install frontend dependencies with npm ci
+    required: false
+    default: "true"
+  go:
+    description: Download Go modules
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Mise
+      uses: jdx/mise-action@v5.3.0
+
+    # mise-action already caches the Go, Node, and golangci-lint binaries.
+    # Resolve absolute cache directories after that, so actions/cache and the
+    # tools share one path.
+    - name: Resolve cache directories
+      id: caches
+      shell: bash
+      run: |
+        set -euo pipefail
+        {
+          echo "npm=$(npm config get cache)"
+          echo "gocache=$(go env GOCACHE)"
+          echo "gomod=$(go env GOMODCACHE)"
+          echo "golangci=${HOME}/.cache/golangci-lint"
+        } >> "$GITHUB_OUTPUT"
+
+    # The npm directory holds tarballs. npm ci still builds node_modules.
+    # Jobs in one run share this key; the first to finish saves it.
+    - name: Cache npm
+      if: inputs.npm == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ${{ steps.caches.outputs.npm }}
+        key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/package-lock.json') }}
+        restore-keys: |
+          npm-${{ runner.os }}-${{ runner.arch }}-
+
+    # Each job saves its own build cache. A source change misses the exact key
+    # and restores the previous cache for this job via restore-keys.
+    - name: Cache Go
+      if: inputs.go == 'true'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ${{ steps.caches.outputs.gocache }}
+          ${{ steps.caches.outputs.gomod }}
+          ${{ steps.caches.outputs.golangci }}
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('api/go.sum') }}-${{ hashFiles('api/**/*.go', 'api/**/*.sql') }}
+        restore-keys: |
+          go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('api/go.sum') }}-
+          go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
+          go-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Install frontend dependencies
+      if: inputs.npm == 'true'
+      shell: bash
+      working-directory: frontend
+      run: npm ci
+
+    - name: Download Go modules
+      if: inputs.go == 'true'
+      shell: bash
+      working-directory: api
+      run: go mod download

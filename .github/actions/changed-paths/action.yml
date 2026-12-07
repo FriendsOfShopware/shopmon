@@ -1,0 +1,37 @@
+name: Detect changed paths
+description: Classify a push or pull request diff into the Go, frontend, and Playwright suites.
+
+inputs:
+  force_all:
+    description: Run every suite without reading the diff
+    required: true
+  base:
+    description: Base commit for the diff. Ignored when force_all is true.
+    required: false
+    default: ""
+  head:
+    description: Head commit for the diff. Ignored when force_all is true.
+    required: false
+    default: ""
+
+outputs:
+  go:
+    description: Whether Go lint and Go tests apply to this diff
+    value: ${{ steps.changes.outputs.go }}
+  frontend:
+    description: Whether frontend lint and Vitest apply to this diff
+    value: ${{ steps.changes.outputs.frontend }}
+  e2e:
+    description: Whether Playwright applies to this diff
+    value: ${{ steps.changes.outputs.e2e }}
+
+runs:
+  using: composite
+  steps:
+    - id: changes
+      shell: bash
+      env:
+        FORCE_ALL: ${{ inputs.force_all }}
+        DIFF_RANGE_BASE: ${{ inputs.base }}
+        DIFF_RANGE_HEAD: ${{ inputs.head }}
+      run: bash "$GITHUB_WORKSPACE/.github/scripts/ci-changes.sh"

@@ -3,10 +3,17 @@ on:
   push:
     branches:
       - main
-      - feat/go-port
   pull_request:
     branches: [main]
 
+# Cancel a PR's previous run when new commits land. Pushes to main are left
+# running so a merge is not dropped because another one started.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Job names are the check names ("Lint", "Tests"). Path filters skip steps
+# inside the job so a docs-only change still reports success.
 jobs:
   lint:
     name: Lint
@@ -15,14 +22,48 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Mise
-        uses: jdx/mise-action@v5.3.0
+      - name: Detect changed paths
+        id: changes
+        uses: ./.github/actions/changed-paths
+        with:
+          force_all: ${{ github.event.before == '0000000000000000000000000000000000000000' }}
+          base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          head: ${{ github.sha }}
 
-      - name: Install Dependencies
-        run: mise run setup
+      - name: No lint for this diff
+        if: steps.changes.outputs.go != 'true' && steps.changes.outputs.frontend != 'true'
+        run: echo "No Go or frontend files changed."
 
+      - name: Setup workspace
+        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.frontend == 'true'
+        uses: ./.github/actions/setup-workspace
+        with:
+          npm: ${{ steps.changes.outputs.frontend }}
+          go: ${{ steps.changes.outputs.go }}
+
+      # golangci-lint and the frontend checks run together. Vitest is not one of
+      # them: the Tests job runs the same suite with coverage.
       - name: Run Lint
-        run: mise run lint
+        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.frontend == 'true'
+        env:
+          RUN_GO: ${{ steps.changes.outputs.go }}
+          RUN_FRONTEND: ${{ steps.changes.outputs.frontend }}
+        run: |
+          set -euo pipefail
+          pids=()
+          if [ "$RUN_GO" = "true" ]; then
+            mise run lint:api &
+            pids+=("$!")
+          fi
+          if [ "$RUN_FRONTEND" = "true" ]; then
+            mise run lint:fe:ci &
+            pids+=("$!")
+          fi
+          status=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || status=1
+          done
+          exit "$status"
 
   test:
     name: Tests
@@ -31,20 +72,45 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Mise
-        uses: jdx/mise-action@v5.3.0
+      - name: Detect changed paths
+        id: changes
+        uses: ./.github/actions/changed-paths
+        with:
+          force_all: ${{ github.event.before == '0000000000000000000000000000000000000000' }}
+          base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          head: ${{ github.sha }}
 
-      - name: Install Dependencies
-        run: mise run setup
+      - name: No tests for this diff
+        if: steps.changes.outputs.go != 'true' && steps.changes.outputs.frontend != 'true'
+        run: echo "No Go or frontend files changed."
+
+      - name: Setup workspace
+        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.frontend == 'true'
+        uses: ./.github/actions/setup-workspace
+        with:
+          npm: ${{ steps.changes.outputs.frontend }}
+          go: ${{ steps.changes.outputs.go }}
 
       - name: Run Go Tests
+        if: steps.changes.outputs.go == 'true'
         run: cd api && go test ./internal/... -count=1 -timeout 120s -coverprofile=coverage.out -covermode=atomic
 
       - name: Run Frontend Tests
+        if: steps.changes.outputs.frontend == 'true'
         run: cd frontend && npm run test:coverage
 
-      - name: Upload Coverage to Codecov
-        if: ${{ !cancelled() }}
+      - name: Upload Go coverage
+        if: ${{ !cancelled() && steps.changes.outputs.go == 'true' }}
         uses: codecov/codecov-action@v7
         with:
-          files: api/coverage.out,frontend/coverage/lcov.info
+          disable_search: true
+          files: api/coverage.out
+          flags: go
+
+      - name: Upload frontend coverage
+        if: ${{ !cancelled() && steps.changes.outputs.frontend == 'true' }}
+        uses: codecov/codecov-action@v7
+        with:
+          disable_search: true
+          files: frontend/coverage/lcov.info
+          flags: frontend

@@ -124,6 +124,12 @@ run = "cd frontend && npm run test:run"
 description = "Run all frontend checks in parallel"
 run = { tasks = ["lint:fe:oxlint", "lint:fe:format", "lint:fe:tsc", "lint:fe:test"] }
 
+# CI lint calls this instead of lint:fe. test:coverage in the Tests job already
+# runs the same Vitest suite, and running it again here only contends with golangci-lint.
+[tasks."lint:fe:ci"]
+description = "Frontend lint, format, and typecheck (unit tests run separately in CI)"
+run = { tasks = ["lint:fe:oxlint", "lint:fe:format", "lint:fe:tsc"] }
+
 [tasks.lint]
 description = "Run all linters (Go and frontend checks in parallel)"
 run = { tasks = ["lint:api", "lint:fe"] }
