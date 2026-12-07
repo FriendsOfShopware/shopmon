@@ -1,0 +1,6 @@
+# Separate uploads so a frontend-only push does not replace the Go report.
+flags:
+  go:
+    carryforward: true
+  frontend:
+    carryforward: true

@@ -12,29 +12,131 @@ on:
     branches: [main]
 
 concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
+  actions: read
+  # actions/cache and artifact upload use the runner token. actions: write
+  # on GITHUB_TOKEN is not required, and this workflow runs on pull requests.
+  # actions: read lets the test job list the binary artifact from the build job.
 
 jobs:
-  e2e:
-    name: Playwright E2E
+  # Playwright E2E depends on this job, so a queued build cannot time out
+  # the tests. The required check stays "Playwright E2E".
+  e2e-build:
+    name: Playwright API build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Mise
-        uses: jdx/mise-action@v5.3.0
+      - name: Detect changed paths
+        id: changes
+        uses: ./.github/actions/changed-paths
+        with:
+          force_all: ${{ github.event_name != 'pull_request' }}
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.sha }}
 
-      # The E2E specs only read seeded data, so Postgres + Redis is all the API
-      # needs — no worker, S3, mail or demo shop required.
+      - name: No API build for this diff
+        if: steps.changes.outputs.e2e != 'true'
+        run: echo "No end-to-end files changed."
+
+      - name: Setup workspace
+        if: steps.changes.outputs.e2e == 'true'
+        uses: ./.github/actions/setup-workspace
+        with:
+          npm: "false"
+          go: "true"
+
+      # Migrations are embedded, so the binary does not depend on the working directory.
+      - name: Build API binary
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: api
+        run: mise exec -- go build -o "${RUNNER_TEMP}/shopmon" .
+
+      - name: Upload API binary
+        if: steps.changes.outputs.e2e == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-api-binary
+          path: ${{ runner.temp }}/shopmon
+          retention-days: 7
+
+  e2e:
+    name: Playwright E2E
+    needs: e2e-build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: API build did not succeed
+        if: needs.e2e-build.result != 'success'
+        run: |
+          echo "::error::Playwright API build ${{ needs.e2e-build.result }}"
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Detect changed paths
+        id: changes
+        uses: ./.github/actions/changed-paths
+        with:
+          force_all: ${{ github.event_name != 'pull_request' }}
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.sha }}
+
+      - name: No end-to-end tests for this diff
+        if: steps.changes.outputs.e2e != 'true'
+        run: echo "No API, frontend, compose, or workflow files changed."
+
       - name: Start infrastructure (Postgres + Redis)
+        if: steps.changes.outputs.e2e == 'true'
         run: docker compose up -d db redis
 
+      - name: Setup workspace
+        if: steps.changes.outputs.e2e == 'true'
+        uses: ./.github/actions/setup-workspace
+        with:
+          npm: "true"
+          go: "false"
+
+      - name: Playwright browser cache path
+        id: playwright-cache
+        if: steps.changes.outputs.e2e == 'true'
+        run: echo "path=${HOME}/.cache/ms-playwright" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        if: steps.changes.outputs.e2e == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.playwright-cache.outputs.path }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-${{ runner.arch }}-
+
+      # --with-deps still installs apt packages on a cache hit. The browser
+      # download itself is skipped when the cache restored them.
+      - name: Install Playwright browsers
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Download API binary
+        if: steps.changes.outputs.e2e == 'true'
+        uses: actions/download-artifact@v7
+        with:
+          name: e2e-api-binary
+          path: ${{ runner.temp }}
+
+      - name: Mark API binary executable
+        if: steps.changes.outputs.e2e == 'true'
+        run: chmod +x "${RUNNER_TEMP}/shopmon"
+
       - name: Wait for Postgres
+        if: steps.changes.outputs.e2e == 'true'
         run: |
           for i in $(seq 1 30); do
             if docker compose exec -T db pg_isready -U shopmon -d shopmon >/dev/null 2>&1; then
@@ -46,26 +148,16 @@ jobs:
           echo "::error::Postgres did not become ready in time"
           exit 1
 
-      - name: Install dependencies
-        run: mise run setup
-
-      # Run through mise so the [env] from .mise.toml (DATABASE_URL, APP_SECRET —
-      # fixtures encrypt shop secrets with it) is loaded.
       - name: Migrate and seed fixtures
-        working-directory: api
+        if: steps.changes.outputs.e2e == 'true'
         run: |
-          mise exec -- go run . migrate up
-          mise exec -- go run . fixtures
+          mise exec -- "${RUNNER_TEMP}/shopmon" migrate up
+          mise exec -- "${RUNNER_TEMP}/shopmon" fixtures
 
-      - name: Install Playwright browsers
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium
-
-      # Start the API in the background; it persists into the test step. Playwright
-      # itself starts the frontend dev server (see webServer in playwright.config.ts).
       - name: Start API server
+        if: steps.changes.outputs.e2e == 'true'
         run: |
-          nohup mise run e2e:server > api-server.log 2>&1 &
+          LISTEN_ADDR=127.0.0.1:5789 nohup mise exec -- "${RUNNER_TEMP}/shopmon" server > api-server.log 2>&1 &
           echo "Waiting for the API to become healthy..."
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:5789/api/health >/dev/null 2>&1; then
@@ -81,23 +173,26 @@ jobs:
       # CI is set by GitHub Actions, which flips playwright.config.ts into CI mode
       # (1 worker, retries, github reporter, no server reuse).
       - name: Run Playwright tests
+        if: steps.changes.outputs.e2e == 'true'
         working-directory: frontend
         run: npm run test:e2e
 
       - name: Upload Playwright report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.changes.outputs.e2e == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: |
             frontend/playwright-report/
             frontend/e2e/.output/
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Upload API server log
-        if: ${{ failure() }}
+        if: ${{ failure() && steps.changes.outputs.e2e == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: api-server-log
           path: api-server.log
+          if-no-files-found: ignore
           retention-days: 7

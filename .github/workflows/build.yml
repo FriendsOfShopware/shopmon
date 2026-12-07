@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
   packages: write
+  # type=gha uses the runner cache token (ACTIONS_RUNTIME_TOKEN), not GITHUB_TOKEN.
 
 jobs:
   build:
@@ -45,3 +46,5 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
