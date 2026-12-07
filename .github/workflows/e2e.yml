@@ -23,8 +23,8 @@ permissions:
   # actions: read lets the test job list the binary artifact from the build job.
 
 jobs:
-  # Runs beside Playwright E2E. The test job installs browsers while this
-  # compiles, then downloads the binary. The required check stays "Playwright E2E".
+  # Playwright E2E depends on this job, so a queued build cannot time out
+  # the tests. The required check stays "Playwright E2E".
   e2e-build:
     name: Playwright API build
     runs-on: ubuntu-latest
@@ -63,12 +63,20 @@ jobs:
         with:
           name: e2e-api-binary
           path: ${{ runner.temp }}/shopmon
-          retention-days: 1
+          retention-days: 7
 
   e2e:
     name: Playwright E2E
+    needs: e2e-build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      - name: API build did not succeed
+        if: needs.e2e-build.result != 'success'
+        run: |
+          echo "::error::Playwright API build ${{ needs.e2e-build.result }}"
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -110,8 +118,7 @@ jobs:
             playwright-${{ runner.os }}-${{ runner.arch }}-
 
       # --with-deps still installs apt packages on a cache hit. The browser
-      # download itself is skipped when the cache restored them. This overlaps
-      # the API compile, which is the other job in this workflow.
+      # download itself is skipped when the cache restored them.
       - name: Install Playwright browsers
         if: steps.changes.outputs.e2e == 'true'
         working-directory: frontend
@@ -119,23 +126,14 @@ jobs:
 
       - name: Download API binary
         if: steps.changes.outputs.e2e == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for i in $(seq 1 90); do
-            id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '.artifacts[] | select(.name=="e2e-api-binary") | .id' | head -1)"
-            if [ -n "$id" ]; then
-              gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}/zip" > "${RUNNER_TEMP}/shopmon.zip"
-              unzip -o "${RUNNER_TEMP}/shopmon.zip" -d "${RUNNER_TEMP}"
-              chmod +x "${RUNNER_TEMP}/shopmon"
-              echo "Downloaded API binary"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "::error::API binary artifact was not published in time"
-          exit 1
+        uses: actions/download-artifact@v7
+        with:
+          name: e2e-api-binary
+          path: ${{ runner.temp }}
+
+      - name: Mark API binary executable
+        if: steps.changes.outputs.e2e == 'true'
+        run: chmod +x "${RUNNER_TEMP}/shopmon"
 
       - name: Wait for Postgres
         if: steps.changes.outputs.e2e == 'true'
