@@ -1693,7 +1693,7 @@
     "help": {
       "slack": "Füge die vollständige URL des eingehenden Webhooks aus deiner Slack-App ein.",
       "discord": "Füge die Webhook-URL aus den Integrationseinstellungen deines Discord-Kanals ein.",
-      "microsoftteams": "Füge eine Outlook-URL für eingehende Webhook-Konnektoren ein. Teams-Workflow-URLs werden noch nicht unterstützt.",
+      "microsoftteams": "Füge die vollständige Webhook-URL aus Teams-Workflows (Power Automate) inklusive aller Abfrageparameter ein. Bestehende Outlook-Konnektoren werden ebenfalls unterstützt.",
       "telegram": "Erstelle mit BotFather in Telegram einen Bot und füge hier seinen Token ein.",
       "gotify": "Gib die öffentliche HTTPS-Adresse deines Gotify-Servers ohne Pfad ein."
     },
@@ -1705,7 +1705,7 @@
       "unsupportedDiscordOptions": "Discord-Webhook-Abfrageoptionen, einschließlich Thread-Zielen, werden nicht unterstützt. Verwende eine Kanal-Webhook-URL ohne Abfrageparameter.",
       "invalidDiscordWebhook": "Füge eine vollständige Discord-Webhook-URL aus den Integrationseinstellungen des Kanals ein.",
       "invalidGotifyServer": "Gib eine HTTPS-Serveradresse ohne Pfad, Abfrageparameter oder eingebettete Zugangsdaten ein.",
-      "invalidTeamsWebhook": "Gib eine Outlook-URL für eingehende Webhook-Konnektoren ein. Teams-Workflow-URLs werden noch nicht unterstützt.",
+      "invalidTeamsWebhook": "Gib eine gültige HTTPS-Webhook-URL aus Teams-Workflows oder von einem Outlook-Konnektor ein.",
       "invalidConnection": "Prüfe die Verbindungsdaten und füge die ursprüngliche URL oder den Token ein."
     },
     "eventSettings": "Ereigniseinstellungen",
