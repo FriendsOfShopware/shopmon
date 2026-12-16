@@ -98,13 +98,16 @@ func Setup(t *testing.T) *pgxpool.Pool {
 func TruncateAll(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 
+	// Truncate once so CASCADE doesn't repeatedly visit the same dependent tables.
 	_, err := pool.Exec(context.Background(), `
 		DO $$
-		DECLARE r RECORD;
+		DECLARE targets text;
 		BEGIN
-			FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public') LOOP
-				EXECUTE 'TRUNCATE TABLE ' || quote_ident(r.tablename) || ' CASCADE';
-			END LOOP;
+			SELECT string_agg(format('%I.%I', schemaname, tablename), ', ')
+			INTO targets
+			FROM pg_tables WHERE schemaname = 'public';
+
+			EXECUTE 'TRUNCATE TABLE ' || targets || ' CASCADE';
 		END $$;
 	`)
 	if err != nil {
