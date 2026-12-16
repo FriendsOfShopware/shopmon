@@ -356,7 +356,7 @@ const webhookPlaceholder = computed(
     ({
       slack: "https://hooks.slack.com/services/…",
       discord: "https://discord.com/api/webhooks/…",
-      microsoftteams: "https://outlook.office.com/webhook/…",
+      microsoftteams: "https://prod-00.westus.logic.azure.com/workflows/…",
     })[connection.value.provider as "slack" | "discord" | "microsoftteams"],
 );
 watch(

@@ -69,9 +69,16 @@ export function buildDestinationDSN(connection: DestinationConnection): string {
     }
     case "microsoftteams": {
       const webhook = url(connection.webhookUrl, "invalidTeamsWebhook");
+      if (
+        (webhook.host.endsWith(".logic.azure.com") ||
+          webhook.host.endsWith(".api.powerplatform.com")) &&
+        /\/workflows\/[^/]+/i.test(webhook.pathname)
+      ) {
+        // Keep the signed query and any explicit :443 port intact.
+        return `microsoftteams://default?${query({ webhook_url: connection.webhookUrl.trim() })}`;
+      }
+
       const match = webhook.pathname.match(/^\/webhook\/([^/]+)\/IncomingWebhook\/(.+)$/);
-      // The pinned go-notifier Teams factory supports this connector format.
-      // Reject other URL formats rather than silently sending to another host.
       if (webhook.host !== "outlook.office.com" || !match || webhook.search)
         throw new Error("invalidTeamsWebhook");
       return `microsoftteams://${encodeURIComponent(decodeURIComponent(match[1]!))}@default?${query({ token: decodeURIComponent(match[2]!) })}`;
