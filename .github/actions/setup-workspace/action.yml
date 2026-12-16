@@ -15,7 +15,7 @@ runs:
   using: composite
   steps:
     - name: Setup Mise
-      uses: jdx/mise-action@v5.3.0
+      uses: jdx/mise-action@v5.6.0
 
     # mise-action already caches the Go, Node, and golangci-lint binaries.
     # Resolve absolute cache directories after that, so actions/cache and the

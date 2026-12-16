@@ -1693,7 +1693,7 @@
     "help": {
       "slack": "Paste the complete incoming webhook URL from your Slack app.",
       "discord": "Paste the webhook URL from your Discord channel’s Integrations settings.",
-      "microsoftteams": "Paste an Outlook incoming webhook connector URL. Teams Workflow URLs are not supported by this integration yet.",
+      "microsoftteams": "Paste the full webhook URL from Teams Workflows (Power Automate), including the query string. Existing Outlook connectors also work.",
       "telegram": "Create a bot with BotFather in Telegram and paste its token here.",
       "gotify": "Enter the public HTTPS address of your Gotify server, without a path."
     },
@@ -1705,7 +1705,7 @@
       "unsupportedDiscordOptions": "Discord webhook query options, including thread destinations, are not supported. Use a channel webhook URL without query parameters.",
       "invalidDiscordWebhook": "Paste a complete Discord webhook URL from your channel’s Integrations settings.",
       "invalidGotifyServer": "Enter an HTTPS server address without a path, query, or embedded credentials.",
-      "invalidTeamsWebhook": "Enter an Outlook incoming webhook connector URL. Teams Workflow URLs are not supported yet.",
+      "invalidTeamsWebhook": "Enter a valid HTTPS webhook URL from Teams Workflows or an Outlook connector.",
       "invalidConnection": "Check the connection details and paste the original URL or token."
     },
     "eventSettings": "Event settings",

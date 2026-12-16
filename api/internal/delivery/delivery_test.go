@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -96,6 +97,60 @@ func TestProviderDeliveryPayloads(t *testing.T) {
 			require.NoError(t, client.Post(t.Context(), tc.dsn, "⚠️ Shop <!channel> @everyone\nhttps://shopmon.example/app"))
 			assert.True(t, called)
 		})
+	}
+}
+
+func TestTeamsWorkflowDelivery(t *testing.T) {
+	for _, hook := range []string{
+		"https://prod-00.westus.logic.azure.com:443/workflows/id/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sig=secret+%3D",
+		"https://org.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/id/triggers/manual/paths/invoke?api-version=1&sig=secret%2F",
+	} {
+		dsn := "microsoftteams://default?webhook_url=" + url.QueryEscape(hook)
+		details, err := Validate(dsn)
+		require.NoError(t, err)
+		assert.Equal(t, Details{Provider: "microsoftteams", Summary: "Incoming webhook"}, details)
+
+		called := false
+		client := newClient(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			called = true
+			assert.Equal(t, http.MethodPost, r.Method)
+			assert.Equal(t, hook, r.URL.String())
+			var payload struct {
+				Type        string
+				Attachments []struct {
+					ContentType string
+					Content     struct {
+						Type string
+						Body []struct{ Text string }
+					}
+				}
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+			assert.Equal(t, "message", payload.Type)
+			require.Len(t, payload.Attachments, 1)
+			card := payload.Attachments[0]
+			assert.Equal(t, "application/vnd.microsoft.card.adaptive", card.ContentType)
+			assert.Equal(t, "AdaptiveCard", card.Content.Type)
+			require.Len(t, card.Content.Body, 1)
+			assert.Equal(t, "Shop alert", card.Content.Body[0].Text)
+			return &http.Response{StatusCode: http.StatusAccepted, Body: http.NoBody}, nil
+		})})
+		require.NoError(t, client.Post(t.Context(), dsn, "Shop alert"))
+		assert.True(t, called)
+	}
+}
+
+func TestTeamsWorkflowRejectsInvalidURLs(t *testing.T) {
+	for _, hook := range []string{
+		"http://example.logic.azure.com/workflows/secret",
+		"https://example.logic.azure.com.evil.test/workflows/secret",
+		"https://evil-api.powerplatform.com/workflows/secret",
+		"https://user:secret@example.logic.azure.com/workflows/id",
+		"https://example.api.powerplatform.com/workflows/id#secret",
+	} {
+		_, err := Validate("microsoftteams://default?webhook_url=" + url.QueryEscape(hook))
+		require.ErrorIs(t, err, ErrInvalidDSN)
+		assert.NotContains(t, err.Error(), "secret")
 	}
 }
 

@@ -138,9 +138,10 @@ For API clients, the stored connection formats are:
 | Telegram | `telegram://BOT_TOKEN@default?channel=CHAT_ID` |
 | Discord | `discord://WEBHOOK_TOKEN@default?webhook_id=WEBHOOK_ID` |
 | Gotify | `gotify://APP_TOKEN@SERVER_HOST` |
-| Microsoft Teams | `microsoftteams://WEBHOOK_ID@default?token=TOKEN` |
+| Microsoft Teams Workflows (Power Automate) | `microsoftteams://default?webhook_url=URL_ENCODED_WEBHOOK_URL` |
+| Microsoft Teams (legacy Outlook connector) | `microsoftteams://WEBHOOK_ID@default?token=TOKEN` |
 
-When configuring destinations through the API, URL-encode special characters in credentials and query values. For Slack webhooks, encode the complete `https://hooks.slack.com/services/…` URL as the `webhook_url` value. The Teams format above matches the pinned library's factory: for `https://outlook.office.com/webhook/ID/IncomingWebhook/TOKEN`, use `ID` and `TOKEN`.
+When configuring destinations through the API, URL-encode special characters in credentials and query values. For Slack and Teams Workflows, encode the complete HTTPS webhook URL once as the `webhook_url` value, including any query parameters and signature. Slack uses `hooks.slack.com/services/…`. Teams Workflows uses `*.logic.azure.com` or `*.api.powerplatform.com`. For a legacy Teams URL such as `https://outlook.office.com/webhook/ID/IncomingWebhook/TOKEN`, use `ID` and `TOKEN`.
 
 DSNs are encrypted with `APP_SECRET` and are never returned to the browser. Editing a name keeps the existing credentials. Choose **Replace connection** to enter new credentials (API clients can leave the DSN empty to keep it). Changing `APP_SECRET` requires reconfiguring destinations. Saving alone does not send a message.
 
