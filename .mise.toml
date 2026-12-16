@@ -99,7 +99,7 @@ run = [
 ]
 
 [tasks."lint:api"]
-description = "Run Go linter and tests"
+description = "Run Go linter"
 run = [
   "cd api && golangci-lint run"
 ]
@@ -120,9 +120,13 @@ run = "cd frontend && npm run tsc"
 description = "Run frontend tests"
 run = "cd frontend && npm run test:run"
 
+[tasks."lint:fe:static"]
+description = "Lint, format-check and type-check the frontend"
+run = { tasks = ["lint:fe:oxlint", "lint:fe:format", "lint:fe:tsc"] }
+
 [tasks."lint:fe"]
 description = "Run all frontend checks in parallel"
-run = { tasks = ["lint:fe:oxlint", "lint:fe:format", "lint:fe:tsc", "lint:fe:test"] }
+run = { tasks = ["lint:fe:static", "lint:fe:test"] }
 
 [tasks.lint]
 description = "Run all linters (Go and frontend checks in parallel)"
@@ -138,6 +142,10 @@ run = [
 [tasks.test]
 description = "Run Go integration tests"
 run = "cd api && go test ./internal/... -count=1 -timeout 120s"
+
+[tasks."test:fe:coverage"]
+description = "Run frontend unit tests with coverage"
+run = "cd frontend && npm run test:coverage"
 
 [tasks.build]
 description = "Build the API binary"

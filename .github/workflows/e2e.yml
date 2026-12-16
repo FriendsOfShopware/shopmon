@@ -12,8 +12,8 @@ on:
     branches: [main]
 
 concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -23,20 +23,21 @@ jobs:
     name: Playwright E2E
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Mise
-        uses: jdx/mise-action@v5.6.0
-
-      # The E2E specs only read seeded data, so Postgres + Redis is all the API
-      # needs — no worker, S3, mail or demo shop required.
+      - uses: actions/checkout@v7
       - name: Start infrastructure (Postgres + Redis)
         run: docker compose up -d db redis
 
+      - uses: ./.github/actions/setup-workspace
+      - name: Build API
+        run: mise run build
+
+      - name: Install Playwright browser
+        working-directory: frontend
+        run: npx playwright install --with-deps --only-shell chromium
+
       - name: Wait for Postgres
         run: |
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if docker compose exec -T db pg_isready -U shopmon -d shopmon >/dev/null 2>&1; then
               echo "Postgres is ready"
               exit 0
@@ -46,28 +47,16 @@ jobs:
           echo "::error::Postgres did not become ready in time"
           exit 1
 
-      - name: Install dependencies
-        run: mise run setup
-
-      # Run through mise so the [env] from .mise.toml (DATABASE_URL, APP_SECRET —
-      # fixtures encrypt shop secrets with it) is loaded.
       - name: Migrate and seed fixtures
-        working-directory: api
         run: |
-          mise exec -- go run . migrate up
-          mise exec -- go run . fixtures
+          mise exec -- api/bin/shopmon migrate up
+          mise exec -- api/bin/shopmon fixtures
 
-      - name: Install Playwright browsers
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium
-
-      # Start the API in the background; it persists into the test step. Playwright
-      # itself starts the frontend dev server (see webServer in playwright.config.ts).
       - name: Start API server
         run: |
-          nohup mise run e2e:server > api-server.log 2>&1 &
+          LISTEN_ADDR=127.0.0.1:5789 nohup mise exec -- api/bin/shopmon server > api-server.log 2>&1 &
           echo "Waiting for the API to become healthy..."
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:5789/api/health >/dev/null 2>&1; then
               echo "API is healthy"
               exit 0
@@ -92,6 +81,7 @@ jobs:
           path: |
             frontend/playwright-report/
             frontend/e2e/.output/
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Upload API server log
@@ -100,4 +90,5 @@ jobs:
         with:
           name: api-server-log
           path: api-server.log
+          if-no-files-found: ignore
           retention-days: 7

@@ -1,50 +1,36 @@
 name: Lint and Test
 on:
   push:
-    branches:
-      - main
-      - feat/go-port
+    branches: [main]
   pull_request:
     branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Mise
-        uses: jdx/mise-action@v5.6.0
-
-      - name: Install Dependencies
-        run: mise run setup
-
-      - name: Run Lint
-        run: mise run lint
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+      - name: Lint and typecheck
+        run: "mise run lint:api ::: lint:fe:static"
 
   test:
     name: Tests
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+      - name: Run Go and frontend tests with coverage
+        run: "mise run test -coverprofile=coverage.out -covermode=atomic ::: test:fe:coverage"
 
-      - name: Setup Mise
-        uses: jdx/mise-action@v5.6.0
-
-      - name: Install Dependencies
-        run: mise run setup
-
-      - name: Run Go Tests
-        run: cd api && go test ./internal/... -count=1 -timeout 120s -coverprofile=coverage.out -covermode=atomic
-
-      - name: Run Frontend Tests
-        run: cd frontend && npm run test:coverage
-
-      - name: Upload Coverage to Codecov
+      - name: Upload coverage to Codecov
         if: ${{ !cancelled() }}
         uses: codecov/codecov-action@v7
         with:
+          disable_search: true
           files: api/coverage.out,frontend/coverage/lcov.info

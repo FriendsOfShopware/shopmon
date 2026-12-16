@@ -1,0 +1,38 @@
+name: Setup workspace
+description: Install mise tools, restore Go and npm caches, and install frontend dependencies.
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@v5.6.0
+
+    - name: Resolve Go cache paths
+      id: go
+      shell: bash
+      run: |
+        echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+        echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+        echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+
+    # Lint, tests with coverage and the API build produce different build caches.
+    - uses: actions/cache@v6
+      with:
+        path: |
+          ${{ steps.go.outputs.modules }}
+          ${{ steps.go.outputs.build }}
+          ~/.cache/golangci-lint
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ github.job }}-${{ hashFiles('api/go.sum') }}
+        restore-keys: |
+          go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ github.job }}-
+
+    - uses: actions/cache@v6
+      with:
+        path: ~/.npm
+        key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/package-lock.json') }}
+        restore-keys: |
+          npm-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Install frontend dependencies
+      working-directory: frontend
+      shell: bash
+      run: npm ci
