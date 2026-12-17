@@ -546,6 +546,25 @@ function openAcknowledge(findings: AccountFinding[]) {
   acknowledgeOpen.value = true;
 }
 
+// Counts route changes. The environment id alone misses a reader who left and
+// came back: the id matches again, but dialog and selection are new. Sync, so
+// a response landing right after the navigation already sees the new count.
+let visit = 0;
+watch(
+  () => route.params.environmentId,
+  () => visit++,
+  { flush: "sync" },
+);
+
+// Dialog, selection and success message belong to the visit that submitted. A
+// reader who is back on that environment still needs the list without what was
+// just confirmed.
+async function leftSince(submittedVisit: number, submittedFor: number): Promise<boolean> {
+  if (visit === submittedVisit) return false;
+  if (environmentId() === submittedFor) await load();
+  return true;
+}
+
 async function submitAcknowledge() {
   if (pending.value.length > 1) return submitAcknowledgeMany(pending.value);
 
@@ -553,6 +572,7 @@ async function submitAcknowledge() {
   if (!finding) return;
 
   const submittedFor = environmentId();
+  const submittedVisit = visit;
   submitting.value = true;
   try {
     const result = await acknowledgeEnvironmentAccountEvent({
@@ -563,15 +583,17 @@ async function submitAcknowledge() {
       body: { note: note.value.trim() || undefined, revision: finding.revision },
     });
     if (result.response?.status === 409) {
-      acknowledgeOpen.value = false;
-      pending.value = [];
-      await load();
+      if (!(await leftSince(submittedVisit, submittedFor))) {
+        acknowledgeOpen.value = false;
+        pending.value = [];
+        await load();
+      }
+      // Failures are reported even after leaving: nothing was confirmed.
       error(t("accounts.acknowledgeStale"));
       return;
     }
     requireMutation(result, t("accounts.acknowledgeFailed"));
-    // The reader moved on: dialog and selection belong to another environment.
-    if (environmentId() !== submittedFor) return;
+    if (await leftSince(submittedVisit, submittedFor)) return;
     acknowledgeOpen.value = false;
     pending.value = [];
     await load();
@@ -580,6 +602,7 @@ async function submitAcknowledge() {
     // the message says the status follows rather than claiming it is done --
     // the same promise the manual refresh makes.
     await loadEnvironment(true);
+    if (visit !== submittedVisit) return;
     info(t("accounts.acknowledged"));
   } catch (err) {
     error(err instanceof Error ? err.message : t("accounts.acknowledgeFailed"));
@@ -592,6 +615,7 @@ async function submitAcknowledge() {
 // once per finding.
 async function submitAcknowledgeMany(findings: AccountFinding[]) {
   const submittedFor = environmentId();
+  const submittedVisit = visit;
   submitting.value = true;
   try {
     const result = await acknowledgeEnvironmentAccountEvents({
@@ -602,14 +626,14 @@ async function submitAcknowledgeMany(findings: AccountFinding[]) {
       },
     });
     requireMutation(result, t("accounts.acknowledgeFailed"));
-    // The reader moved on: dialog and selection belong to another environment.
-    if (environmentId() !== submittedFor) return;
+    if (await leftSince(submittedVisit, submittedFor)) return;
     const { acknowledged = 0, skipped = 0 } = result.data ?? {};
     acknowledgeOpen.value = false;
     pending.value = [];
     selected.value = new Set();
     await load();
     await loadEnvironment(true);
+    if (visit !== submittedVisit) return;
     // Only one alert is visible at a time, so a partial result is one message.
     // Skipped findings that still need a review are back in the list.
     if (skipped) {

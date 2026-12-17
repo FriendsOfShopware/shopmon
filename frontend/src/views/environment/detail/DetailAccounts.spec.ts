@@ -545,6 +545,43 @@ describe("DetailAccounts", () => {
     expect(bodyButton("Confirm")).toBeFalsy();
   });
 
+  it.each([
+    ["conflict", 409],
+    ["success", 204],
+  ])("leaves the next environment's dialog open on a late %s", async (_name, status) => {
+    let release: (v: unknown) => void = () => {};
+    acknowledgeEnvironmentAccountEvent.mockImplementationOnce(
+      () => new Promise((resolve) => (release = resolve)),
+    );
+    getEnvironmentAccounts.mockResolvedValue(response({ openFindings: [adminFinding] }));
+    const wrapper = await mountComponent();
+    const openDialog = async () => {
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Looks right")
+        ?.trigger("click");
+      await flushPromises();
+    };
+    await openDialog();
+    bodyButton("Confirm")?.click();
+    await flushPromises();
+
+    routeParams.environmentId = "8";
+    await flushPromises();
+    await openDialog();
+    const note = () => document.body.querySelector("textarea");
+    expect(note()).toBeTruthy();
+    release({
+      error: status === 409 ? { message: "changed" } : undefined,
+      response: new Response(null, { status }),
+    });
+    await flushPromises();
+
+    expect(note()).toBeTruthy();
+    expect(alerts.info).not.toHaveBeenCalled();
+    expect(alerts.error).toHaveBeenCalledTimes(status === 409 ? 1 : 0);
+  });
+
   // The shared environment is loaded by its own request. While that is in
   // flight -- or after it failed -- it can still hold the previous
   // environment, and these numbers must not be written into that one.
@@ -697,6 +734,73 @@ describe("DetailAccounts", () => {
 
       expect(wrapper.text()).toContain("Confirm selected (3)");
       expect(alerts.info).not.toHaveBeenCalled();
+    });
+
+    // Back on the same environment the id matches again, but it is a new visit.
+    it("keeps a new selection when the reader left and came back", async () => {
+      let release: (v: unknown) => void = () => {};
+      acknowledgeEnvironmentAccountEvents.mockImplementationOnce(
+        () => new Promise((resolve) => (release = resolve)),
+      );
+      const wrapper = await mountComponent();
+      await checkboxes(wrapper).rows[0].trigger("change");
+      await checkboxes(wrapper).rows[1].trigger("change");
+      await confirmSelected(wrapper, "Confirm selected (2)");
+
+      routeParams.environmentId = "8";
+      await flushPromises();
+      routeParams.environmentId = "7";
+      await flushPromises();
+      await checkboxes(wrapper).all.trigger("change");
+      // What the late response confirmed is gone from the list, the rest stays.
+      getEnvironmentAccounts.mockResolvedValue(response({ openFindings: [second, third] }));
+      release({
+        data: { acknowledged: 1, skipped: 1 },
+        response: new Response(null, { status: 200 }),
+      });
+      await flushPromises();
+
+      expect(checkboxes(wrapper).rows).toHaveLength(2);
+      expect(wrapper.text()).toContain("Confirm selected (2)");
+      expect(alerts.warning).not.toHaveBeenCalled();
+    });
+
+    it("stays quiet about a success once the reader left during the reload", async () => {
+      const wrapper = await mountComponent();
+      await checkboxes(wrapper).all.trigger("change");
+      let release: () => void = () => {};
+      loadEnvironment.mockImplementationOnce(
+        () => new Promise<void>((resolve) => (release = resolve)),
+      );
+      await confirmSelected(wrapper, "Confirm selected (3)");
+      expect(loadEnvironment).toHaveBeenCalled();
+
+      routeParams.environmentId = "8";
+      await flushPromises();
+      release();
+      await flushPromises();
+
+      expect(alerts.info).not.toHaveBeenCalled();
+    });
+
+    // Dropping it would leave the reader believing the changes were confirmed.
+    it("still reports a failure after the reader left, without touching the selection", async () => {
+      let release: (v: unknown) => void = () => {};
+      acknowledgeEnvironmentAccountEvents.mockImplementationOnce(
+        () => new Promise((resolve) => (release = resolve)),
+      );
+      const wrapper = await mountComponent();
+      await checkboxes(wrapper).all.trigger("change");
+      await confirmSelected(wrapper, "Confirm selected (3)");
+
+      routeParams.environmentId = "8";
+      await flushPromises();
+      await checkboxes(wrapper).all.trigger("change");
+      release({ error: { message: "boom" }, response: new Response(null, { status: 500 }) });
+      await flushPromises();
+
+      expect(alerts.error).toHaveBeenCalled();
+      expect(wrapper.text()).toContain("Confirm selected (3)");
     });
 
     it("keeps the dialog and the selection when the request fails", async () => {
