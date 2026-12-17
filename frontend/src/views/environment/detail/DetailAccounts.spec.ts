@@ -762,6 +762,8 @@ describe("DetailAccounts", () => {
 
       expect(checkboxes(wrapper).rows).toHaveLength(2);
       expect(wrapper.text()).toContain("Confirm selected (2)");
+      // The header was loaded before the confirmation finished.
+      expect(loadEnvironment).toHaveBeenCalledWith(true);
       expect(alerts.warning).not.toHaveBeenCalled();
     });
 

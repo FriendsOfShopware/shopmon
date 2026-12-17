@@ -557,11 +557,14 @@ watch(
 );
 
 // Dialog, selection and success message belong to the visit that submitted. A
-// reader who is back on that environment still needs the list without what was
-// just confirmed.
+// reader who is back on that environment still needs the list and the header
+// without what was just confirmed.
 async function leftSince(submittedVisit: number, submittedFor: number): Promise<boolean> {
   if (visit === submittedVisit) return false;
-  if (environmentId() === submittedFor) await load();
+  if (environmentId() === submittedFor) {
+    await load();
+    await loadEnvironment(true);
+  }
   return true;
 }
 
