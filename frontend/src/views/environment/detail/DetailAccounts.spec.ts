@@ -16,6 +16,9 @@ vi.mock("@/api/generated", () => ({
     acknowledgeEnvironmentAccountEvents(...args),
 }));
 
+// The real limit is too many rows to render in a test.
+vi.mock("@/helpers/accountFindings", () => ({ MAX_ACKNOWLEDGE_BATCH: 4 }));
+
 // Reactive, so changing it drives the component's route watcher the way
 // navigating between environments does.
 const routeParams = reactive({ environmentId: "7" });
@@ -658,20 +661,20 @@ describe("DetailAccounts", () => {
 
     // The API rejects larger batches outright, which would confirm nothing.
     it("caps the selection at what the API accepts", async () => {
-      const many = Array.from({ length: 1001 }, (_, i) => ({ ...adminFinding, id: i + 1 }));
+      const many = Array.from({ length: 5 }, (_, i) => ({ ...adminFinding, id: i + 1 }));
       getEnvironmentAccounts.mockResolvedValue(response({ openFindings: many }));
       const wrapper = await mountComponent();
-      expect(wrapper.text()).toContain("up to 1000 at once");
+      expect(wrapper.text()).toContain("up to 4 at once");
 
       await checkboxes(wrapper).all.trigger("change");
       const { all, rows } = checkboxes(wrapper);
       expect(all.element.checked).toBe(true);
-      expect(rows[1000].element.checked).toBe(false);
-      expect(rows[1000].element.disabled).toBe(true);
+      expect(rows[4].element.checked).toBe(false);
+      expect(rows[4].element.disabled).toBe(true);
       expect(rows[0].element.disabled).toBe(false);
 
-      await confirmSelected(wrapper, "Confirm selected (1000)");
-      expect(acknowledgeEnvironmentAccountEvents.mock.calls[0][0].body.events).toHaveLength(1000);
+      await confirmSelected(wrapper, "Confirm selected (4)");
+      expect(acknowledgeEnvironmentAccountEvents.mock.calls[0][0].body.events).toHaveLength(4);
     });
 
     it("leaves the next environment's selection alone when a late response lands", async () => {

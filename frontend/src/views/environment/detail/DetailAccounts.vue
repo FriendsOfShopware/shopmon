@@ -97,8 +97,11 @@
               @change="toggleAll"
             />
             {{ $t("accounts.selectAll") }}
-            <span v-if="data.openFindings.length > MAX_SELECTION" class="text-muted-foreground">
-              {{ $t("accounts.selectLimit", { count: MAX_SELECTION }) }}
+            <span
+              v-if="data.openFindings.length > MAX_ACKNOWLEDGE_BATCH"
+              class="text-muted-foreground"
+            >
+              {{ $t("accounts.selectLimit", { count: MAX_ACKNOWLEDGE_BATCH }) }}
             </span>
           </label>
           <Button
@@ -373,6 +376,7 @@ import {
   type AccountFinding,
   type EnvironmentAccounts,
 } from "@/api/generated";
+import { MAX_ACKNOWLEDGE_BATCH } from "@/helpers/accountFindings";
 import { apiErrorMessage, requireMutation } from "@/helpers/apiError";
 import { formatDate, formatDateTime } from "@/helpers/formatter";
 import { translateAccountChange, translateAccountHint } from "@/helpers/i18n";
@@ -440,9 +444,6 @@ const counts = computed(() => {
   };
 });
 
-// The API accepts at most this many findings per request.
-const MAX_SELECTION = 1000;
-
 // Selecting a single finding is what its own button is for.
 const selectable = computed(() => (data.value?.openFindings.length ?? 0) > 1);
 
@@ -450,7 +451,7 @@ const selectedFindings = computed(() =>
   (data.value?.openFindings ?? []).filter((f) => selected.value.has(selectionKey(f))),
 );
 
-const selectionFull = computed(() => selectedFindings.value.length >= MAX_SELECTION);
+const selectionFull = computed(() => selectedFindings.value.length >= MAX_ACKNOWLEDGE_BATCH);
 
 const allSelected = computed(
   () =>
@@ -473,7 +474,7 @@ function toggleFinding(finding: AccountFinding) {
 function toggleAll() {
   selected.value = allSelected.value
     ? new Set()
-    : new Set((data.value?.openFindings ?? []).slice(0, MAX_SELECTION).map(selectionKey));
+    : new Set((data.value?.openFindings ?? []).slice(0, MAX_ACKNOWLEDGE_BATCH).map(selectionKey));
 }
 
 const filteredEvents = computed(() => {
