@@ -252,3 +252,25 @@ func TestAcknowledgeAccountEventsRequiresMembership(t *testing.T) {
 		t.Error("a non-member must not be able to clear findings")
 	}
 }
+
+// What was confirmed before the failure stays confirmed, so the status has to
+// be recomputed for it.
+func TestAcknowledgeAccountEventsRefreshesAfterPartialFailure(t *testing.T) {
+	failure := errors.New("connection lost")
+	repository := &stubRepository{
+		environment:       Environment{ID: 7, OrganizationID: "org-1"},
+		acknowledgedCount: 1,
+		acknowledgeErr:    failure,
+	}
+	jobs := &stubJobDispatcher{}
+	service := accountService(repository, jobs, true)
+
+	_, err := service.AcknowledgeAccountEvents(context.Background(), "user-1", 7, []ReviewedAccountEvent{{ID: 1, Revision: 1}, {ID: 2, Revision: 1}}, nil)
+
+	if !errors.Is(err, failure) {
+		t.Fatalf("err = %v, the failure must reach the caller", err)
+	}
+	if len(jobs.scrapeIDs) != 1 {
+		t.Errorf("scrapeIDs = %v, want one refresh", jobs.scrapeIDs)
+	}
+}

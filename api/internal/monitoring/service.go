@@ -99,7 +99,8 @@ type Repository interface {
 	// nothing was acknowledged.
 	AcknowledgeAccountEvent(ctx context.Context, environmentID int32, eventID int64, revision int32, userID string, note *string) error
 	// AcknowledgeAccountEvents acknowledges every event whose revision still
-	// matches and returns how many that were. The others are left untouched.
+	// matches and returns how many that were, also alongside an error. The
+	// others are left untouched.
 	AcknowledgeAccountEvents(ctx context.Context, environmentID int32, events []ReviewedAccountEvent, userID string, note *string) (int, error)
 	// SetAccountMonitoring also acknowledges open findings when disabling (they
 	// would otherwise stay red with no tab left to clear them from) and clears

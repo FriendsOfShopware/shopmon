@@ -97,6 +97,9 @@
               @change="toggleAll"
             />
             {{ $t("accounts.selectAll") }}
+            <span v-if="data.openFindings.length > MAX_SELECTION" class="text-muted-foreground">
+              {{ $t("accounts.selectLimit", { count: MAX_SELECTION }) }}
+            </span>
           </label>
           <Button
             v-if="selectedFindings.length"
@@ -134,6 +137,7 @@
                 $t('accounts.selectFinding', { change: translateAccountChange(finding) })
               "
               :checked="selected.has(selectionKey(finding))"
+              :disabled="selectionFull && !selected.has(selectionKey(finding))"
               @change="toggleFinding(finding)"
             />
             <StatusIcon :status="finding.level" class="mt-0.5 shrink-0" />
@@ -436,6 +440,9 @@ const counts = computed(() => {
   };
 });
 
+// The API accepts at most this many findings per request.
+const MAX_SELECTION = 1000;
+
 // Selecting a single finding is what its own button is for.
 const selectable = computed(() => (data.value?.openFindings.length ?? 0) > 1);
 
@@ -443,8 +450,11 @@ const selectedFindings = computed(() =>
   (data.value?.openFindings ?? []).filter((f) => selected.value.has(selectionKey(f))),
 );
 
+const selectionFull = computed(() => selectedFindings.value.length >= MAX_SELECTION);
+
 const allSelected = computed(
-  () => selectedFindings.value.length === (data.value?.openFindings.length ?? 0),
+  () =>
+    selectionFull.value || selectedFindings.value.length === (data.value?.openFindings.length ?? 0),
 );
 
 const pendingCritical = computed(() => pending.value.filter((f) => f.level === "red").length);
@@ -463,7 +473,7 @@ function toggleFinding(finding: AccountFinding) {
 function toggleAll() {
   selected.value = allSelected.value
     ? new Set()
-    : new Set((data.value?.openFindings ?? []).map(selectionKey));
+    : new Set((data.value?.openFindings ?? []).slice(0, MAX_SELECTION).map(selectionKey));
 }
 
 const filteredEvents = computed(() => {
@@ -541,10 +551,11 @@ async function submitAcknowledge() {
   const [finding] = pending.value;
   if (!finding) return;
 
+  const submittedFor = environmentId();
   submitting.value = true;
   try {
     const result = await acknowledgeEnvironmentAccountEvent({
-      path: { environmentId: environmentId(), eventId: finding.id },
+      path: { environmentId: submittedFor, eventId: finding.id },
       // The revision pins the state shown on screen. A scrape can refresh the
       // finding with a worse one in the meantime, and the backend rejects a
       // confirmation of the older view rather than closing it unread.
@@ -558,6 +569,8 @@ async function submitAcknowledge() {
       return;
     }
     requireMutation(result, t("accounts.acknowledgeFailed"));
+    // The reader moved on: dialog and selection belong to another environment.
+    if (environmentId() !== submittedFor) return;
     acknowledgeOpen.value = false;
     pending.value = [];
     await load();
@@ -577,16 +590,19 @@ async function submitAcknowledge() {
 // One request for the whole selection, so the shop is scraped once rather than
 // once per finding.
 async function submitAcknowledgeMany(findings: AccountFinding[]) {
+  const submittedFor = environmentId();
   submitting.value = true;
   try {
     const result = await acknowledgeEnvironmentAccountEvents({
-      path: { environmentId: environmentId() },
+      path: { environmentId: submittedFor },
       body: {
         events: findings.map(({ id, revision }) => ({ id, revision })),
         note: note.value.trim() || undefined,
       },
     });
     requireMutation(result, t("accounts.acknowledgeFailed"));
+    // The reader moved on: dialog and selection belong to another environment.
+    if (environmentId() !== submittedFor) return;
     const { acknowledged = 0, skipped = 0 } = result.data ?? {};
     acknowledgeOpen.value = false;
     pending.value = [];

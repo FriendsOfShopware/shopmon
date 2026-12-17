@@ -656,6 +656,46 @@ describe("DetailAccounts", () => {
       expect(checkboxes(wrapper).rows.map((r) => r.element.checked)).toEqual([true, false, true]);
     });
 
+    // The API rejects larger batches outright, which would confirm nothing.
+    it("caps the selection at what the API accepts", async () => {
+      const many = Array.from({ length: 1001 }, (_, i) => ({ ...adminFinding, id: i + 1 }));
+      getEnvironmentAccounts.mockResolvedValue(response({ openFindings: many }));
+      const wrapper = await mountComponent();
+      expect(wrapper.text()).toContain("up to 1000 at once");
+
+      await checkboxes(wrapper).all.trigger("change");
+      const { all, rows } = checkboxes(wrapper);
+      expect(all.element.checked).toBe(true);
+      expect(rows[1000].element.checked).toBe(false);
+      expect(rows[1000].element.disabled).toBe(true);
+      expect(rows[0].element.disabled).toBe(false);
+
+      await confirmSelected(wrapper, "Confirm selected (1000)");
+      expect(acknowledgeEnvironmentAccountEvents.mock.calls[0][0].body.events).toHaveLength(1000);
+    });
+
+    it("leaves the next environment's selection alone when a late response lands", async () => {
+      let release: (v: unknown) => void = () => {};
+      acknowledgeEnvironmentAccountEvents.mockImplementationOnce(
+        () => new Promise((resolve) => (release = resolve)),
+      );
+      const wrapper = await mountComponent();
+      await checkboxes(wrapper).all.trigger("change");
+      await confirmSelected(wrapper, "Confirm selected (3)");
+
+      routeParams.environmentId = "8";
+      await flushPromises();
+      await checkboxes(wrapper).all.trigger("change");
+      release({
+        data: { acknowledged: 3, skipped: 0 },
+        response: new Response(null, { status: 200 }),
+      });
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("Confirm selected (3)");
+      expect(alerts.info).not.toHaveBeenCalled();
+    });
+
     it("keeps the dialog and the selection when the request fails", async () => {
       acknowledgeEnvironmentAccountEvents.mockResolvedValue({
         error: { message: "boom" },

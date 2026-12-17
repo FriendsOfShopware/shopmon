@@ -1646,6 +1646,7 @@
     },
     "acknowledgeStale": "The finding changed while you were looking at it — please review the current state",
     "selectAll": "Select all",
+    "selectLimit": "(up to {count} at once)",
     "selectFinding": "Select: {change}",
     "acknowledgeSelected": "Confirm selected ({count})",
     "acknowledgeManyTitle": "Confirm {count} changes",
