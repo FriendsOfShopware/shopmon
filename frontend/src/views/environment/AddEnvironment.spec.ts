@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mount, flushPromises } from "@vue/test-utils";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from "vitest";
+import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { defineComponent, h } from "vue";
 import AddEnvironment from "./AddEnvironment.vue";
 
@@ -95,104 +95,99 @@ describe("AddEnvironment", () => {
     });
   }
 
-  it("renders successfully", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.exists()).toBe(true);
-  });
+  describe("initial render", () => {
+    let wrapper: VueWrapper;
 
-  it("displays page title", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find("h1").text()).toBe("New Environment");
-  });
+    beforeAll(async () => {
+      vi.clearAllMocks();
+      mockRoute.query = {};
+      vi.mocked(getAccountShops).mockResolvedValue({
+        data: mockShops,
+        error: undefined,
+        response: new Response(),
+      } as any);
+      vi.mocked(createEnvironment).mockResolvedValue({
+        data: {},
+        error: undefined,
+        response: new Response(),
+      } as any);
+      wrapper = mountComponent();
+      await flushPromises();
+    });
 
-  it("has form element", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find("form").exists()).toBe(true);
-  });
+    afterAll(() => {
+      wrapper.unmount();
+    });
 
-  it("has name input field", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const input = wrapper.find('input[name="name"]');
-    expect(input.exists()).toBe(true);
-  });
+    it("renders successfully", () => {
+      expect(wrapper.exists()).toBe(true);
+    });
 
-  it("has shop selection area", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Shop");
-  });
+    it("displays page title", () => {
+      expect(wrapper.find("h1").text()).toBe("New Environment");
+    });
 
-  it("populates shop dropdown with shops", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find("form").exists()).toBe(true);
-  });
+    it("has form element", () => {
+      expect(wrapper.find("form").exists()).toBe(true);
+    });
 
-  it("has shop URL input field", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const input = wrapper.find('input[name="shopUrl"]');
-    expect(input.exists()).toBe(true);
-  });
+    it("has name input field", () => {
+      const input = wrapper.find('input[name="name"]');
+      expect(input.exists()).toBe(true);
+    });
 
-  it("has client ID input field", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const input = wrapper.find('input[name="clientId"]');
-    expect(input.exists()).toBe(true);
-  });
+    it("has shop selection area", () => {
+      expect(wrapper.text()).toContain("Shop");
+    });
 
-  it("has client secret input field", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const input = wrapper.find('input[name="clientSecret"]');
-    expect(input.exists()).toBe(true);
-  });
+    it("populates shop dropdown with shops", () => {
+      expect(wrapper.find("form").exists()).toBe(true);
+    });
 
-  it("has save button", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const button = wrapper.find('button[type="submit"]');
-    expect(button.exists()).toBe(true);
-    expect(button.text()).toContain("Save");
-  });
+    it("has shop URL input field", () => {
+      const input = wrapper.find('input[name="shopUrl"]');
+      expect(input.exists()).toBe(true);
+    });
 
-  it("has connect using plugin button", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const button = wrapper
-      .findAll("button")
-      .find((b) => b.text().includes("Connect using Shopmon Plugin"));
-    expect(button).toBeTruthy();
-  });
+    it("has client ID input field", () => {
+      const input = wrapper.find('input[name="clientId"]');
+      expect(input.exists()).toBe(true);
+    });
 
-  it("displays environment information section", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Environment information");
-  });
+    it("has client secret input field", () => {
+      const input = wrapper.find('input[name="clientSecret"]');
+      expect(input.exists()).toBe(true);
+    });
 
-  it("displays integration section", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Integration");
-  });
+    it("has save button", () => {
+      const button = wrapper.find('button[type="submit"]');
+      expect(button.exists()).toBe(true);
+      expect(button.text()).toContain("Save");
+    });
 
-  it("displays plugin information in integration section", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Shopmon Plugin");
-    expect(wrapper.text()).toContain("permissions");
-  });
+    it("has connect using plugin button", () => {
+      const button = wrapper
+        .findAll("button")
+        .find((b) => b.text().includes("Connect using Shopmon Plugin"));
+      expect(button).toBeTruthy();
+    });
 
-  it("has shop area with select trigger", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Shop");
+    it("displays environment information section", () => {
+      expect(wrapper.text()).toContain("Environment information");
+    });
+
+    it("displays integration section", () => {
+      expect(wrapper.text()).toContain("Integration");
+    });
+
+    it("displays plugin information in integration section", () => {
+      expect(wrapper.text()).toContain("Shopmon Plugin");
+      expect(wrapper.text()).toContain("permissions");
+    });
+
+    it("has shop area with select trigger", () => {
+      expect(wrapper.text()).toContain("Shop");
+    });
   });
 
   it("respects shopId query parameter", async () => {

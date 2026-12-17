@@ -95,9 +95,9 @@ function lastRenderDatasetCounts(): number[] {
 }
 
 async function settleCharts() {
+  // Flush Vue reactivity + microtask-backed requestAnimationFrame callbacks.
   await flushPromises();
-  // Two nested requestAnimationFrame hops before the charts are created.
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await flushPromises();
 }
 
 function mountComponent() {
@@ -107,6 +107,10 @@ function mountComponent() {
 describe("DetailSitespeed", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      queueMicrotask(() => cb(0));
+      return 0;
+    });
     chartConfigs.length = 0;
     stubCanvasLayout();
     environment.value = {
@@ -115,6 +119,10 @@ describe("DetailSitespeed", () => {
       sitespeedDetailUrl: "https://sitespeed.example/result/index.html",
       sitespeeds: [recentRun, secondRecentRun, oldRun],
     };
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("renders a visibility toggle for every history row", async () => {

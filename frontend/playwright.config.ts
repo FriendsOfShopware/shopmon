@@ -14,9 +14,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,
-  // Cap local concurrency: the dev API session endpoint is the shared bottleneck,
-  // and too many parallel cold-session loads race the router's auth guard.
-  workers: process.env.CI ? 1 : 4,
+  // Cap concurrency: the API session endpoint is shared across workers, and too
+  // many parallel cold-session loads can race the router's auth guard.
+  workers: process.env.CI ? 2 : 4,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
 
   use: {
@@ -41,9 +41,12 @@ export default defineConfig({
     },
   ],
 
-  // Reuse an already-running dev server (the usual local case); otherwise start one.
+  // In CI, serve the prebuilt dist/ bundle via vite preview to avoid on-demand
+  // SFC/Tailwind compilation during tests. Locally, reuse or start the dev server.
   webServer: {
-    command: "npm run dev",
+    command: process.env.CI
+      ? "SHOPMON_API_URL=http://127.0.0.1:5789 npx vite preview --port 3000 --host --strictPort"
+      : "npm run dev",
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

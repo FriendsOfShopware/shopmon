@@ -6,6 +6,9 @@ import { PASSWORD, USERS } from "./support/constants";
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test.describe("authentication", () => {
+  // Keep login/logout/invalid-password checks serial so parallel CI workers do
+  // not race each other on the same account's login lockout counter.
+  test.describe.configure({ mode: "serial" });
   test("logs in with valid credentials and lands on the dashboard", async ({ page }) => {
     await page.goto("/account/login");
 

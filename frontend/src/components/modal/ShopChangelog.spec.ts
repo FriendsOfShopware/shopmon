@@ -1,16 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
-import { createI18n } from "vue-i18n";
-import en from "@/locales/en.json";
 import de from "@/locales/de.json";
+import { setTestLocale, testI18n } from "@/test-setup";
 import type { AccountChangelog } from "@/api/generated";
 import ShopChangelog from "./ShopChangelog.vue";
 
 describe("ShopChangelog", () => {
+  beforeAll(() => {
+    setTestLocale("de", de);
+    setTestLocale("en");
+  });
+
+  afterEach(() => {
+    setTestLocale("en");
+  });
+
   describe.each(["en", "de"])("%s", (locale) => {
     it.each(["oldShopwareVersion", "newShopwareVersion"] as const)(
       "renders %s as literal text",
       (field) => {
+        setTestLocale(locale);
         const payload = '<img src=x onerror="alert(document.domain)"><svg onload="alert(1)"></svg>';
         const changelog: AccountChangelog = {
           id: 1,
@@ -25,15 +34,9 @@ describe("ShopChangelog", () => {
           newShopwareVersion: "6.7.0.0",
           [field]: payload,
         };
-        const i18n = createI18n({
-          legacy: false,
-          locale,
-          messages: { en, de },
-        });
         const wrapper = mount(ShopChangelog, {
           props: { show: true, changelog },
           global: {
-            plugins: [i18n],
             stubs: {
               Dialog: { template: "<div><slot /></div>" },
               DialogContent: { template: "<div><slot /></div>" },
@@ -45,7 +48,7 @@ describe("ShopChangelog", () => {
 
         const update = wrapper.get("span");
         expect(update.text()).toBe(
-          i18n.global.t("changelogModal.shopwareUpdate", {
+          testI18n.global.t("changelogModal.shopwareUpdate", {
             oldVersion: changelog.oldShopwareVersion,
             newVersion: changelog.newShopwareVersion,
           }),

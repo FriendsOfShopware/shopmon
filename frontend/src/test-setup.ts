@@ -2,15 +2,22 @@ import { config } from "@vue/test-utils";
 import { createI18n } from "vue-i18n";
 import en from "./locales/en.json";
 
-const i18n = createI18n({
+export const testI18n = createI18n({
   legacy: false,
   locale: "en",
   fallbackLocale: "en",
-  messages: { en },
+  messages: { en } as Record<string, typeof en>,
   // Some locale messages intentionally contain HTML (rendered via v-html in
   // e.g. Docs.vue). Suppress vue-i18n's per-render HTML warning in tests.
   warnHtmlMessage: false,
 });
+
+export function setTestLocale(locale: string, messages?: typeof en) {
+  if (messages) {
+    testI18n.global.setLocaleMessage(locale, messages);
+  }
+  testI18n.global.locale.value = locale;
+}
 
 // jsdom does not implement HTMLDialogElement.showModal / .close.
 // The `??=` reads the existing prototype method, which oxlint flags as an
@@ -23,7 +30,7 @@ if (typeof HTMLDialogElement !== "undefined") {
   HTMLDialogElement.prototype.close ??= function () {
     this.removeAttribute("open");
   };
-} else {
+} else if (typeof HTMLElement !== "undefined") {
   // Fallback when jsdom exposes <dialog> as a generic HTMLElement
   //@ts-expect-error
   HTMLElement.prototype.showModal ??= function () {
@@ -34,7 +41,7 @@ if (typeof HTMLDialogElement !== "undefined") {
 
 // Register i18n plugin globally for tests
 config.global.plugins = config.global.plugins || [];
-config.global.plugins.push(i18n as any);
+config.global.plugins.push(testI18n as any);
 
 // Globally stub router-link/router-view to prevent Vue warnings.
 // Components use both kebab-case (<router-link>) and PascalCase (<RouterLink>),

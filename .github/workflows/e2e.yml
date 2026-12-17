@@ -28,12 +28,35 @@ jobs:
         run: docker compose up -d db redis
 
       - uses: ./.github/actions/setup-workspace
-      - name: Build API
-        run: mise run build
+      - name: Build API and frontend
+        run: |
+          mise run build &
+          api_pid=$!
+          (cd frontend && npx vite build) &
+          fe_pid=$!
+          wait "$api_pid"
+          wait "$fe_pid"
+
+      - name: Resolve Playwright version
+        id: playwright
+        working-directory: frontend
+        run: echo "version=$(node -p 'require("./node_modules/@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
 
       - name: Install Playwright browser
         working-directory: frontend
-        run: npx playwright install --with-deps --only-shell chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium-headless-shell
+          else
+            npx playwright install --with-deps --only-shell chromium
+          fi
 
       - name: Wait for Postgres
         run: |
@@ -68,7 +91,7 @@ jobs:
           exit 1
 
       # CI is set by GitHub Actions, which flips playwright.config.ts into CI mode
-      # (1 worker, retries, github reporter, no server reuse).
+      # (2 workers, retries, github reporter, vite preview server).
       - name: Run Playwright tests
         working-directory: frontend
         run: npm run test:e2e

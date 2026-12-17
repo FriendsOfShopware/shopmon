@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mount, flushPromises } from "@vue/test-utils";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from "vitest";
+import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { defineComponent } from "vue";
 import EditShop from "./EditShop.vue";
 
@@ -91,33 +91,80 @@ describe("EditShop", () => {
     });
   }
 
-  it("renders page title", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find("h1").text()).toContain("Edit");
+  describe("initial render", () => {
+    let wrapper: VueWrapper;
+
+    beforeAll(async () => {
+      vi.clearAllMocks();
+      vi.mocked(getAccountShops).mockResolvedValue({
+        data: [mockShop],
+        error: undefined,
+        response: new Response(),
+      } as any);
+      wrapper = mountComponent();
+      await flushPromises();
+    });
+
+    afterAll(() => {
+      wrapper.unmount();
+    });
+
+    it("renders page title", () => {
+      expect(wrapper.find("h1").text()).toContain("Edit");
+    });
+
+    it("displays shop form after loading", () => {
+      expect(wrapper.find("form").exists()).toBe(true);
+    });
+
+    it("has Shop Information section", () => {
+      expect(wrapper.text()).toContain("Shop Information");
+    });
+
+    it("has name input field", () => {
+      expect(wrapper.find('input[name="name"]').exists()).toBe(true);
+    });
+
+    it("has description textarea", () => {
+      expect(wrapper.find('textarea[name="description"]').exists()).toBe(true);
+    });
+
+    it("has git URL input field", () => {
+      expect(wrapper.find('input[name="gitUrl"]').exists()).toBe(true);
+    });
+
+    it("has save button", () => {
+      const btn = wrapper.find('button[type="submit"]');
+      expect(btn.exists()).toBe(true);
+      expect(btn.text()).toContain("Save");
+    });
+
+    it("displays API Keys section", () => {
+      expect(wrapper.text()).toContain("API Keys");
+    });
+
+    it("has Create API Key button", () => {
+      const btn = wrapper.findAll("button").find((b) => b.text().includes("Create API Key"));
+      expect(btn).toBeTruthy();
+    });
+
+    it("displays Danger Zone section", () => {
+      expect(wrapper.text()).toContain("Danger Zone");
+    });
+
+    it("has delete shop button", () => {
+      const btn = wrapper.findAll("button").find((b) => b.text().includes("Delete shop"));
+      expect(btn).toBeTruthy();
+    });
+
+    it("has Back to Shops link", () => {
+      expect(wrapper.text()).toContain("Back to Shops");
+    });
   });
 
   it("shows loading state initially", () => {
     const wrapper = mountComponent();
     expect(wrapper.text()).toContain("Loading shop...");
-  });
-
-  it("displays shop form after loading", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find("form").exists()).toBe(true);
-  });
-
-  it("has Shop Information section", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Shop Information");
-  });
-
-  it("has name input field", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find('input[name="name"]').exists()).toBe(true);
   });
 
   it("prefills shop fields from the loaded shop and saves edits", async () => {
@@ -144,18 +191,21 @@ describe("EditShop", () => {
     await wrapper.find("form").trigger("submit");
 
     // vee-validate debounces schema validation before calling the submit handler.
-    await vi.waitFor(() => {
-      expect(updateShop).toHaveBeenCalledWith(
-        expect.objectContaining({
-          path: { orgId: "org-1", shopId: 1 },
-          body: {
-            name: "Renamed Shop",
-            description: "Updated description",
-            gitUrl: "https://github.com/test/other",
-          },
-        }),
-      );
-    });
+    await vi.waitFor(
+      () => {
+        expect(updateShop).toHaveBeenCalledWith(
+          expect.objectContaining({
+            path: { orgId: "org-1", shopId: 1 },
+            body: {
+              name: "Renamed Shop",
+              description: "Updated description",
+              gitUrl: "https://github.com/test/other",
+            },
+          }),
+        );
+      },
+      { interval: 5 },
+    );
   });
 
   it("prefills the name when description and git URL are null", async () => {
@@ -173,57 +223,5 @@ describe("EditShop", () => {
     );
     expect((wrapper.find('input[name="gitUrl"]').element as HTMLInputElement).value).toBe("");
     expect((wrapper.find("textarea").element as HTMLTextAreaElement).value).toBe("");
-  });
-
-  it("has description textarea", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find('textarea[name="description"]').exists()).toBe(true);
-  });
-
-  it("has git URL input field", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find('input[name="gitUrl"]').exists()).toBe(true);
-  });
-
-  it("has save button", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const btn = wrapper.find('button[type="submit"]');
-    expect(btn.exists()).toBe(true);
-    expect(btn.text()).toContain("Save");
-  });
-
-  it("displays API Keys section", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("API Keys");
-  });
-
-  it("has Create API Key button", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const btn = wrapper.findAll("button").find((b) => b.text().includes("Create API Key"));
-    expect(btn).toBeTruthy();
-  });
-
-  it("displays Danger Zone section", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Danger Zone");
-  });
-
-  it("has delete shop button", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const btn = wrapper.findAll("button").find((b) => b.text().includes("Delete shop"));
-    expect(btn).toBeTruthy();
-  });
-
-  it("has Back to Shops link", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Back to Shops");
   });
 });
