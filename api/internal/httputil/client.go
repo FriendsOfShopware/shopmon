@@ -22,7 +22,27 @@ const UserAgent = "Shopmon"
 var (
 	userAgentOnce   sync.Once
 	userAgentCached string
+
+	testTransportWrapperMu sync.RWMutex
+	testTransportWrapper   func(http.RoundTripper) http.RoundTripper
 )
+
+// SetTestTransportWrapper registers a wrapper applied to custom transports
+// created by NewSSRFSafeHTTPClient and NewSecretHTTPClient. Intended only for
+// testutil's outgoing-network guard; production code never sets it, leaving
+// the SSRF-safe dialer and transport hierarchy untouched.
+func SetTestTransportWrapper(wrapper func(http.RoundTripper) http.RoundTripper) {
+	testTransportWrapperMu.Lock()
+	testTransportWrapper = wrapper
+	testTransportWrapperMu.Unlock()
+}
+
+func getTestTransportWrapper() func(http.RoundTripper) http.RoundTripper {
+	testTransportWrapperMu.RLock()
+	w := testTransportWrapper
+	testTransportWrapperMu.RUnlock()
+	return w
+}
 
 // UserAgentString returns "Shopmon/<version>" when a build version is available,
 // otherwise the bare "Shopmon" product name. The version comes from the same
@@ -192,9 +212,13 @@ func newSSRFSafeHTTPClient(timeout time.Duration, trace bool) *http.Client {
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 
-	var wrapped http.RoundTripper = &userAgentTransport{base: transport, ua: UserAgentString()}
+	var base http.RoundTripper = transport
+	if wrapper := getTestTransportWrapper(); wrapper != nil {
+		base = wrapper(transport)
+	}
+	var wrapped http.RoundTripper = &userAgentTransport{base: base, ua: UserAgentString()}
 	if trace {
-		wrapped = wrapTransport(transport)
+		wrapped = wrapTransport(base)
 	}
 	return &http.Client{
 		Timeout:   timeout,

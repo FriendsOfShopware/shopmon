@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -99,12 +100,17 @@ func resolveAdminConn(ctx context.Context) (string, error) {
 		return startPostgresContainer(ctx, false)
 	}
 
-	urlFile := filepath.Join(os.TempDir(), reusableContainerName+".url")
+	stateDir, err := testdbStateDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve testdb state dir: %w", err)
+	}
+
+	urlFile := filepath.Join(stateDir, reusableContainerName+".url")
 	if cached, ok := probeCachedURL(ctx, urlFile); ok {
 		return cached, nil
 	}
 
-	lockFile := filepath.Join(os.TempDir(), reusableContainerName+".lock")
+	lockFile := filepath.Join(stateDir, reusableContainerName+".lock")
 	unlock, err := acquireFileLock(lockFile)
 	if err != nil {
 		return "", fmt.Errorf("lock postgres startup: %w", err)
@@ -122,12 +128,56 @@ func resolveAdminConn(ctx context.Context) (string, error) {
 		return "", err
 	}
 
-	// Atomic write so concurrent readers never observe a partial URL.
-	tmpFile := fmt.Sprintf("%s.%d.tmp", urlFile, os.Getpid())
-	if writeErr := os.WriteFile(tmpFile, []byte(connStr), 0o600); writeErr == nil {
-		_ = os.Rename(tmpFile, urlFile)
-	}
+	// Atomic write via an exclusively created temp file in the user-private dir
+	// so concurrent readers never observe a partial URL and no other local user
+	// can pre-plant a symlink.
+	writeCachedURL(stateDir, urlFile, connStr)
 	return connStr, nil
+}
+
+func testdbStateDir() (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil || strings.TrimSpace(base) == "" {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, fmt.Sprintf("%s-%d", reusableContainerName, os.Getuid()))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("state path %q is not a regular directory", dir)
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok && int(stat.Uid) != os.Getuid() {
+		return "", fmt.Errorf("state directory %q is owned by uid %d, want %d", dir, stat.Uid, os.Getuid())
+	}
+	if info.Mode().Perm() != 0o700 {
+		_ = os.Chmod(dir, 0o700)
+	}
+	return dir, nil
+}
+
+func writeCachedURL(dir, urlFile, connStr string) {
+	tmp, err := os.CreateTemp(dir, reusableContainerName+".url.*.tmp")
+	if err != nil {
+		return
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.WriteString(connStr); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return
+	}
+	if err := os.Rename(tmpName, urlFile); err != nil {
+		_ = os.Remove(tmpName)
+	}
 }
 
 func probeCachedURL(ctx context.Context, urlFile string) (string, bool) {
@@ -151,7 +201,7 @@ func probeCachedURL(ctx context.Context, urlFile string) (string, bool) {
 }
 
 func acquireFileLock(path string) (func(), error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -235,11 +285,11 @@ func waitForPostgresReady(ctx context.Context, connStr string) error {
 	return fmt.Errorf("postgres not ready after 30s: %w", lastErr)
 }
 
-// acquirePackageDB ensures a schema-hashed template database exists on the
-// shared Postgres instance, then claims an exclusive per-process database slot
-// via a session-level advisory lock. The returned lockConn must stay open for
-// the lifetime of the test binary so Postgres releases the slot automatically
-// on process exit.
+// acquirePackageDB claims an exclusive per-process database slot via a
+// session-level advisory lock, then ensures a schema-hashed slot database
+// exists (cloning from a schema-hashed template under a single lock when
+// needed). The returned lockConn must stay open for the lifetime of the test
+// binary so Postgres releases the slot automatically on process exit.
 func acquirePackageDB(ctx context.Context, adminConnStr string) (string, *pgx.Conn, error) {
 	schemaSQL, err := os.ReadFile(schemaPath())
 	if err != nil {
@@ -254,11 +304,6 @@ func acquirePackageDB(ctx context.Context, adminConnStr string) (string, *pgx.Co
 		return "", nil, fmt.Errorf("connect admin postgres: %w", err)
 	}
 
-	if err := ensureTemplateDB(ctx, lockConn, adminConnStr, tplName, string(schemaSQL)); err != nil {
-		_ = lockConn.Close(ctx)
-		return "", nil, err
-	}
-
 	slot, err := claimSlot(ctx, lockConn)
 	if err != nil {
 		_ = lockConn.Close(ctx)
@@ -266,7 +311,7 @@ func acquirePackageDB(ctx context.Context, adminConnStr string) (string, *pgx.Co
 	}
 
 	slotDB := fmt.Sprintf("shopmon_slot_%s_%d", schemaHash, slot)
-	if err := ensureSlotDB(ctx, lockConn, slotDB, tplName); err != nil {
+	if err := ensureSlotDB(ctx, lockConn, adminConnStr, slotDB, tplName, string(schemaSQL)); err != nil {
 		_ = lockConn.Close(ctx)
 		return "", nil, err
 	}
@@ -279,7 +324,8 @@ func acquirePackageDB(ctx context.Context, adminConnStr string) (string, *pgx.Co
 	return slotConnStr, lockConn, nil
 }
 
-func ensureTemplateDB(ctx context.Context, adminConn *pgx.Conn, adminConnStr, tplName, schemaSQL string) error {
+// ensureTemplateDBLocked creates tplName if absent. Callers must hold templateLockKey.
+func ensureTemplateDBLocked(ctx context.Context, adminConn *pgx.Conn, adminConnStr, tplName, schemaSQL string) error {
 	exists, err := databaseExists(ctx, adminConn, tplName)
 	if err != nil {
 		return fmt.Errorf("check template db: %w", err)
@@ -288,23 +334,9 @@ func ensureTemplateDB(ctx context.Context, adminConn *pgx.Conn, adminConnStr, tp
 		return nil
 	}
 
-	if _, err := adminConn.Exec(ctx, "SELECT pg_advisory_lock($1)", templateLockKey); err != nil {
-		return fmt.Errorf("lock template creation: %w", err)
-	}
-	defer func() {
-		_, _ = adminConn.Exec(ctx, "SELECT pg_advisory_unlock($1)", templateLockKey)
-	}()
-
-	exists, err = databaseExists(ctx, adminConn, tplName)
-	if err != nil {
-		return fmt.Errorf("recheck template db: %w", err)
-	}
-	if exists {
-		return nil
-	}
-
-	// Best-effort prune obsolete schema databases from earlier schema hashes so
-	// tmpfs memory does not grow across schema edits.
+	// Best-effort prune obsolete schema databases whose slots are not currently
+	// locked by any active test process so tmpfs memory does not grow across
+	// schema edits.
 	pruneOldDatabases(ctx, adminConn, tplName)
 
 	buildDB := fmt.Sprintf("shopmon_build_%d", os.Getpid())
@@ -398,6 +430,28 @@ $$;`, strings.Join(truncateTargets, ", "), deleteBody.String())
 }
 
 func pruneOldDatabases(ctx context.Context, adminConn *pgx.Conn, currentTpl string) {
+	// Skip slot databases whose slot advisory lock is currently held by another
+	// process (e.g. a sibling worktree running tests with a different schema
+	// hash whose pool has not opened its first connection yet).
+	activeSlots := map[int32]struct{}{}
+	lockRows, err := adminConn.Query(ctx, `
+		SELECT objid::int4 FROM pg_locks
+		WHERE locktype = 'advisory' AND classid = $1::oid AND granted
+	`, uint32(slotLockNamespace))
+	if err != nil {
+		return
+	}
+	for lockRows.Next() {
+		var slot int32
+		if scanErr := lockRows.Scan(&slot); scanErr == nil {
+			activeSlots[slot] = struct{}{}
+		}
+	}
+	lockRows.Close()
+	if lockRows.Err() != nil {
+		return
+	}
+
 	currentPrefix := strings.TrimPrefix(currentTpl, "shopmon_tpl_")
 	rows, err := adminConn.Query(ctx, `
 		SELECT datname FROM pg_database
@@ -412,6 +466,19 @@ func pruneOldDatabases(ctx context.Context, adminConn *pgx.Conn, currentTpl stri
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err == nil {
+			if strings.HasPrefix(name, "shopmon_slot_") {
+				idx := strings.LastIndex(name, "_")
+				if idx < 0 {
+					continue
+				}
+				slotNum, parseErr := strconv.ParseInt(name[idx+1:], 10, 32)
+				if parseErr != nil {
+					continue
+				}
+				if _, busy := activeSlots[int32(slotNum)]; busy {
+					continue
+				}
+			}
 			stale = append(stale, name)
 		}
 	}
@@ -434,7 +501,7 @@ func claimSlot(ctx context.Context, conn *pgx.Conn) (int32, error) {
 	return 0, fmt.Errorf("no free test database slots (all %d in use)", maxDBSlots)
 }
 
-func ensureSlotDB(ctx context.Context, adminConn *pgx.Conn, slotDB, tplName string) error {
+func ensureSlotDB(ctx context.Context, adminConn *pgx.Conn, adminConnStr, slotDB, tplName, schemaSQL string) error {
 	exists, err := databaseExists(ctx, adminConn, slotDB)
 	if err != nil {
 		return fmt.Errorf("check slot db: %w", err)
@@ -443,8 +510,10 @@ func ensureSlotDB(ctx context.Context, adminConn *pgx.Conn, slotDB, tplName stri
 		return nil
 	}
 
-	// Serialize CREATE DATABASE ... WITH TEMPLATE against the shared template
-	// because Postgres rejects concurrent copies from the same template (55006).
+	// Hold one lock across template creation and CREATE DATABASE ... WITH TEMPLATE
+	// so concurrent worktrees with different schema hashes cannot prune a template
+	// before another process finishes cloning it, and concurrent copies from the
+	// same template never hit SQLSTATE 55006.
 	if _, err := adminConn.Exec(ctx, "SELECT pg_advisory_lock($1)", templateLockKey); err != nil {
 		return fmt.Errorf("lock template copy: %w", err)
 	}
@@ -458,6 +527,10 @@ func ensureSlotDB(ctx context.Context, adminConn *pgx.Conn, slotDB, tplName stri
 	}
 	if exists {
 		return nil
+	}
+
+	if err := ensureTemplateDBLocked(ctx, adminConn, adminConnStr, tplName, schemaSQL); err != nil {
+		return err
 	}
 
 	if _, err := adminConn.Exec(ctx, fmt.Sprintf(
@@ -482,6 +555,15 @@ func replaceDatabase(connStr, dbName string) (string, error) {
 		return "", fmt.Errorf("parse database url: %w", err)
 	}
 	parsed.Path = "/" + dbName
+	// pgx applies dbname/database query parameters after the URL path; strip
+	// them so callers passing e.g. ?dbname=postgres still connect to dbName.
+	query := parsed.Query()
+	for k := range query {
+		if strings.EqualFold(k, "dbname") || strings.EqualFold(k, "database") {
+			query.Del(k)
+		}
+	}
+	parsed.RawQuery = query.Encode()
 	return parsed.String(), nil
 }
 

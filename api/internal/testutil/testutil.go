@@ -68,10 +68,15 @@ import (
 )
 
 func init() {
-	// Guard http.DefaultTransport so tests importing testutil can never make
-	// accidental live network calls to external hosts. Loopback requests (local
-	// httptest.Server mocks) and explicit MockHTTPTransport overrides are allowed.
-	http.DefaultTransport = &outgoingHTTPGuard{base: http.DefaultTransport}
+	// Guard both http.DefaultTransport and httputil's SSRF-safe/secret clients
+	// so tests importing testutil can never make accidental live network calls
+	// to external hosts. Loopback requests (local httptest.Server mocks) and
+	// explicit MockHTTPTransport overrides are allowed.
+	guard := &outgoingHTTPGuard{base: http.DefaultTransport}
+	http.DefaultTransport = guard
+	httputil.SetTestTransportWrapper(func(base http.RoundTripper) http.RoundTripper {
+		return &guardedTransport{guard: guard, base: base}
+	})
 }
 
 type outgoingHTTPGuard struct {
@@ -81,21 +86,37 @@ type outgoingHTTPGuard struct {
 	override http.RoundTripper
 }
 
-func (g *outgoingHTTPGuard) RoundTrip(req *http.Request) (*http.Response, error) {
+func (g *outgoingHTTPGuard) roundTripWithBase(req *http.Request, base http.RoundTripper) (*http.Response, error) {
+	isLoopback := req.URL != nil && httputil.IsLoopbackURL(req.URL.String())
+	if isLoopback {
+		return base.RoundTrip(req)
+	}
+
 	g.mu.RLock()
 	override := g.override
 	g.mu.RUnlock()
 	if override != nil {
 		return override.RoundTrip(req)
 	}
-	if req.URL != nil && httputil.IsLoopbackURL(req.URL.String()) {
-		return g.base.RoundTrip(req)
-	}
+
 	target := "<nil>"
 	if req.URL != nil {
 		target = req.URL.Redacted()
 	}
 	return nil, fmt.Errorf("blocked non-loopback outgoing HTTP request in test: %s %s", req.Method, target)
+}
+
+func (g *outgoingHTTPGuard) RoundTrip(req *http.Request) (*http.Response, error) {
+	return g.roundTripWithBase(req, g.base)
+}
+
+type guardedTransport struct {
+	guard *outgoingHTTPGuard
+	base  http.RoundTripper
+}
+
+func (t *guardedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return t.guard.roundTripWithBase(req, t.base)
 }
 
 // RoundTripFunc adapts a function to http.RoundTripper for inline HTTP mocks.
@@ -106,9 +127,9 @@ func (f RoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // MockHTTPTransport routes non-loopback outgoing HTTP requests on
-// http.DefaultTransport (including httputil.NewHTTPClient) through rt for the
-// duration of t. Loopback requests to local httptest servers continue to hit
-// the underlying transport.
+// http.DefaultTransport (including httputil.NewHTTPClient, NewSSRFSafeHTTPClient,
+// NewSecretHTTPClient, and ClientForURL) through rt for the duration of t.
+// Loopback requests continue to hit each client's underlying transport.
 func MockHTTPTransport(t *testing.T, rt http.RoundTripper) {
 	t.Helper()
 	guard, ok := http.DefaultTransport.(*outgoingHTTPGuard)
@@ -117,12 +138,7 @@ func MockHTTPTransport(t *testing.T, rt http.RoundTripper) {
 	}
 	guard.mu.Lock()
 	prev := guard.override
-	guard.override = RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL != nil && httputil.IsLoopbackURL(req.URL.String()) {
-			return guard.base.RoundTrip(req)
-		}
-		return rt.RoundTrip(req)
-	})
+	guard.override = rt
 	guard.mu.Unlock()
 	t.Cleanup(func() {
 		guard.mu.Lock()

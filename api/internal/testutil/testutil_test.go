@@ -14,15 +14,27 @@ import (
 )
 
 func TestOutgoingHTTPGuardBlocksExternalRequests(t *testing.T) {
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/blocked", nil)
-	require.NoError(t, err)
+	for _, tc := range []struct {
+		name   string
+		client *http.Client
+	}{
+		{"NewHTTPClient", httputil.NewHTTPClient()},
+		{"NewSSRFSafeHTTPClient", httputil.NewSSRFSafeHTTPClient(time.Second)},
+		{"NewSecretHTTPClient", httputil.NewSecretHTTPClient(time.Second)},
+		{"ClientForURL", httputil.ClientForURL("https://idp.example.com/.well-known/openid-configuration", time.Second)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://idp.example.com/blocked", nil)
+			require.NoError(t, err)
 
-	resp, err := httputil.NewHTTPClient().Do(req)
-	if resp != nil {
-		_ = resp.Body.Close()
+			resp, err := tc.client.Do(req)
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "blocked non-loopback outgoing HTTP request")
+		})
 	}
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "blocked non-loopback outgoing HTTP request")
 }
 
 func TestOutgoingHTTPGuardAllowsLoopbackAndMockTransport(t *testing.T) {
@@ -41,17 +53,35 @@ func TestOutgoingHTTPGuardAllowsLoopbackAndMockTransport(t *testing.T) {
 		}, nil
 	}))
 
-	// External request is routed to the mock transport.
-	extReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://api.external.test/ping", nil)
-	require.NoError(t, err)
-	extResp, err := httputil.NewHTTPClient().Do(extReq)
-	require.NoError(t, err)
-	defer func() { _ = extResp.Body.Close() }()
-	extBody, err := io.ReadAll(extResp.Body)
-	require.NoError(t, err)
-	assert.Equal(t, "mocked", string(extBody))
+	// External requests via both NewHTTPClient and SSRF-safe/secret clients are
+	// routed to the mock transport.
+	for _, client := range []*http.Client{
+		httputil.NewHTTPClient(),
+		httputil.NewSSRFSafeHTTPClient(time.Second),
+		httputil.NewSecretHTTPClient(time.Second),
+		httputil.ClientForURL("https://api.external.test/ping", time.Second),
+	} {
+		extReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://api.external.test/ping", nil)
+		require.NoError(t, err)
+		extResp, err := client.Do(extReq)
+		require.NoError(t, err)
+		extBody, err := io.ReadAll(extResp.Body)
+		_ = extResp.Body.Close()
+		require.NoError(t, err)
+		assert.Equal(t, "mocked", string(extBody))
+	}
 
-	// Loopback httptest.Server requests still reach the local server.
+	// SSRF-safe client still rejects loopback targets via its own dialer.
+	ssrfLoopbackReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, loopback.URL, nil)
+	require.NoError(t, err)
+	ssrfResp, err := httputil.NewSSRFSafeHTTPClient(time.Second).Do(ssrfLoopbackReq)
+	if ssrfResp != nil {
+		_ = ssrfResp.Body.Close()
+	}
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "blocked connection")
+
+	// Loopback httptest.Server requests on plain clients still reach the local server.
 	localResp, err := Get(t, loopback.URL)
 	require.NoError(t, err)
 	defer func() { _ = localResp.Body.Close() }()
