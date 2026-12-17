@@ -1,10 +1,12 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
@@ -327,6 +329,45 @@ func (r *Repository) AcknowledgeAccountEvent(ctx context.Context, environmentID 
 		return monitoring.ErrAccountEventAlreadyAcknowledged
 	}
 	return monitoring.ErrAccountEventChanged
+}
+
+// AcknowledgeAccountEvents marks several findings as reviewed in one
+// transaction and returns how many matched. One statement per finding: sqlc
+// cannot type the two-array unnest form that would pair ids with revisions.
+func (r *Repository) AcknowledgeAccountEvents(ctx context.Context, environmentID int32, events []monitoring.ReviewedAccountEvent, userID string, note *string) (int, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	q := r.queries.WithTx(tx)
+
+	// A fixed order keeps two reviewers confirming overlapping selections from
+	// deadlocking on each other's row locks.
+	ordered := slices.SortedFunc(slices.Values(events), func(a, b monitoring.ReviewedAccountEvent) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	acknowledged := 0
+	for _, event := range ordered {
+		rows, err := q.AcknowledgeEnvironmentAccountEvent(ctx, queries.AcknowledgeEnvironmentAccountEventParams{
+			ID:              event.ID,
+			EnvironmentID:   environmentID,
+			AcknowledgedBy:  &userID,
+			AcknowledgeNote: note,
+			Revision:        event.Revision,
+		})
+		if err != nil {
+			return 0, fmt.Errorf("acknowledge account event %d: %w", event.ID, err)
+		}
+		acknowledged += int(rows)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit transaction: %w", err)
+	}
+	return acknowledged, nil
 }
 
 // SetAccountMonitoring flips the per-environment switch.

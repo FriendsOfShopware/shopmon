@@ -6,11 +6,14 @@ enableAutoUnmount(afterEach);
 
 const getEnvironmentAccounts = vi.fn();
 const acknowledgeEnvironmentAccountEvent = vi.fn();
+const acknowledgeEnvironmentAccountEvents = vi.fn();
 
 vi.mock("@/api/generated", () => ({
   getEnvironmentAccounts: (...args: unknown[]) => getEnvironmentAccounts(...args),
   acknowledgeEnvironmentAccountEvent: (...args: unknown[]) =>
     acknowledgeEnvironmentAccountEvent(...args),
+  acknowledgeEnvironmentAccountEvents: (...args: unknown[]) =>
+    acknowledgeEnvironmentAccountEvents(...args),
 }));
 
 // Reactive, so changing it drives the component's route watcher the way
@@ -26,7 +29,7 @@ vi.mock("@/composables/useEnvironmentDetail", () => ({
   useEnvironmentDetail: () => ({ environment, loadEnvironment }),
 }));
 
-const alerts = { info: vi.fn(), error: vi.fn() };
+const alerts = { info: vi.fn(), warning: vi.fn(), error: vi.fn() };
 vi.mock("@/composables/useAlert", () => ({ useAlert: () => alerts }));
 
 import DetailAccounts from "./DetailAccounts.vue";
@@ -552,5 +555,120 @@ describe("DetailAccounts", () => {
 
     expect(environment.value?.openAccountFindings).toBe(0);
     expect(environment.value?.accountMonitoringState).toBeUndefined();
+  });
+
+  describe("confirming several findings at once", () => {
+    const second = { ...adminFinding, id: 43, level: "yellow", revision: 1 };
+    const third = { ...adminFinding, id: 44, revision: 2 };
+
+    function checkboxes(wrapper: Awaited<ReturnType<typeof mountComponent>>) {
+      const [all, ...rows] = wrapper.findAll<HTMLInputElement>('input[type="checkbox"]');
+      return { all, rows };
+    }
+
+    async function confirmSelected(
+      wrapper: Awaited<ReturnType<typeof mountComponent>>,
+      label: string,
+    ) {
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === label)
+        ?.trigger("click");
+      await flushPromises();
+      bodyButton("Confirm")?.click();
+      await flushPromises();
+    }
+
+    beforeEach(() => {
+      getEnvironmentAccounts.mockResolvedValue(
+        response({ openFindings: [adminFinding, second, third] }),
+      );
+      acknowledgeEnvironmentAccountEvents.mockResolvedValue({
+        data: { acknowledged: 3, skipped: 0 },
+        response: new Response(null, { status: 200 }),
+      });
+    });
+
+    it("sends the whole selection in one request, pinned to the revisions shown", async () => {
+      const wrapper = await mountComponent();
+      await checkboxes(wrapper).all.trigger("change");
+      getEnvironmentAccounts.mockResolvedValue(response());
+
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Confirm selected (3)")
+        ?.trigger("click");
+      await flushPromises();
+      expect(document.body.textContent).toContain("Confirm 3 changes");
+      expect(document.body.textContent).toContain("2 of them are critical");
+      bodyButton("Confirm")?.click();
+      await flushPromises();
+
+      expect(acknowledgeEnvironmentAccountEvents).toHaveBeenCalledExactlyOnceWith({
+        path: { environmentId: 7 },
+        body: {
+          events: [
+            { id: 42, revision: 3 },
+            { id: 43, revision: 1 },
+            { id: 44, revision: 2 },
+          ],
+          note: undefined,
+        },
+      });
+      expect(acknowledgeEnvironmentAccountEvent).not.toHaveBeenCalled();
+      expect(environment.value?.openAccountFindings).toBe(0);
+      expect(alerts.info).toHaveBeenCalledWith(expect.stringContaining("3 changes confirmed"));
+      expect(alerts.warning).not.toHaveBeenCalled();
+    });
+
+    it("leaves out what was not ticked and reports skipped findings", async () => {
+      acknowledgeEnvironmentAccountEvents.mockResolvedValue({
+        data: { acknowledged: 1, skipped: 1 },
+        response: new Response(null, { status: 200 }),
+      });
+      const wrapper = await mountComponent();
+      const { all, rows } = checkboxes(wrapper);
+      await all.trigger("change");
+      await rows[1].trigger("change");
+      expect(all.element.indeterminate).toBe(true);
+
+      await confirmSelected(wrapper, "Confirm selected (2)");
+
+      expect(acknowledgeEnvironmentAccountEvents.mock.calls[0][0].body.events).toEqual([
+        { id: 42, revision: 3 },
+        { id: 44, revision: 2 },
+      ]);
+      expect(alerts.warning).toHaveBeenCalledWith(
+        expect.stringContaining("Confirmed: 1. Skipped: 1"),
+      );
+    });
+
+    it("drops a ticked finding from the selection once it changed", async () => {
+      const wrapper = await mountComponent();
+      await checkboxes(wrapper).all.trigger("change");
+
+      getEnvironmentAccounts.mockResolvedValue(
+        response({ openFindings: [adminFinding, { ...second, revision: 2 }, third] }),
+      );
+      await (wrapper.vm as unknown as { load: () => Promise<void> }).load();
+      await flushPromises();
+
+      expect(checkboxes(wrapper).rows.map((r) => r.element.checked)).toEqual([true, false, true]);
+    });
+
+    it("keeps the dialog and the selection when the request fails", async () => {
+      acknowledgeEnvironmentAccountEvents.mockResolvedValue({
+        error: { message: "boom" },
+        response: new Response(null, { status: 500 }),
+      });
+      const wrapper = await mountComponent();
+      await checkboxes(wrapper).all.trigger("change");
+
+      await confirmSelected(wrapper, "Confirm selected (3)");
+
+      expect(alerts.error).toHaveBeenCalled();
+      expect(bodyButton("Confirm")).toBeTruthy();
+      expect(wrapper.text()).toContain("Confirm selected (3)");
+    });
   });
 });

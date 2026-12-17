@@ -72,6 +72,48 @@ func (h *Handler) AcknowledgeEnvironmentAccountEvent(ctx context.Context, input 
 	return &noContentOutput{}, nil
 }
 
+type acknowledgeAccountEventsInput struct {
+	EnvironmentID api.EnvironmentId `path:"environmentId" doc:"Environment ID"`
+	Body          api.AcknowledgeAccountEventsRequest
+}
+
+type acknowledgeAccountEventsOutput struct {
+	Body api.AcknowledgeAccountEventsResult
+}
+
+// AcknowledgeEnvironmentAccountEvents records the review of several account
+// changes at once. Findings that moved on since they were read are skipped and
+// counted, so the reviewer knows to look at them again.
+func (h *Handler) AcknowledgeEnvironmentAccountEvents(ctx context.Context, input *acknowledgeAccountEventsInput) (*acknowledgeAccountEventsOutput, error) {
+	user, err := h.requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	environmentID := int32(input.EnvironmentID)
+	events := make([]monitoring.ReviewedAccountEvent, 0, len(input.Body.Events))
+	for _, e := range input.Body.Events {
+		events = append(events, monitoring.ReviewedAccountEvent{ID: e.Id, Revision: int32(e.Revision)})
+	}
+
+	acknowledged, err := h.monitoring.AcknowledgeAccountEvents(ctx, user.ID, environmentID, events, input.Body.Note)
+	switch {
+	case errors.Is(err, monitoring.ErrEnvironmentNotFound):
+		return nil, huma.Error404NotFound("environment not found")
+	case errors.Is(err, monitoring.ErrNotAuthorized):
+		return nil, huma.Error403Forbidden("not a member of this organization")
+	case err != nil:
+		slog.ErrorContext(ctx, "failed to acknowledge account events",
+			"environmentID", environmentID, "count", len(events), "error", err)
+		return nil, huma.Error500InternalServerError("failed to acknowledge account events")
+	}
+
+	return &acknowledgeAccountEventsOutput{Body: api.AcknowledgeAccountEventsResult{
+		Acknowledged: acknowledged,
+		Skipped:      len(events) - acknowledged,
+	}}, nil
+}
+
 type updateAccountMonitoringInput struct {
 	EnvironmentID api.EnvironmentId `path:"environmentId" doc:"Environment ID"`
 	Body          api.UpdateAccountMonitoringRequest

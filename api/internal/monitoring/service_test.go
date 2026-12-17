@@ -39,6 +39,8 @@ type stubRepository struct {
 	acknowledgedNote        *string
 	acknowledgedEnvironment int32
 	acknowledgeErr          error
+	acknowledgedBatch       []ReviewedAccountEvent
+	acknowledgedCount       int
 
 	accountMonitoringEnvironment int32
 	accountMonitoringEnabled     bool
@@ -131,6 +133,14 @@ func (r *stubRepository) AcknowledgeAccountEvent(_ context.Context, environmentI
 	r.acknowledgedNote = note
 	r.acknowledgedEnvironment = environmentID
 	return r.acknowledgeErr
+}
+
+func (r *stubRepository) AcknowledgeAccountEvents(_ context.Context, environmentID int32, events []ReviewedAccountEvent, userID string, note *string) (int, error) {
+	r.acknowledgedBatch = events
+	r.acknowledgedBy = userID
+	r.acknowledgedNote = note
+	r.acknowledgedEnvironment = environmentID
+	return r.acknowledgedCount, r.acknowledgeErr
 }
 
 func (r *stubRepository) SetAccountMonitoring(_ context.Context, environmentID int32, enabled bool, _ string) error {

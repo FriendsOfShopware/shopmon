@@ -3,6 +3,7 @@ package monitoring
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -192,5 +193,62 @@ func TestAcknowledgeAccountEventSurfacesAChangedFinding(t *testing.T) {
 	}
 	if len(jobs.scrapeIDs) != 0 {
 		t.Error("a rejected acknowledgement must not refresh the environment")
+	}
+}
+
+// The point of the batch: dozens of findings must cost the shop one scrape.
+func TestAcknowledgeAccountEventsRefreshesOnce(t *testing.T) {
+	repository := &stubRepository{
+		environment:       Environment{ID: 7, OrganizationID: "org-1"},
+		acknowledgedCount: 2,
+	}
+	jobs := &stubJobDispatcher{}
+	service := accountService(repository, jobs, true)
+
+	events := []ReviewedAccountEvent{{ID: 1, Revision: 1}, {ID: 2, Revision: 4}, {ID: 3, Revision: 1}}
+	note := strings.Repeat("ä", maxAcknowledgeNoteLen+100)
+	acknowledged, err := service.AcknowledgeAccountEvents(context.Background(), "user-1", 7, events, &note)
+
+	if err != nil {
+		t.Fatalf("AcknowledgeAccountEvents: %v", err)
+	}
+	if acknowledged != 2 {
+		t.Errorf("acknowledged = %d, want 2", acknowledged)
+	}
+	if !slices.Equal(repository.acknowledgedBatch, events) || repository.acknowledgedEnvironment != 7 || repository.acknowledgedBy != "user-1" {
+		t.Errorf("passed on %v for environment %d by %q", repository.acknowledgedBatch, repository.acknowledgedEnvironment, repository.acknowledgedBy)
+	}
+	if repository.acknowledgedNote == nil || utf8.RuneCountInString(*repository.acknowledgedNote) != maxAcknowledgeNoteLen {
+		t.Errorf("note was not bounded to %d characters", maxAcknowledgeNoteLen)
+	}
+	if len(jobs.scrapeIDs) != 1 || jobs.scrapeIDs[0] != 7 {
+		t.Errorf("scrapeIDs = %v, want one refresh of environment 7", jobs.scrapeIDs)
+	}
+}
+
+func TestAcknowledgeAccountEventsWithoutMatchDoesNotRefresh(t *testing.T) {
+	repository := &stubRepository{environment: Environment{ID: 7, OrganizationID: "org-1"}}
+	jobs := &stubJobDispatcher{}
+	service := accountService(repository, jobs, true)
+
+	if _, err := service.AcknowledgeAccountEvents(context.Background(), "user-1", 7, []ReviewedAccountEvent{{ID: 1, Revision: 1}}, nil); err != nil {
+		t.Fatalf("AcknowledgeAccountEvents: %v", err)
+	}
+	if len(jobs.scrapeIDs) != 0 {
+		t.Error("nothing was acknowledged, so there is nothing to refresh")
+	}
+}
+
+func TestAcknowledgeAccountEventsRequiresMembership(t *testing.T) {
+	repository := &stubRepository{environment: Environment{ID: 7, OrganizationID: "org-1"}}
+	service := accountService(repository, &stubJobDispatcher{}, false)
+
+	_, err := service.AcknowledgeAccountEvents(context.Background(), "outsider", 7, []ReviewedAccountEvent{{ID: 1, Revision: 1}}, nil)
+
+	if !errors.Is(err, ErrNotAuthorized) {
+		t.Fatalf("err = %v, want ErrNotAuthorized", err)
+	}
+	if repository.acknowledgedBatch != nil {
+		t.Error("a non-member must not be able to clear findings")
 	}
 }

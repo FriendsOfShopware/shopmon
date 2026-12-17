@@ -1708,6 +1708,31 @@ type AcknowledgeAccountEventRequest struct {
 	Revision int `json:"revision" minimum:"1"`
 }
 
+// AcknowledgeAccountEventsRequest defines model for AcknowledgeAccountEventsRequest.
+type AcknowledgeAccountEventsRequest struct {
+	// Events are the findings the reviewer selected, each pinned to the state
+	// they actually saw.
+	Events []ReviewedAccountEvent `json:"events" minItems:"1" maxItems:"1000"`
+
+	// Note is the reviewer's optional reason, stored on every finding.
+	Note *string `json:"note,omitempty" maxLength:"500"`
+}
+
+// ReviewedAccountEvent names one finding and the revision the reviewer saw.
+type ReviewedAccountEvent struct {
+	Id       int64 `json:"id"`
+	Revision int   `json:"revision" minimum:"1" maximum:"2147483647"`
+}
+
+// AcknowledgeAccountEventsResult defines model for AcknowledgeAccountEventsResult.
+type AcknowledgeAccountEventsResult struct {
+	Acknowledged int `json:"acknowledged"`
+
+	// Skipped counts findings left untouched because they changed since they
+	// were read, were already acknowledged, or no longer exist.
+	Skipped int `json:"skipped"`
+}
+
 // UpdateAccountMonitoringRequest defines model for UpdateAccountMonitoringRequest.
 type UpdateAccountMonitoringRequest struct {
 	Enabled bool `json:"enabled"`

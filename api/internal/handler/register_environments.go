@@ -135,6 +135,15 @@ func registerEnvironments(api huma.API, h *Handler) {
 	}, h.AcknowledgeEnvironmentAccountEvent)
 
 	huma.Register(api, huma.Operation{
+		OperationID: "acknowledgeEnvironmentAccountEvents",
+		Method:      http.MethodPost,
+		Path:        "/environments/{environmentId}/account-events/acknowledge",
+		Summary:     "Acknowledge several account monitoring findings at once",
+		Tags:        []string{"Environments"},
+		Errors:      []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound},
+	}, h.AcknowledgeEnvironmentAccountEvents)
+
+	huma.Register(api, huma.Operation{
 		OperationID:   "updateAccountMonitoringSettings",
 		Method:        http.MethodPut,
 		Path:          "/environments/{environmentId}/account-monitoring",

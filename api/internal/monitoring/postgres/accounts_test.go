@@ -144,3 +144,59 @@ func TestAcknowledgeAccountEventGuardsOnRevision(t *testing.T) {
 	assert.ErrorIs(t, repo.AcknowledgeAccountEvent(ctx, envID, 999999, 1, "user-1", nil),
 		monitoring.ErrAccountEventNotFound)
 }
+
+// One finding refreshed by a scrape must not cost the reviewer the rest of the
+// selection, and must itself stay open.
+func TestAcknowledgeAccountEventsSkipsWhatMovedOn(t *testing.T) {
+	repo, pool, envID := setupAccountRepo(t)
+	ctx := context.Background()
+
+	insert := func(environmentID int32, accountID string) int64 {
+		var id int64
+		require.NoError(t, pool.QueryRow(ctx, `
+			INSERT INTO environment_account_event (environment_id, account_type, account_id, label, change, level)
+			VALUES ($1,'user',$2,'a***@e.de','new_admin_user','red') RETURNING id`, environmentID, accountID).Scan(&id))
+		return id
+	}
+	first, second := insert(envID, "a"), insert(envID, "b")
+	changed, handled := insert(envID, "c"), insert(envID, "d")
+
+	var otherEnvID int32
+	require.NoError(t, pool.QueryRow(ctx, `
+		INSERT INTO environment (organization_id, shop_id, name, url, client_id, client_secret,
+		                         shopware_version, environment_token, created_at)
+		SELECT organization_id, shop_id, 'Other', 'https://other', 'c', 's', '6.6', 't2', NOW()
+		FROM environment WHERE id = $1 RETURNING id`, envID).Scan(&otherEnvID))
+	foreign := insert(otherEnvID, "a")
+
+	_, err := pool.Exec(ctx, `UPDATE environment_account_event SET revision = 2 WHERE id = $1`, changed)
+	require.NoError(t, err)
+	earlier := "reviewed earlier"
+	require.NoError(t, repo.AcknowledgeAccountEvent(ctx, envID, handled, 1, "user-1", &earlier))
+
+	note := "onboarding"
+	acknowledged, err := repo.AcknowledgeAccountEvents(ctx, envID, []monitoring.ReviewedAccountEvent{
+		{ID: foreign, Revision: 1},
+		{ID: handled, Revision: 1},
+		{ID: changed, Revision: 1},
+		{ID: second, Revision: 1},
+		{ID: first, Revision: 1},
+	}, "user-1", &note)
+	require.NoError(t, err)
+	assert.Equal(t, 2, acknowledged)
+
+	noteOf := func(id int64) *string {
+		var acknowledgedBy, stored *string
+		require.NoError(t, pool.QueryRow(ctx,
+			`SELECT acknowledged_by, acknowledge_note FROM environment_account_event WHERE id = $1`, id).Scan(&acknowledgedBy, &stored))
+		if acknowledgedBy == nil {
+			return nil
+		}
+		return stored
+	}
+	assert.Equal(t, &note, noteOf(first))
+	assert.Equal(t, &note, noteOf(second))
+	assert.Nil(t, noteOf(changed), "the newer state still needs a review")
+	assert.Equal(t, &earlier, noteOf(handled), "an earlier review is not overwritten")
+	assert.Nil(t, noteOf(foreign), "another environment's finding is out of reach")
+}

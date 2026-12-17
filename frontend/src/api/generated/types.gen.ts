@@ -155,6 +155,16 @@ export type AcknowledgeAccountEventRequest = {
     revision: number;
 };
 
+export type AcknowledgeAccountEventsRequest = {
+    events: Array<ReviewedAccountEvent>;
+    note?: string;
+};
+
+export type AcknowledgeAccountEventsResult = {
+    acknowledged: number;
+    skipped: number;
+};
+
 export type AdminAdvisory = {
     advisoryId: string;
     affectedComponents: Array<string>;
@@ -1210,6 +1220,11 @@ export type RegisterSsoProviderRequest = {
 export type ResetPasswordRequest = {
     newPassword: string;
     token: string;
+};
+
+export type ReviewedAccountEvent = {
+    id: number;
+    revision: number;
 };
 
 export type RevokeSessionRequest = {
@@ -4506,6 +4521,56 @@ export type UpdateEnvironmentResponses = {
 };
 
 export type UpdateEnvironmentResponse = UpdateEnvironmentResponses[keyof UpdateEnvironmentResponses];
+
+export type AcknowledgeEnvironmentAccountEventsData = {
+    body: AcknowledgeAccountEventsRequest;
+    path: {
+        /**
+         * Environment ID
+         */
+        environmentId: number;
+    };
+    query?: never;
+    url: '/environments/{environmentId}/account-events/acknowledge';
+};
+
+export type AcknowledgeEnvironmentAccountEventsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+};
+
+export type AcknowledgeEnvironmentAccountEventsError = AcknowledgeEnvironmentAccountEventsErrors[keyof AcknowledgeEnvironmentAccountEventsErrors];
+
+export type AcknowledgeEnvironmentAccountEventsResponses = {
+    /**
+     * OK
+     */
+    200: AcknowledgeAccountEventsResult;
+};
+
+export type AcknowledgeEnvironmentAccountEventsResponse = AcknowledgeEnvironmentAccountEventsResponses[keyof AcknowledgeEnvironmentAccountEventsResponses];
 
 export type AcknowledgeEnvironmentAccountEventData = {
     body: AcknowledgeAccountEventRequest;
