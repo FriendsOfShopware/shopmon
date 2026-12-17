@@ -13,8 +13,8 @@ updates:
     labels:
       - "dependencies"
     ignore:
-      # TypeScript 7 has no JavaScript programmatic API, so vue-tsc cannot
-      # typecheck Vue SFCs against it. Stay on the 6.x line.
+      # @hey-api/openapi-ts imports the classic TypeScript JS API (5.x/6.x).
+      # Typechecking uses tsrs with the Vize Vue content mapper.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
 

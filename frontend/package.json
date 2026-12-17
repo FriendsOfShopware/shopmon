@@ -14,9 +14,9 @@
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:report": "playwright show-report",
-    "tsc": "vue-tsc --noEmit --skipLibCheck",
-    "lint": "oxlint",
-    "lint:fix": "oxlint --fix",
+    "tsc": "tsrs --noEmit --skipLibCheck --runExternalCode --fast",
+    "lint": "TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint",
+    "lint:fix": "TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint --fix",
     "format": "oxfmt --check",
     "format:fix": "oxfmt --write",
     "generate:api": "openapi-ts"
@@ -76,12 +76,12 @@
     "jsdom": "^31.2.0",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
-    "oxlint-tsgolint": "^7.0.2006",
+    "tsrs": "^7.1.0-rc.5",
     "typescript": "6.0.3",
     "vite": "8.4.2",
     "vite-ssg": "^29.1.0",
     "vitest": "^5.0.0",
-    "vue-tsc": "3.4.1"
+    "vize": "^0.915.0"
   },
   "overrides": {
     "@unhead/vue": "$@unhead/vue",

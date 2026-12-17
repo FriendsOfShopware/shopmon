@@ -408,12 +408,14 @@ const metricCards = computed(() => {
 
 // ── Charts ──
 
+type SitespeedChart = Chart<"line", { x: number; y: number | null }[]>;
+
 const timeChartCanvas = ref<HTMLCanvasElement | null>(null);
-const timeChartInstance = ref<Chart | null>(null);
+const timeChartInstance = ref<SitespeedChart | null>(null);
 const transferSizeChartCanvas = ref<HTMLCanvasElement | null>(null);
-const transferSizeChartInstance = ref<Chart | null>(null);
+const transferSizeChartInstance = ref<SitespeedChart | null>(null);
 const clsChartCanvas = ref<HTMLCanvasElement | null>(null);
-const clsChartInstance = ref<Chart | null>(null);
+const clsChartInstance = ref<SitespeedChart | null>(null);
 
 const deploymentMarkers = computed(() => {
   const map = new Map<number, { id: number; name: string; timestamp: number }>();
@@ -442,7 +444,7 @@ interface SitespeedDataItem {
 
 interface ChartConfig {
   canvasRef: Ref<HTMLCanvasElement | null>;
-  chartInstance: Ref<Chart | null>;
+  chartInstance: Ref<SitespeedChart | null>;
   title: string;
   yAxisLabel: string;
   roundMedian: (value: number) => number;
