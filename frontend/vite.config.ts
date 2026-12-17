@@ -80,4 +80,13 @@ ${ssgRoutes.map((route) => `  <url>\n    <loc>${siteUrl}${route}</loc>\n    <las
       },
     },
   },
+  preview: {
+    allowedHosts: true,
+    proxy: {
+      "/api": {
+        target: process.env.SHOPMON_API_URL || "https://shopmon.fos.gg",
+        changeOrigin: true,
+      },
+    },
+  },
 });

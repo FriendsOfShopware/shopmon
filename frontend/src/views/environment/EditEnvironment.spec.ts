@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mount, flushPromises } from "@vue/test-utils";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from "vitest";
+import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { defineComponent, h } from "vue";
 import EditEnvironment from "./EditEnvironment.vue";
 
@@ -122,95 +122,91 @@ describe("EditEnvironment", () => {
     });
   }
 
-  it("renders page title with environment name", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find("h1").text()).toContain("Edit Test Environment");
-  });
+  describe("initial render", () => {
+    let wrapper: VueWrapper;
 
-  it("has cancel link", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const cancelLink = wrapper.findAll("a").find((a) => a.text().includes("Cancel"));
-    expect(cancelLink).toBeTruthy();
-  });
+    beforeAll(async () => {
+      vi.clearAllMocks();
+      vi.mocked(getAccountShops).mockResolvedValue({
+        data: mockShops,
+        error: undefined,
+        response: new Response(),
+      } as any);
+      vi.mocked(getEnvironment).mockResolvedValue({
+        data: mockEnvironment,
+        error: undefined,
+        response: new Response(),
+      } as any);
+      wrapper = mountComponent();
+      await flushPromises();
+    });
 
-  it("displays environment information section", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Environment information");
-  });
+    afterAll(() => {
+      wrapper.unmount();
+    });
 
-  it("has name input field", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find('input[name="name"]').exists()).toBe(true);
-  });
+    it("renders page title with environment name", () => {
+      expect(wrapper.find("h1").text()).toContain("Edit Test Environment");
+    });
 
-  it("has shop select area", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Shop");
-  });
+    it("has cancel link", () => {
+      const cancelLink = wrapper.findAll("a").find((a) => a.text().includes("Cancel"));
+      expect(cancelLink).toBeTruthy();
+    });
 
-  it("has URL input field", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find('input[name="shopUrl"]').exists()).toBe(true);
-  });
+    it("displays environment information section", () => {
+      expect(wrapper.text()).toContain("Environment information");
+    });
 
-  it("displays integration section", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Integration");
-  });
+    it("has name input field", () => {
+      expect(wrapper.find('input[name="name"]').exists()).toBe(true);
+    });
 
-  it("has client ID field", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find('input[name="clientId"]').exists()).toBe(true);
-  });
+    it("has shop select area", () => {
+      expect(wrapper.text()).toContain("Shop");
+    });
 
-  it("has client secret field", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.find('input[name="clientSecret"]').exists()).toBe(true);
-  });
+    it("has URL input field", () => {
+      expect(wrapper.find('input[name="shopUrl"]').exists()).toBe(true);
+    });
 
-  it("has connect using plugin button", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const btn = wrapper
-      .findAll("button")
-      .find((b) => b.text().includes("Connect using Shopmon Plugin"));
-    expect(btn).toBeTruthy();
-  });
+    it("displays integration section", () => {
+      expect(wrapper.text()).toContain("Integration");
+    });
 
-  it("has save button", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const btn = wrapper.find('button[type="submit"]');
-    expect(btn.exists()).toBe(true);
-    expect(btn.text()).toContain("Save");
-  });
+    it("has client ID field", () => {
+      expect(wrapper.find('input[name="clientId"]').exists()).toBe(true);
+    });
 
-  it("displays sitespeed section", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Sitespeed");
-  });
+    it("has client secret field", () => {
+      expect(wrapper.find('input[name="clientSecret"]').exists()).toBe(true);
+    });
 
-  it("displays delete environment section", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Deleting environment");
-  });
+    it("has connect using plugin button", () => {
+      const btn = wrapper
+        .findAll("button")
+        .find((b) => b.text().includes("Connect using Shopmon Plugin"));
+      expect(btn).toBeTruthy();
+    });
 
-  it("has delete environment button", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const btn = wrapper.findAll("button").find((b) => b.text().includes("Delete environment"));
-    expect(btn).toBeTruthy();
+    it("has save button", () => {
+      const btn = wrapper.find('button[type="submit"]');
+      expect(btn.exists()).toBe(true);
+      expect(btn.text()).toContain("Save");
+    });
+
+    it("displays sitespeed section", () => {
+      expect(wrapper.text()).toContain("Sitespeed");
+    });
+
+    it("displays delete environment section", () => {
+      expect(wrapper.text()).toContain("Deleting environment");
+    });
+
+    it("has delete environment button", () => {
+      const btn = wrapper.findAll("button").find((b) => b.text().includes("Delete environment"));
+      expect(btn).toBeTruthy();
+    });
   });
 
   it("shows failed saves without navigating or refreshing the sidebar", async () => {
@@ -224,8 +220,9 @@ describe("EditEnvironment", () => {
     await wrapper.find('input[name="clientId"]').setValue("new-client");
     await wrapper.find('input[name="clientSecret"]').setValue("new-secret");
     await wrapper.find("form").trigger("submit");
-    await vi.waitFor(() =>
-      expect(mockError).toHaveBeenCalledWith("Cannot reach shop with new credentials."),
+    await vi.waitFor(
+      () => expect(mockError).toHaveBeenCalledWith("Cannot reach shop with new credentials."),
+      { interval: 5 },
     );
     expect(mockPush).not.toHaveBeenCalled();
     expect(mockFetchEnvironments).not.toHaveBeenCalled();
@@ -247,7 +244,7 @@ describe("EditEnvironment", () => {
     await wrapper.find('input[name="clientSecret"]').setValue("");
     await wrapper.find('input[name="name"]').setValue("Renamed Environment");
     await wrapper.find("form").trigger("submit");
-    await vi.waitFor(() => expect(mockPush).toHaveBeenCalled());
+    await vi.waitFor(() => expect(mockPush).toHaveBeenCalled(), { interval: 5 });
     expect(updateEnvironment).toHaveBeenCalledWith(
       expect.objectContaining({
         body: expect.objectContaining({

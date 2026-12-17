@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mount, flushPromises } from "@vue/test-utils";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
+import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import AddShop from "./AddShop.vue";
 
 const mockOrganizations = [
@@ -42,7 +42,9 @@ vi.mock("@/composables/useAccountEnvironments", () => ({
 import { createShop, getAccountOrganizations } from "@/api/generated";
 
 describe("AddShop", () => {
-  beforeEach(() => {
+  let wrapper: VueWrapper;
+
+  beforeAll(async () => {
     vi.clearAllMocks();
     vi.mocked(getAccountOrganizations).mockResolvedValue({
       data: mockOrganizations,
@@ -54,57 +56,43 @@ describe("AddShop", () => {
       error: undefined,
       response: new Response(),
     } as any);
+    wrapper = mount(AddShop);
+    await flushPromises();
   });
 
-  function mountComponent() {
-    return mount(AddShop);
-  }
+  afterAll(() => {
+    wrapper.unmount();
+  });
 
-  it("renders page title", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
+  it("renders page title", () => {
     expect(wrapper.find("h1").text()).toBe("New Shop");
   });
 
-  it("renders form when organizations are loaded", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
+  it("renders form when organizations are loaded", () => {
     expect(wrapper.find("form").exists()).toBe(true);
   });
 
-  it("displays Shop Information section", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
+  it("displays Shop Information section", () => {
     expect(wrapper.text()).toContain("Shop Information");
   });
 
-  it("has name input field", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
+  it("has name input field", () => {
     expect(wrapper.find('input[name="name"]').exists()).toBe(true);
   });
 
-  it("has description textarea", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
+  it("has description textarea", () => {
     expect(wrapper.find('textarea[name="description"]').exists()).toBe(true);
   });
 
-  it("has git URL input field", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
+  it("has git URL input field", () => {
     expect(wrapper.find('input[name="gitUrl"]').exists()).toBe(true);
   });
 
-  it("has organization select area", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
+  it("has organization select area", () => {
     expect(wrapper.text()).toContain("Organization");
   });
 
-  it("has save button", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
+  it("has save button", () => {
     const btn = wrapper.find('button[type="submit"]');
     expect(btn.exists()).toBe(true);
     expect(btn.text()).toContain("Create Shop");

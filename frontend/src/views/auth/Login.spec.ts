@@ -80,7 +80,7 @@ describe("Login", () => {
     await wrapper.find('input[type="email"]').setValue("invitee@example.com");
     await wrapper.find('input[type="password"]').setValue("password123!");
     await wrapper.find("form").trigger("submit");
-    await vi.waitFor(() => expect(mockPush).toHaveBeenCalled());
+    await vi.waitFor(() => expect(mockPush).toHaveBeenCalled(), { interval: 5 });
 
     expect(mockPush).toHaveBeenCalledWith("/app/organizations/accept/inv-1");
     expect(localStorage.getItem("shopmon-pending-invitation")).toBeNull();

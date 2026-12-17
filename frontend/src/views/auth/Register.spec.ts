@@ -81,7 +81,7 @@ describe("Register", () => {
     await wrapper.find("form").trigger("submit");
     await flushPromises();
 
-    await vi.waitFor(() => expect(signUpEmail).toHaveBeenCalled());
+    await vi.waitFor(() => expect(signUpEmail).toHaveBeenCalled(), { interval: 5 });
     await flushPromises();
     // Remembered so the first sign-in after email confirmation accepts it.
     expect(localStorage.getItem("shopmon-pending-invitation")).toBe("inv-1");
