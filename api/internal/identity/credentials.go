@@ -29,6 +29,7 @@ var (
 )
 
 const (
+	defaultPasswordHashCost = 12
 	maxFailedAttempts       = 5
 	loginLockoutDuration    = 15 * time.Minute
 	emailVerificationExpiry = 24 * time.Hour
@@ -100,6 +101,9 @@ func (i SignupInvitation) AllowsSignup() bool {
 
 type CredentialConfig struct {
 	RegistrationEnabled bool
+	// PasswordHashCost overrides the bcrypt cost factor when > 0.
+	// Production leaves this unset to use defaultPasswordHashCost (12).
+	PasswordHashCost int
 }
 
 type CredentialService struct {
@@ -120,6 +124,21 @@ func NewCredentialService(repository CredentialRepository, sessions *SessionServ
 		lockout:    newLoginLockout(),
 		now:        time.Now,
 	}
+}
+
+func (s *CredentialService) passwordHashCost() int {
+	if s.config.PasswordHashCost > 0 {
+		return s.config.PasswordHashCost
+	}
+	return defaultPasswordHashCost
+}
+
+// ResetLockout clears in-memory failed login counters. Intended for test harnesses
+// reusing a CredentialService instance across isolated test cases.
+func (s *CredentialService) ResetLockout() {
+	s.lockout.mu.Lock()
+	defer s.lockout.mu.Unlock()
+	clear(s.lockout.entries)
 }
 
 type SignUpCommand struct {
@@ -158,7 +177,7 @@ func (s *CredentialService) SignUp(ctx context.Context, command SignUpCommand) e
 	if exists {
 		return ErrEmailInUse
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(command.Password), 12)
+	hash, err := bcrypt.GenerateFromPassword([]byte(command.Password), s.passwordHashCost())
 	if err != nil {
 		return fmt.Errorf("hash signup password: %w", err)
 	}
@@ -194,7 +213,7 @@ func (s *CredentialService) signUpInvited(ctx context.Context, command SignUpCom
 	if len(command.Password) < 8 {
 		return ErrPasswordTooShort
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(command.Password), 12)
+	hash, err := bcrypt.GenerateFromPassword([]byte(command.Password), s.passwordHashCost())
 	if err != nil {
 		return fmt.Errorf("hash signup password: %w", err)
 	}
@@ -358,7 +377,7 @@ func (s *CredentialService) ResetPassword(ctx context.Context, token, password s
 	if err != nil {
 		return "", err
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), s.passwordHashCost())
 	if err != nil {
 		return "", fmt.Errorf("hash reset password: %w", err)
 	}

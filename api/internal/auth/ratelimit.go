@@ -60,6 +60,14 @@ func (rl *rateLimiter) cleanup() {
 	}
 }
 
+// Reset clears all tracked request timestamps. Intended for test harnesses
+// reusing a router across isolated tests.
+func (rl *rateLimiter) Reset() {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	clear(rl.requests)
+}
+
 func (rl *rateLimiter) allow(key string) bool {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()

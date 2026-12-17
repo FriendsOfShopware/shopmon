@@ -16,7 +16,7 @@ import (
 // The webhook lookups are SQL joins (environment -> shop, organization), so
 // they are exercised against a real database rather than a fake store.
 func TestDestinationDispatchResolvesOrganizationAndShopWebhooks(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
 	env.SeedOrganization(t, "org-1", "Test Org", "test-org", "user-1")
 	shopA := env.SeedShop(t, "org-1", "Shop A")
@@ -89,7 +89,7 @@ func TestDestinationDispatchResolvesOrganizationAndShopWebhooks(t *testing.T) {
 // The failed post must release its row in the lock table, so a retry within
 // the dedup window still reaches Destination.
 func TestDestinationFailedPostReleasesLockInDatabase(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
 	env.SeedOrganization(t, "org-1", "Test Org", "test-org", "user-1")
 

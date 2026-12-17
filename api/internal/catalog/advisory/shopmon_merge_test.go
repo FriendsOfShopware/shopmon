@@ -23,7 +23,7 @@ import (
 // instead of gaining a canonical-CVE twin: two rows would double-match shops
 // and re-alert everyone who already heard about the Shopmon report.
 func TestSyncMergesIntoLinkedShopmonAdvisory(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
@@ -114,7 +114,7 @@ func TestSyncMergesIntoLinkedShopmonAdvisory(t *testing.T) {
 // GHSA id, exactly like a Shopmon-authored one: no canonical-CVE twin, no
 // second alert.
 func TestSyncMergesIntoGitHubImportedAdvisory(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
@@ -231,7 +231,7 @@ func advisorySyncServer(t *testing.T) *httptest.Server {
 func TestSyncAndLinkSerializeCatalogIdentity(t *testing.T) {
 	for _, first := range []string{"sync", "link"} {
 		t.Run(first+" first", func(t *testing.T) {
-			env := testutil.Setup(t)
+			env := testutil.SetupDB(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			env.SeedUser(t, "admin", "Admin", "admin@example.com", "admin")

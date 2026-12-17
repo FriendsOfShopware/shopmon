@@ -22,10 +22,27 @@ jobs:
   test:
     name: Tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data:rw
+          --health-cmd="pg_isready -U test -d postgres"
+          --health-interval=2s
+          --health-timeout=5s
+          --health-retries=15
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-workspace
       - name: Run Go and frontend tests with coverage
+        env:
+          TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/postgres?sslmode=disable
         run: "mise run test -coverprofile=coverage.out -covermode=atomic ::: test:fe:coverage"
 
       - name: Upload coverage to Codecov

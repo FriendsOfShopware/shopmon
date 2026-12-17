@@ -90,7 +90,7 @@ func TestAdvisoryAlertLink(t *testing.T) {
 }
 
 func TestNotifyNewAdvisoriesEmailIncludesDetails(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Shyim", "owner@example.com", "user")
@@ -158,7 +158,7 @@ func TestNotifyNewAdvisoriesEmailIncludesDetails(t *testing.T) {
 }
 
 func TestNotifyNewAdvisoriesEmailPluralLinksToEnvironment(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Shyim", "owner@example.com", "user")
@@ -230,7 +230,7 @@ func unfoldQuotedPrintable(raw []byte) string {
 // the alert must still reach Destination and the advisory must be recorded as
 // notified, or the next pass would alert again.
 func TestNotifyNewAdvisoriesPostsToDestinationWithoutSubscribers(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Shyim", "owner@example.com", "user")

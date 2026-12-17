@@ -2,6 +2,8 @@ package testutil
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,7 +31,6 @@ import (
 	identitypasskey "github.com/friendsofshopware/shopmon/api/internal/identity/passkey"
 	passkeypostgres "github.com/friendsofshopware/shopmon/api/internal/identity/passkey/postgres"
 	identitypostgres "github.com/friendsofshopware/shopmon/api/internal/identity/postgres"
-	"github.com/friendsofshopware/shopmon/api/internal/identity/redisstate"
 	"github.com/friendsofshopware/shopmon/api/internal/jobs"
 	"github.com/friendsofshopware/shopmon/api/internal/mail"
 	"github.com/friendsofshopware/shopmon/api/internal/middleware"
@@ -60,11 +61,75 @@ import (
 	"github.com/friendsofshopware/shopmon/api/internal/testutil/testdb"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	goredis "github.com/redis/go-redis/v9"
+	gomailer "github.com/shyim/go-mailer"
 	"github.com/shyim/go-mailer/mailertest"
 	goqueue "github.com/shyim/go-queue"
-	"github.com/testcontainers/testcontainers-go/modules/redis"
+	"golang.org/x/crypto/bcrypt"
 )
+
+func init() {
+	// Guard http.DefaultTransport so tests importing testutil can never make
+	// accidental live network calls to external hosts. Loopback requests (local
+	// httptest.Server mocks) and explicit MockHTTPTransport overrides are allowed.
+	http.DefaultTransport = &outgoingHTTPGuard{base: http.DefaultTransport}
+}
+
+type outgoingHTTPGuard struct {
+	base http.RoundTripper
+
+	mu       sync.RWMutex
+	override http.RoundTripper
+}
+
+func (g *outgoingHTTPGuard) RoundTrip(req *http.Request) (*http.Response, error) {
+	g.mu.RLock()
+	override := g.override
+	g.mu.RUnlock()
+	if override != nil {
+		return override.RoundTrip(req)
+	}
+	if req.URL != nil && httputil.IsLoopbackURL(req.URL.String()) {
+		return g.base.RoundTrip(req)
+	}
+	target := "<nil>"
+	if req.URL != nil {
+		target = req.URL.Redacted()
+	}
+	return nil, fmt.Errorf("blocked non-loopback outgoing HTTP request in test: %s %s", req.Method, target)
+}
+
+// RoundTripFunc adapts a function to http.RoundTripper for inline HTTP mocks.
+type RoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f RoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+// MockHTTPTransport routes non-loopback outgoing HTTP requests on
+// http.DefaultTransport (including httputil.NewHTTPClient) through rt for the
+// duration of t. Loopback requests to local httptest servers continue to hit
+// the underlying transport.
+func MockHTTPTransport(t *testing.T, rt http.RoundTripper) {
+	t.Helper()
+	guard, ok := http.DefaultTransport.(*outgoingHTTPGuard)
+	if !ok {
+		t.Fatalf("http.DefaultTransport is not wrapped by testutil guard")
+	}
+	guard.mu.Lock()
+	prev := guard.override
+	guard.override = RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL != nil && httputil.IsLoopbackURL(req.URL.String()) {
+			return guard.base.RoundTrip(req)
+		}
+		return rt.RoundTrip(req)
+	})
+	guard.mu.Unlock()
+	t.Cleanup(func() {
+		guard.mu.Lock()
+		guard.override = prev
+		guard.mu.Unlock()
+	})
+}
 
 // TestEnv holds all test dependencies.
 type TestEnv struct {
@@ -103,58 +168,124 @@ func (r *DestinationRecorder) Post(_ context.Context, dsn, text string) error {
 	return nil
 }
 
-// shared holds the singleton Redis container shared across tests. Postgres is
-// provided by the testdb package.
-var shared struct {
-	once     sync.Once
-	redisURL string
-	err      error
+// swappableMailTransport delegates to the active per-test RecordingTransport so
+// a reused default HTTP server still isolates captured emails per test.
+type swappableMailTransport struct {
+	mu      sync.RWMutex
+	current *mailertest.RecordingTransport
 }
 
-func initContainers() {
-	ctx := context.Background()
-
-	redisContainer, err := redis.Run(ctx, "redis:7-alpine")
-	if err != nil {
-		shared.err = fmt.Errorf("start redis: %w", err)
-		return
-	}
-	redisEndpoint, err := redisContainer.ConnectionString(ctx)
-	if err != nil {
-		shared.err = fmt.Errorf("redis conn string: %w", err)
-		return
-	}
-	shared.redisURL = redisEndpoint
+func (s *swappableMailTransport) set(rec *mailertest.RecordingTransport) {
+	s.mu.Lock()
+	s.current = rec
+	s.mu.Unlock()
 }
 
-// Setup creates a new TestEnv using shared Postgres and Redis containers.
-// Each test gets a clean database via TRUNCATE.
-// Optional cfgFn modifiers are applied to the config before building the handler.
-func Setup(t *testing.T, cfgFn ...func(*config.Config)) *TestEnv {
-	t.Helper()
-	ctx := context.Background()
+func (s *swappableMailTransport) Send(ctx context.Context, msg gomailer.RawMessage, envelope *gomailer.Envelope) (*gomailer.SentMessage, error) {
+	s.mu.RLock()
+	rec := s.current
+	s.mu.RUnlock()
+	return rec.Send(ctx, msg, envelope)
+}
 
-	shared.once.Do(initContainers)
-	if shared.err != nil {
-		t.Fatalf("failed to start containers: %v", shared.err)
-	}
+func (s *swappableMailTransport) String() string {
+	return "recording://testutil"
+}
 
-	pool, err := pgxpool.New(ctx, testdb.ConnString(t))
+// swappableDestinationPoster delegates to the active per-test DestinationRecorder.
+type swappableDestinationPoster struct {
+	mu      sync.RWMutex
+	current *DestinationRecorder
+}
+
+func (s *swappableDestinationPoster) set(rec *DestinationRecorder) {
+	s.mu.Lock()
+	s.current = rec
+	s.mu.Unlock()
+}
+
+func (s *swappableDestinationPoster) Post(ctx context.Context, dsn, text string) error {
+	s.mu.RLock()
+	rec := s.current
+	s.mu.RUnlock()
+	return rec.Post(ctx, dsn, text)
+}
+
+// memStateStore is an in-memory consume-once state store matching the semantics
+// of redisstate.Store (JSON round-trip + TTL + atomic Get-and-Delete), avoiding
+// per-package Redis testcontainers and per-test FLUSHALL round trips.
+type memStateStore struct {
+	mu      sync.Mutex
+	entries map[string]memStateEntry
+}
+
+type memStateEntry struct {
+	data      []byte
+	expiresAt time.Time
+}
+
+func newMemStateStore() *memStateStore {
+	return &memStateStore{entries: make(map[string]memStateEntry)}
+}
+
+func (s *memStateStore) Set(_ context.Context, key string, value any, ttl time.Duration) error {
+	data, err := json.Marshal(value)
 	if err != nil {
-		t.Fatalf("failed to create pool: %v", err)
+		return fmt.Errorf("marshal identity state: %w", err)
 	}
+	s.mu.Lock()
+	s.entries[key] = memStateEntry{
+		data:      data,
+		expiresAt: time.Now().Add(ttl),
+	}
+	s.mu.Unlock()
+	return nil
+}
 
-	// Truncate all data for a clean slate
-	testdb.TruncateAll(t, pool)
-	flushRedis(t, shared.redisURL)
+func (s *memStateStore) Get(_ context.Context, key string, destination any) error {
+	s.mu.Lock()
+	entry, ok := s.entries[key]
+	delete(s.entries, key)
+	s.mu.Unlock()
+	if !ok || (!entry.expiresAt.IsZero() && time.Now().After(entry.expiresAt)) {
+		return errors.New("consume identity state: key not found or expired")
+	}
+	if err := json.Unmarshal(entry.data, destination); err != nil {
+		return fmt.Errorf("decode identity state: %w", err)
+	}
+	return nil
+}
 
-	q := queries.New(pool)
+func (s *memStateStore) Reset() {
+	s.mu.Lock()
+	clear(s.entries)
+	s.mu.Unlock()
+}
 
-	cfg := &config.Config{
+type reusableHarness struct {
+	pool         *pgxpool.Pool
+	queries      *queries.Queries
+	handler      *handler.Handler
+	server       *httptest.Server
+	cfg          *config.Config
+	mail         *swappableMailTransport
+	destinations *swappableDestinationPoster
+	state        *memStateStore
+	credentials  *identity.CredentialService
+	resetLimit   func()
+}
+
+var (
+	defaultHarnessOnce sync.Once
+	defaultHarness     *reusableHarness
+	defaultHarnessErr  error
+)
+
+func defaultConfig() *config.Config {
+	return &config.Config{
 		AppSecret:         "test-secret-key-32-bytes-long!!!", // 32 bytes for AES-256
 		FrontendURL:       "http://localhost:3000",
 		MailFrom:          "test@shopmon.io",
-		RedisURL:          shared.redisURL,
 		WebAuthnRPID:      "localhost",
 		WebAuthnRPName:    "Shopmon",
 		WebAuthnRPOrigins: []string{"http://localhost:3000"},
@@ -162,16 +293,18 @@ func Setup(t *testing.T, cfgFn ...func(*config.Config)) *TestEnv {
 		// ordinary tests are not 429'd; tight-cap tests override this.
 		AuthRateLimitMax: 10_000,
 	}
+}
 
-	for _, fn := range cfgFn {
-		fn(cfg)
-	}
+func buildHarness(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) (*reusableHarness, error) {
+	q := queries.New(pool)
 
-	mailRecorder := mailertest.NewRecordingTransport("")
-	destinationRecorder := &DestinationRecorder{}
-	mailSender, err := mail.NewServiceWithTransport(mailRecorder, "noreply@shopmon.test", "", cfg.FrontendURL)
+	mailTransport := &swappableMailTransport{current: mailertest.NewRecordingTransport("")}
+	destPoster := &swappableDestinationPoster{current: &DestinationRecorder{}}
+	stateStore := newMemStateStore()
+
+	mailSender, err := mail.NewServiceWithTransport(mailTransport, "noreply@shopmon.test", "", cfg.FrontendURL)
 	if err != nil {
-		t.Fatalf("create mail service: %v", err)
+		return nil, fmt.Errorf("create mail service: %w", err)
 	}
 
 	bus := goqueue.NewBus()
@@ -212,7 +345,7 @@ func Setup(t *testing.T, cfgFn ...func(*config.Config)) *TestEnv {
 	ssoGateway := ssooidc.NewGateway(15 * time.Second)
 	ssoService := organizationsso.NewService(ssoRepository, organizationAuthorizer, ssoGateway)
 	identityAccountRepository := identitypostgres.NewAccountRepository(q)
-	identityAccountService := identity.NewAccountService(identityAccountRepository)
+	identityAccountService := identity.NewAccountService(identityAccountRepository).WithPasswordHashCost(bcrypt.MinCost)
 	identityAdminRepository := identitypostgres.NewAdminRepository(pool, q)
 	identityAdminService := identity.NewAdminService(identityAdminRepository)
 	sessionLifecycleRepository := identitypostgres.NewSessionLifecycleRepository(q)
@@ -221,20 +354,16 @@ func Setup(t *testing.T, cfgFn ...func(*config.Config)) *TestEnv {
 	credentialMailer := credentialmail.New(mailSender, cfg.FrontendURL)
 	credentialService := identity.NewCredentialService(credentialRepository, sessionService, credentialMailer, identity.CredentialConfig{
 		RegistrationEnabled: !cfg.DisableRegistration,
+		PasswordHashCost:    bcrypt.MinCost,
 	})
 	federatedRepository := identitypostgres.NewFederatedRepository(pool, q)
 	federatedService := identity.NewFederatedService(federatedRepository)
-	challengeStore, err := redisstate.New(cfg.RedisURL, "shopmon:challenge:")
-	if err != nil {
-		t.Fatalf("create identity state store: %v", err)
-	}
-	t.Cleanup(func() { _ = challengeStore.Close() })
 	passkeyRepository := passkeypostgres.NewRepository(q)
 	passkeyService, err := identitypasskey.NewService(identitypasskey.Config{
 		RPID: cfg.WebAuthnRPID, RPName: cfg.WebAuthnRPName, RPOrigins: cfg.WebAuthnRPOrigins,
-	}, passkeyRepository, challengeStore, sessionService)
+	}, passkeyRepository, stateStore, sessionService)
 	if err != nil {
-		t.Fatalf("create passkey service: %v", err)
+		return nil, fmt.Errorf("create passkey service: %w", err)
 	}
 	auditRepository := auditpostgres.NewRepository(q)
 	auditService := audit.NewService(auditRepository)
@@ -252,7 +381,7 @@ func Setup(t *testing.T, cfgFn ...func(*config.Config)) *TestEnv {
 		Deployments:   deploymentService,
 		Catalog:       catalogService,
 		SSO:           ssoService,
-		Destinations:  destination.NewService(destinationpostgres.NewRepository(q), organizationAuthorizer, destinationRecorder, cfg.AppSecret),
+		Destinations:  destination.NewService(destinationpostgres.NewRepository(q), organizationAuthorizer, destPoster, cfg.AppSecret),
 		Account:       accountReadModel,
 		Admin:         adminReadModel,
 		Environments:  environmentReadModel,
@@ -273,7 +402,7 @@ func Setup(t *testing.T, cfgFn ...func(*config.Config)) *TestEnv {
 		Federated:     federatedService,
 		Passkeys:      passkeyService,
 		Audit:         auditService,
-		State:         challengeStore,
+		State:         stateStore,
 		Config: auth.HandlerConfig{
 			FrontendURL:        cfg.FrontendURL,
 			GitHubClientID:     cfg.GithubClientID,
@@ -283,48 +412,113 @@ func Setup(t *testing.T, cfgFn ...func(*config.Config)) *TestEnv {
 	sessionRepository := identitypostgres.NewSessionRepository(q)
 	sessionAuthenticator := identity.NewSessionAuthenticator(sessionRepository)
 
+	resetLimit := func() {}
 	r.Route("/api", func(apiRouter chi.Router) {
 		apiRouter.Use(middleware.OptionalAuthMiddleware(sessionAuthenticator))
 
 		opts := apirouter.Options{}
 		if cfg.AuthRateLimitMax > 0 {
-			opts.AuthRateLimit = auth.RateLimitMiddleware(auth.NewRateLimiter(t.Context(), time.Minute, cfg.AuthRateLimitMax))
+			rl := auth.NewRateLimiter(ctx, time.Minute, cfg.AuthRateLimitMax)
+			resetLimit = rl.Reset
+			opts.AuthRateLimit = auth.RateLimitMiddleware(rl)
 		}
 		apirouter.Mount(apiRouter, h, authHandler, opts)
 	})
 
 	srv := httptest.NewServer(r)
+	return &reusableHarness{
+		pool:         pool,
+		queries:      q,
+		handler:      h,
+		server:       srv,
+		cfg:          cfg,
+		mail:         mailTransport,
+		destinations: destPoster,
+		state:        stateStore,
+		credentials:  credentialService,
+		resetLimit:   resetLimit,
+	}, nil
+}
 
-	t.Cleanup(func() {
-		srv.Close()
-		pool.Close()
-	})
-
+// SetupDB creates a lightweight TestEnv with only a clean database pool,
+// queries, and default config (no HTTP server or Huma router). Prefer this in
+// non-HTTP service/repository integration tests.
+func SetupDB(t *testing.T) *TestEnv {
+	t.Helper()
+	pool := testdb.Setup(t)
 	return &TestEnv{
 		Pool:         pool,
-		Queries:      q,
-		Handler:      h,
-		Server:       srv,
-		Cfg:          cfg,
-		Mail:         mailRecorder,
-		Destinations: destinationRecorder,
+		Queries:      queries.New(pool),
+		Cfg:          defaultConfig(),
+		Mail:         mailertest.NewRecordingTransport(""),
+		Destinations: &DestinationRecorder{},
 	}
 }
 
-// flushRedis clears the shared Redis instance so each test starts with an empty cache.
-func flushRedis(t *testing.T, redisURL string) {
+// Setup creates a TestEnv backed by the shared Postgres pool and a clean slate
+// of database tables and in-memory state. Optional cfgFn modifiers are applied
+// to the config before building the handler.
+//
+// Calls without cfgFn reuse a package-level Huma router and httptest.Server
+// (resetting per-test recorders, state store, lockouts, and rate limits) to
+// avoid rebuilding OpenAPI schemas on every test.
+func Setup(t *testing.T, cfgFn ...func(*config.Config)) *TestEnv {
 	t.Helper()
 
-	opts, err := goredis.ParseURL(redisURL)
-	if err != nil {
-		t.Fatalf("failed to parse redis url: %v", err)
+	pool := testdb.Setup(t)
+
+	if len(cfgFn) == 0 {
+		defaultHarnessOnce.Do(func() {
+			defaultHarness, defaultHarnessErr = buildHarness(context.Background(), pool, defaultConfig())
+		})
+		if defaultHarnessErr != nil {
+			t.Fatalf("failed to build default test harness: %v", defaultHarnessErr)
+		}
+
+		mailRecorder := mailertest.NewRecordingTransport("")
+		destRecorder := &DestinationRecorder{}
+		defaultHarness.mail.set(mailRecorder)
+		defaultHarness.destinations.set(destRecorder)
+		defaultHarness.state.Reset()
+		defaultHarness.credentials.ResetLockout()
+		defaultHarness.resetLimit()
+
+		cfgCopy := *defaultHarness.cfg
+		return &TestEnv{
+			Pool:         defaultHarness.pool,
+			Queries:      defaultHarness.queries,
+			Handler:      defaultHarness.handler,
+			Server:       defaultHarness.server,
+			Cfg:          &cfgCopy,
+			Mail:         mailRecorder,
+			Destinations: destRecorder,
+		}
 	}
 
-	client := goredis.NewClient(opts)
-	defer func() { _ = client.Close() }()
+	cfg := defaultConfig()
+	for _, fn := range cfgFn {
+		fn(cfg)
+	}
 
-	if err := client.FlushAll(context.Background()).Err(); err != nil {
-		t.Fatalf("failed to flush redis: %v", err)
+	h, err := buildHarness(t.Context(), pool, cfg)
+	if err != nil {
+		t.Fatalf("failed to build custom test harness: %v", err)
+	}
+	t.Cleanup(h.server.Close)
+
+	mailRecorder := mailertest.NewRecordingTransport("")
+	destRecorder := &DestinationRecorder{}
+	h.mail.set(mailRecorder)
+	h.destinations.set(destRecorder)
+
+	return &TestEnv{
+		Pool:         h.pool,
+		Queries:      h.queries,
+		Handler:      h.handler,
+		Server:       h.server,
+		Cfg:          cfg,
+		Mail:         mailRecorder,
+		Destinations: destRecorder,
 	}
 }
 

@@ -16,7 +16,7 @@ import (
 // therefore key on "already alerted", not "a match row exists" — otherwise a
 // transient failure in the notify path silences the advisory forever.
 func TestRematchRetriesUnnotifiedAdvisories(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
@@ -79,7 +79,7 @@ func TestRematchRetriesUnnotifiedAdvisories(t *testing.T) {
 // A marker outliving its match would silence the advisory if it ever returned
 // (package downgraded, affected range widened), so stale markers are pruned.
 func TestRematchPrunesStaleNotificationMarkers(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
@@ -121,7 +121,7 @@ func TestRematchPrunesStaleNotificationMarkers(t *testing.T) {
 }
 
 func TestRematchMatchesEnvironmentRuntimeVersions(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")

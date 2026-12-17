@@ -13,7 +13,7 @@ import (
 )
 
 func TestRenamePreservesRotatedConnectionAndCannotRecreateDeletedDestination(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	env.SeedUser(t, "owner", "Owner", "owner@example.com", "user")
 	env.SeedOrganization(t, "org", "Org", "org", "owner")
 	repo := postgres.NewRepository(env.Queries)
@@ -31,7 +31,7 @@ func TestRenamePreservesRotatedConnectionAndCannotRecreateDeletedDestination(t *
 }
 
 func TestEnvironmentDeletionRejectsLatePreferenceWrites(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	env.SeedUser(t, "owner", "Owner", "owner@example.com", "user")
 	env.SeedOrganization(t, "org", "Org", "org", "owner")
 	shop := env.SeedShop(t, "org", "Shop")
