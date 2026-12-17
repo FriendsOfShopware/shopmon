@@ -22,7 +22,7 @@ import (
 // the global github.com/advisories link, which 404s for a repository advisory
 // and names no repository, stranding both rows unenriched.
 func TestSyncPrefersRepositoryScopedLinkAmongSiblings(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	const (

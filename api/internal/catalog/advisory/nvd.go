@@ -27,6 +27,7 @@ type nvdClient struct {
 	apiKey     string
 	userAgent  string
 	httpClient *http.Client
+	delay      *time.Duration
 }
 
 func newNVDClient(apiKey, userAgent string, httpClient *http.Client) *nvdClient {
@@ -56,6 +57,9 @@ func (c *nvdClient) batchSize() int32 {
 }
 
 func (c *nvdClient) fetchDelay() time.Duration {
+	if c.delay != nil {
+		return *c.delay
+	}
 	if c.hasAPIKey() {
 		return nvdDelayWithKey
 	}

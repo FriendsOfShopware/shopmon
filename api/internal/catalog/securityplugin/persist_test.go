@@ -14,7 +14,7 @@ import (
 // stale 3.x row, leaving 6.6 shops credited with a backport their plugin no
 // longer carries — a false "covered" verdict, the dangerous direction.
 func TestPersistPrunesPerBranchNotGlobally(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	svc := &Service{pool: env.Pool, queries: env.Queries}
@@ -54,7 +54,7 @@ func TestPersistPrunesPerBranchNotGlobally(t *testing.T) {
 // A branch absent from the accepted list keeps its map untouched, so a parse
 // this sync rejected never clears fixes that are still valid.
 func TestPersistLeavesUnacceptedBranchesAlone(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	svc := &Service{pool: env.Pool, queries: env.Queries}

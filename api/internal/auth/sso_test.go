@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,11 +54,25 @@ func jwkFromPublicKey(pub *rsa.PublicKey, kid string) map[string]any {
 	}
 }
 
+var (
+	sharedOIDCKeyOnce sync.Once
+	sharedOIDCKey     *rsa.PrivateKey
+	sharedOIDCKeyErr  error
+)
+
+func getSharedOIDCKey(t *testing.T) *rsa.PrivateKey {
+	t.Helper()
+	sharedOIDCKeyOnce.Do(func() {
+		sharedOIDCKey, sharedOIDCKeyErr = rsa.GenerateKey(rand.Reader, 2048)
+	})
+	require.NoError(t, sharedOIDCKeyErr)
+	return sharedOIDCKey
+}
+
 // mockOIDCProvider creates a configurable mock OIDC identity provider.
 func mockOIDCProvider(t *testing.T) *mockOIDC {
 	t.Helper()
-	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	privateKey := getSharedOIDCKey(t)
 
 	m := &mockOIDC{privateKey: privateKey}
 

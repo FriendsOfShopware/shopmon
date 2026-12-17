@@ -50,8 +50,9 @@ type Service struct {
 	github  *githubClient
 	// notifier alerts environment subscribers about newly matching advisories.
 	// Nil in tests that do not exercise notifications.
-	notifier *notify.Dispatcher
-	now      func() time.Time
+	notifier    *notify.Dispatcher
+	githubDelay time.Duration
+	now         func() time.Time
 }
 
 type Config struct {
@@ -68,31 +69,36 @@ type Config struct {
 func NewService(pool *pgxpool.Pool, q *queries.Queries, cfg Config) *Service {
 	httpClient := httputil.NewHTTPClient(httputil.WithTimeout(defaultHTTPTimeout))
 	return &Service{
-		pool:     pool,
-		queries:  q,
-		client:   newPackagistClient(cfg.BaseURL, cfg.UserAgent, httpClient),
-		nvd:      newNVDClient(cfg.NVDAPIKey, cfg.UserAgent, httpClient),
-		github:   newGitHubClient(cfg.GithubToken, cfg.UserAgent, httpClient),
-		notifier: notify.NewDispatcher(q, cfg.Mailer, cfg.Destinations),
-		now:      time.Now,
+		pool:        pool,
+		queries:     q,
+		client:      newPackagistClient(cfg.BaseURL, cfg.UserAgent, httpClient),
+		nvd:         newNVDClient(cfg.NVDAPIKey, cfg.UserAgent, httpClient),
+		github:      newGitHubClient(cfg.GithubToken, cfg.UserAgent, httpClient),
+		notifier:    notify.NewDispatcher(q, cfg.Mailer, cfg.Destinations),
+		githubDelay: githubDetailsDelay,
+		now:         time.Now,
 	}
 }
 
 // NewServiceWithClient is for tests that need a custom HTTP client / base URL.
-// The same base URL is used for Packagist, NVD, and GitHub mocks.
+// The same base URL is used for Packagist, NVD, and GitHub mocks, and external
+// rate-limit sleeps are disabled because requests hit local test stubs.
 func NewServiceWithClient(pool *pgxpool.Pool, q *queries.Queries, baseURL string, httpClient *http.Client) *Service {
 	base := strings.TrimRight(baseURL, "/")
+	zeroDelay := time.Duration(0)
 	nvd := newNVDClient("", defaultUserAgent, httpClient)
 	nvd.baseURL = base + "/rest/json/cves/2.0"
+	nvd.delay = &zeroDelay
 	gh := newGitHubClient("", defaultUserAgent, httpClient)
 	gh.baseURL = base
 	return &Service{
-		pool:    pool,
-		queries: q,
-		client:  newPackagistClient(baseURL, defaultUserAgent, httpClient),
-		nvd:     nvd,
-		github:  gh,
-		now:     time.Now,
+		pool:        pool,
+		queries:     q,
+		client:      newPackagistClient(baseURL, defaultUserAgent, httpClient),
+		nvd:         nvd,
+		github:      gh,
+		githubDelay: 0,
+		now:         time.Now,
 	}
 }
 
@@ -439,7 +445,7 @@ func (s *Service) enrichFromNVD(ctx context.Context) (int, error) {
 			continue
 		}
 		cveID := strings.TrimSpace(*rawID)
-		if i > 0 {
+		if i > 0 && delay > 0 {
 			select {
 			case <-ctx.Done():
 				return enriched, ctx.Err()
@@ -486,11 +492,11 @@ func (s *Service) enrichFromGitHub(ctx context.Context) (int, error) {
 			continue
 		}
 		ghsaID := strings.TrimSpace(*row.GhsaID)
-		if i > 0 {
+		if i > 0 && s.githubDelay > 0 {
 			select {
 			case <-ctx.Done():
 				return enriched, ctx.Err()
-			case <-time.After(githubDetailsDelay):
+			case <-time.After(s.githubDelay):
 			}
 		}
 

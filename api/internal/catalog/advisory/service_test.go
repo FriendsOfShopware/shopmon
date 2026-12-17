@@ -16,7 +16,7 @@ import (
 )
 
 func TestSyncCollapsesPackagesUnderCVE(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	mux := http.NewServeMux()
@@ -156,7 +156,7 @@ func TestSyncCollapsesPackagesUnderCVE(t *testing.T) {
 // would keep those advisories silent for the whole outage rather than the
 // usual hour.
 func TestSyncRematchesEvenWhenPackagistFails(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")

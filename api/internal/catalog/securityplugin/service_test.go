@@ -29,7 +29,7 @@ func feedVersion(version, changelog string) shopwarepackages.PackageVersion {
 // The feed replaces the store API probing: a single response covering every
 // branch must derive the same per-branch minimums the merged probes did.
 func TestSyncDerivesFixesFromFeed(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	released := time.Date(2026, 5, 19, 13, 25, 35, 0, time.UTC)
@@ -67,7 +67,7 @@ func TestSyncDerivesFixesFromFeed(t *testing.T) {
 }
 
 func TestSyncFeedFailureWithEmptyCatalogErrors(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 
 	svc := NewService(env.Pool, env.Queries, stubFeedClient{err: errors.New("feed down")})
 
@@ -77,7 +77,7 @@ func TestSyncFeedFailureWithEmptyCatalogErrors(t *testing.T) {
 // When the feed is unreachable, the catalog copy synced from monitored shops
 // keeps the map fresh.
 func TestSyncFeedFailureFallsBackToCatalog(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	_, err := env.Pool.Exec(ctx, `INSERT INTO store_extension (name) VALUES ($1)`, ExtensionName)
@@ -103,7 +103,7 @@ func TestSyncFeedFailureFallsBackToCatalog(t *testing.T) {
 
 // A feed that answers but lists no versions must not wipe the existing map.
 func TestSyncEmptyFeedKeepsExistingMap(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	svc := NewService(env.Pool, env.Queries, stubFeedClient{pkg: &shopwarepackages.Package{

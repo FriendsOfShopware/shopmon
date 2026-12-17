@@ -58,11 +58,25 @@ type AccountRepository interface {
 }
 
 type AccountService struct {
-	repository AccountRepository
+	repository       AccountRepository
+	passwordHashCost int
 }
 
 func NewAccountService(repository AccountRepository) *AccountService {
-	return &AccountService{repository: repository}
+	return &AccountService{
+		repository:       repository,
+		passwordHashCost: defaultPasswordHashCost,
+	}
+}
+
+// WithPasswordHashCost returns a shallow copy using the given bcrypt cost
+// factor (when > 0). Intended for tests to use bcrypt.MinCost.
+func (s *AccountService) WithPasswordHashCost(cost int) *AccountService {
+	cp := *s
+	if cost > 0 {
+		cp.passwordHashCost = cost
+	}
+	return &cp
 }
 
 func (s *AccountService) ListSessions(ctx context.Context, userID string) ([]UserSession, error) {
@@ -160,7 +174,7 @@ func (s *AccountService) ChangePassword(ctx context.Context, command ChangePassw
 	if err := bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(command.CurrentPassword)); err != nil {
 		return ErrIncorrectPassword
 	}
-	newHash, err := bcrypt.GenerateFromPassword([]byte(command.NewPassword), 12)
+	newHash, err := bcrypt.GenerateFromPassword([]byte(command.NewPassword), s.passwordHashCost)
 	if err != nil {
 		return fmt.Errorf("hash new password: %w", err)
 	}

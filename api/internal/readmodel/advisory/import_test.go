@@ -41,7 +41,7 @@ func fetchedStub() *ghsa.Advisory {
 }
 
 func TestPreviewGHSAImportProjectsComposerPackagesOnly(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	svc := advisoryread.NewService(env.Pool, env.Queries, ghsaFetcherStub{advisory: fetchedStub()})
 
 	preview, err := svc.PreviewGHSAImport(context.Background(), "GHSA-vj8m-rx9g-45fq")
@@ -56,7 +56,7 @@ func TestPreviewGHSAImportProjectsComposerPackagesOnly(t *testing.T) {
 }
 
 func TestImportGHSAIdentityAndLifecycle(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 	env.SeedUser(t, "admin-1", "Admin User", "admin@example.com", "admin")
 	svc := advisoryread.NewService(env.Pool, env.Queries, ghsaFetcherStub{advisory: fetchedStub()})
@@ -111,7 +111,7 @@ func TestImportGHSAIdentityAndLifecycle(t *testing.T) {
 }
 
 func TestImportGHSARequiresGHSAID(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	svc := advisoryread.NewService(env.Pool, env.Queries, nil)
 
 	_, err := svc.ImportGHSA(context.Background(), advisoryread.CreateInput{
@@ -128,7 +128,7 @@ func TestImportGHSARequiresGHSAID(t *testing.T) {
 }
 
 func TestPreviewGHSACombinesPackageRanges(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 	env.SeedUser(t, "admin", "Admin", "admin@example.com", "admin")
 	fetched := fetchedStub()

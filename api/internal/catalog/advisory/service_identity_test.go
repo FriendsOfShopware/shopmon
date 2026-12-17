@@ -22,7 +22,7 @@ import (
 // advisory id violates idx_composer_advisory_package_packagist_id, rolls the
 // sync transaction back, and then fails the same way on every retry.
 func TestSyncRekeysWhenPackagistIDGainsCanonicalCVE(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
@@ -159,7 +159,7 @@ func TestSyncRekeysWhenPackagistIDGainsCanonicalCVE(t *testing.T) {
 // makes the next sync insert the same PKSA under the Shopmon id and hit the
 // unique index.
 func TestSyncAbsorbsUpstreamRowIntoLinkedShopmonAdvisory(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
@@ -231,7 +231,7 @@ func TestSyncAbsorbsUpstreamRowIntoLinkedShopmonAdvisory(t *testing.T) {
 // Placeholders must not collide with the upstream rows: a package this fetch
 // does not mention has to keep the PKSA and range already stored for it.
 func TestSyncKeepsUpstreamPackagesOutsideTheFetch(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
@@ -310,7 +310,7 @@ func TestSyncKeepsUpstreamPackagesOutsideTheFetch(t *testing.T) {
 // GitHub details copied onto a newly assigned CVE are a fallback. The CVE must
 // stay in the NVD queue; copying details_synced_at would exclude it forever.
 func TestSyncLeavesRekeyedCVEPendingNVD(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	_, err := env.Pool.Exec(ctx, `
@@ -367,7 +367,7 @@ func TestSyncLeavesRekeyedCVEPendingNVD(t *testing.T) {
 // (advisory_id, package_name), so the upsert does not see the old row and the
 // packagist id unique index rejects the new one.
 func TestSyncRelocatesPackageWhenPackagistIDChangesName(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	feed := []map[string]any{
@@ -422,7 +422,7 @@ func TestSyncRelocatesPackageWhenPackagistIDChangesName(t *testing.T) {
 // longer repeats it, and a later package that only knows the GHSA must join
 // the CVE row instead of recreating the retired key.
 func TestSyncKeepsGHSAAndJoinsSiblingPackage(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	_, err := env.Pool.Exec(ctx, `
@@ -482,7 +482,7 @@ func TestSyncKeepsGHSAAndJoinsSiblingPackage(t *testing.T) {
 // A PKSA whose CVE is corrected must not overwrite the old CVE row. The other
 // packages of that CVE stay where they are.
 func TestSyncDoesNotMergeConflictingCVEs(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	require.NoError(t, env.Queries.UpsertComposerAdvisory(ctx, queries.UpsertComposerAdvisoryParams{
@@ -533,7 +533,7 @@ func TestSyncDoesNotMergeConflictingCVEs(t *testing.T) {
 // not attach the package to that advisory. A shop that acknowledged the
 // destination CVE would otherwise stop hearing about this package.
 func TestSyncKeepsPackageWhenRelabeledCVEDiffers(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
@@ -594,7 +594,7 @@ func TestSyncKeepsPackageWhenRelabeledCVEDiffers(t *testing.T) {
 // row must not publish it. A permanent acknowledgement on the upstream row
 // must also outlive a shorter one already stored on the Shopmon row.
 func TestSyncKeepsHiddenAdvisoryAndLongerSuppression(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
@@ -670,7 +670,7 @@ func TestSyncKeepsHiddenAdvisoryAndLongerSuppression(t *testing.T) {
 // a different GitHub import. The manual lookup orders by advisory id, so the
 // GHSA row would otherwise win.
 func TestSyncKeepsExistingManualHolder(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
@@ -736,7 +736,7 @@ func TestSyncKeepsExistingManualHolder(t *testing.T) {
 // row must not leave the earlier rows of that run committed, including a
 // rekey of a row that was already stored.
 func TestSyncRollsBackWhenPackageUpsertFails(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	_, err := env.Pool.Exec(ctx, `
@@ -807,7 +807,7 @@ func TestSyncRollsBackWhenPackageUpsertFails(t *testing.T) {
 // NVD can publish a CVE before it has a CVSS score. Replacing a GitHub score
 // with NULL would also mark the row NVD-sourced and drop it from the queue.
 func TestNVDKeepsGitHubCVSSWhenScoreMissing(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	_, err := env.Pool.Exec(ctx, `
@@ -855,7 +855,7 @@ func TestNVDKeepsGitHubCVSSWhenScoreMissing(t *testing.T) {
 // A package advisory that later claims an existing CVE must not carry a shop's
 // acknowledgement of that package onto the real vulnerability.
 func TestSyncDoesNotMoveSuppressionOntoUnrelatedCVE(t *testing.T) {
-	env := testutil.Setup(t)
+	env := testutil.SetupDB(t)
 	ctx := context.Background()
 
 	env.SeedUser(t, "user-1", "Owner", "owner@example.com", "user")
