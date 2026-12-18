@@ -61,3 +61,30 @@ it.each([
   expect(state.isSubscribing.value).toBe(false);
   wrapper.unmount();
 });
+
+// A slower, older response must not replace the environment a newer load
+// already put in place.
+it("ignores a superseded environment response", async () => {
+  const wrapper = mount(
+    defineComponent({
+      setup() {
+        state = useEnvironmentDetail();
+        return () => null;
+      },
+    }),
+  );
+  await flushPromises();
+  let release: (v: unknown) => void = () => {};
+  vi.mocked(getEnvironment)
+    .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)) as any)
+    .mockResolvedValueOnce({ data: { id: 1, name: "current" } } as any);
+
+  const older = state.loadEnvironment(true);
+  await state.loadEnvironment(true);
+  release({ data: { id: 1, name: "stale" } });
+  await older;
+  await flushPromises();
+
+  expect(state.environment.value?.name).toBe("current");
+  wrapper.unmount();
+});

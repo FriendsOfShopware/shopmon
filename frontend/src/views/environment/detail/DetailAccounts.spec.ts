@@ -619,6 +619,16 @@ describe("DetailAccounts", () => {
       await flushPromises();
     }
 
+    /** Opens the dialog for the whole list without submitting it. */
+    async function confirmSelectedDialogOnly(wrapper: Awaited<ReturnType<typeof mountComponent>>) {
+      await checkboxes(wrapper).all.trigger("change");
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Confirm selected (3)")
+        ?.trigger("click");
+      await flushPromises();
+    }
+
     beforeEach(() => {
       getEnvironmentAccounts.mockResolvedValue(
         response({ openFindings: [adminFinding, second, third] }),
@@ -822,6 +832,73 @@ describe("DetailAccounts", () => {
       expect(loadEnvironment).toHaveBeenCalledWith(true);
       expect(wrapper.text()).toContain("Confirm selected (2)");
       expect(document.body.textContent).toContain("Confirm 2 changes");
+    });
+
+    it("leaves the next environment's dialog alone when the reader leaves during the recovery", async () => {
+      acknowledgeEnvironmentAccountEvents.mockResolvedValue({
+        error: { message: "boom" },
+        response: new Response(null, { status: 500 }),
+      });
+      const wrapper = await mountComponent();
+      await checkboxes(wrapper).all.trigger("change");
+      let release: (v: unknown) => void = () => {};
+      getEnvironmentAccounts.mockImplementationOnce(
+        () => new Promise((resolve) => (release = resolve)),
+      );
+      await confirmSelected(wrapper, "Confirm selected (3)");
+
+      routeParams.environmentId = "8";
+      await flushPromises();
+      await confirmSelectedDialogOnly(wrapper);
+      loadEnvironment.mockClear();
+      release(response({ openFindings: [] }));
+      await flushPromises();
+
+      expect(document.body.textContent).toContain("Confirm 3 changes");
+      expect(loadEnvironment).not.toHaveBeenCalled();
+      expect(alerts.error).toHaveBeenCalledWith("boom");
+    });
+
+    it("refreshes the list when a partial failure lands after the reader came back", async () => {
+      let release: (v: unknown) => void = () => {};
+      acknowledgeEnvironmentAccountEvents.mockImplementationOnce(
+        () => new Promise((resolve) => (release = resolve)),
+      );
+      const wrapper = await mountComponent();
+      await checkboxes(wrapper).all.trigger("change");
+      await confirmSelected(wrapper, "Confirm selected (3)");
+
+      routeParams.environmentId = "8";
+      await flushPromises();
+      routeParams.environmentId = "7";
+      await flushPromises();
+      getEnvironmentAccounts.mockResolvedValue(response({ openFindings: [second, third] }));
+      loadEnvironment.mockClear();
+      release({ error: { message: "boom" }, response: new Response(null, { status: 500 }) });
+      await flushPromises();
+
+      expect(checkboxes(wrapper).rows).toHaveLength(2);
+      expect(loadEnvironment).toHaveBeenCalledWith(true);
+      expect(alerts.error).toHaveBeenCalledWith("boom");
+    });
+
+    // A retry would send the confirmed findings again and report them skipped.
+    it("closes the dialog when the recovery reload fails too", async () => {
+      acknowledgeEnvironmentAccountEvents.mockResolvedValue({
+        error: { message: "boom" },
+        response: new Response(null, { status: 500 }),
+      });
+      const wrapper = await mountComponent();
+      await checkboxes(wrapper).all.trigger("change");
+      getEnvironmentAccounts.mockResolvedValue({
+        data: undefined,
+        error: { message: "down" },
+      });
+
+      await confirmSelected(wrapper, "Confirm selected (3)");
+
+      expect(bodyButton("Confirm")).toBeFalsy();
+      expect(alerts.error).toHaveBeenLastCalledWith("boom");
     });
 
     it("keeps the dialog and the selection when the request fails", async () => {
