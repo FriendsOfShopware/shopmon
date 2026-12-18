@@ -1644,7 +1644,16 @@
       "unsupported": "FroshTools in diesem Shop kennt den Konten-Endpunkt noch nicht",
       "error": "Die letzte Kontenprüfung ist fehlgeschlagen"
     },
-    "acknowledgeStale": "Das Finding hat sich währenddessen geändert — bitte den aktuellen Stand prüfen"
+    "acknowledgeStale": "Das Finding hat sich währenddessen geändert — bitte den aktuellen Stand prüfen",
+    "selectAll": "Alle auswählen",
+    "selectLimit": "(höchstens {count} auf einmal)",
+    "selectFinding": "Auswählen: {change}",
+    "acknowledgeSelected": "Ausgewählte bestätigen ({count})",
+    "acknowledgeManyTitle": "{count} Änderungen bestätigen",
+    "acknowledgeManyBody": "Mit der Bestätigung halten Sie fest, dass Sie diese Änderungen geprüft haben. Sie beeinflussen dann den Status nicht mehr, bleiben aber im Verlauf stehen. Die Notiz wird bei jeder Änderung gespeichert.",
+    "acknowledgeManyCritical": "{count} davon ist kritisch | {count} davon sind kritisch",
+    "acknowledgedMany": "{count} Änderungen bestätigt — der Status der Umgebung folgt mit dem angestoßenen Abgleich",
+    "acknowledgedPartly": "Bestätigt: {acknowledged}. Übersprungen: {skipped}, weil sie sich geändert haben oder bereits bestätigt waren — bitte den aktuellen Stand prüfen"
   },
   "destinations": {
     "connectionErrorLabel": "Verbindung nicht verfügbar",

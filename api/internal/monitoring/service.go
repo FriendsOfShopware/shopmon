@@ -29,6 +29,10 @@ var (
 
 const deploymentOutputCleanupTimeout = 30 * time.Second
 
+// accountRefreshTimeout bounds queueing the scrape after a batch
+// acknowledgement, which runs detached from the request.
+const accountRefreshTimeout = 10 * time.Second
+
 // MaxTaskGraceMinutes is not a policy limit on how long a grace period may be —
 // it is the point where the value stops surviving the round trip. Above it the
 // minutes no longer fit the integer column, and multiplying them by time.Minute
@@ -98,6 +102,10 @@ type Repository interface {
 	// ErrAccountEventAlreadyAcknowledged or ErrAccountEventChanged when
 	// nothing was acknowledged.
 	AcknowledgeAccountEvent(ctx context.Context, environmentID int32, eventID int64, revision int32, userID string, note *string) error
+	// AcknowledgeAccountEvents acknowledges every event whose revision still
+	// matches and returns how many that were, also alongside an error. The
+	// others are left untouched.
+	AcknowledgeAccountEvents(ctx context.Context, environmentID int32, events []ReviewedAccountEvent, userID string, note *string) (int, error)
 	// SetAccountMonitoring also acknowledges open findings when disabling (they
 	// would otherwise stay red with no tab left to clear them from) and clears
 	// the baseline when enabling (so the next scrape seeds instead of

@@ -43,6 +43,38 @@ func (s *Service) AcknowledgeAccountEvent(ctx context.Context, userID string, en
 	return nil
 }
 
+// ReviewedAccountEvent is a finding together with the revision the reviewer saw.
+type ReviewedAccountEvent struct {
+	ID       int64
+	Revision int32
+}
+
+// AcknowledgeAccountEvents records the review of several findings at once and
+// returns how many were acknowledged.
+//
+// A finding that changed since it was read, or that somebody else already
+// handled, is skipped rather than failing the batch: one finding refreshed by
+// a scrape must not cost the reviewer the rest of the selection. The whole
+// batch queues a single refresh, where confirming one by one scrapes the shop
+// once per finding.
+func (s *Service) AcknowledgeAccountEvents(ctx context.Context, userID string, environmentID int32, events []ReviewedAccountEvent, note *string) (int, error) {
+	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {
+		return 0, err
+	}
+
+	acknowledged, err := s.repository.AcknowledgeAccountEvents(ctx, environmentID, events, userID, boundNote(note))
+	// Findings confirmed before a failure stay confirmed, so the status has to
+	// follow them even then -- including when the reviewer closed the page and
+	// cancelled the request. Detached from the request, the refresh needs a
+	// deadline of its own: a blocked queue must not hold the handler forever.
+	if acknowledged > 0 {
+		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountRefreshTimeout)
+		defer cancel()
+		s.refreshAfterAcknowledge(refreshCtx, environmentID)
+	}
+	return acknowledged, err
+}
+
 // SetAccountMonitoring turns account monitoring on or off for one environment.
 func (s *Service) SetAccountMonitoring(ctx context.Context, userID string, environmentID int32, enabled bool) error {
 	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {

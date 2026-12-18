@@ -329,6 +329,31 @@ func (r *Repository) AcknowledgeAccountEvent(ctx context.Context, environmentID 
 	return monitoring.ErrAccountEventChanged
 }
 
+// AcknowledgeAccountEvents marks several findings as reviewed and returns how
+// many matched, also when it fails partway.
+//
+// Deliberately not one transaction. A scrape refreshes findings in the order it
+// detected the changes, so holding several row locks here could deadlock with
+// it and roll back the scrape. Each finding is an independent review, and what
+// was confirmed before a failure stays confirmed.
+func (r *Repository) AcknowledgeAccountEvents(ctx context.Context, environmentID int32, events []monitoring.ReviewedAccountEvent, userID string, note *string) (int, error) {
+	acknowledged := 0
+	for _, event := range events {
+		rows, err := r.queries.AcknowledgeEnvironmentAccountEvent(ctx, queries.AcknowledgeEnvironmentAccountEventParams{
+			ID:              event.ID,
+			EnvironmentID:   environmentID,
+			AcknowledgedBy:  &userID,
+			AcknowledgeNote: note,
+			Revision:        event.Revision,
+		})
+		if err != nil {
+			return acknowledged, fmt.Errorf("acknowledge account event %d: %w", event.ID, err)
+		}
+		acknowledged += int(rows)
+	}
+	return acknowledged, nil
+}
+
 // SetAccountMonitoring flips the per-environment switch.
 //
 // Disabling also acknowledges the open findings: the scrape stops emitting
