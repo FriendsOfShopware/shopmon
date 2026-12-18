@@ -645,6 +645,15 @@ async function submitAcknowledgeMany(findings: AccountFinding[]) {
       info(t("accounts.acknowledgedMany", { count: acknowledged }));
     }
   } catch (err) {
+    // Findings confirmed before the failure stay confirmed, so the list, the
+    // dialog and the header have to catch up. The rest stays ready for a retry.
+    if (visit === submittedVisit) {
+      await load();
+      const open = new Set((data.value?.openFindings ?? []).map(selectionKey));
+      pending.value = pending.value.filter((f) => open.has(selectionKey(f)));
+      if (!pending.value.length) acknowledgeOpen.value = false;
+      await loadEnvironment(true);
+    }
     error(err instanceof Error ? err.message : t("accounts.acknowledgeFailed"));
   } finally {
     submitting.value = false;

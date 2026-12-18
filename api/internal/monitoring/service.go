@@ -29,6 +29,10 @@ var (
 
 const deploymentOutputCleanupTimeout = 30 * time.Second
 
+// accountRefreshTimeout bounds queueing the scrape after a batch
+// acknowledgement, which runs detached from the request.
+const accountRefreshTimeout = 10 * time.Second
+
 // MaxTaskGraceMinutes is not a policy limit on how long a grace period may be —
 // it is the point where the value stops surviving the round trip. Above it the
 // minutes no longer fit the integer column, and multiplying them by time.Minute

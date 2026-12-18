@@ -805,6 +805,25 @@ describe("DetailAccounts", () => {
       expect(wrapper.text()).toContain("Confirm selected (3)");
     });
 
+    // Findings confirmed before the failure stay confirmed on the server.
+    it("reloads after a partial failure and keeps only what is still open", async () => {
+      acknowledgeEnvironmentAccountEvents.mockResolvedValue({
+        error: { message: "boom" },
+        response: new Response(null, { status: 500 }),
+      });
+      const wrapper = await mountComponent();
+      await checkboxes(wrapper).all.trigger("change");
+      getEnvironmentAccounts.mockResolvedValue(response({ openFindings: [second, third] }));
+
+      await confirmSelected(wrapper, "Confirm selected (3)");
+
+      expect(alerts.error).toHaveBeenCalledWith("boom");
+      expect(getEnvironmentAccounts).toHaveBeenCalledTimes(2);
+      expect(loadEnvironment).toHaveBeenCalledWith(true);
+      expect(wrapper.text()).toContain("Confirm selected (2)");
+      expect(document.body.textContent).toContain("Confirm 2 changes");
+    });
+
     it("keeps the dialog and the selection when the request fails", async () => {
       acknowledgeEnvironmentAccountEvents.mockResolvedValue({
         error: { message: "boom" },

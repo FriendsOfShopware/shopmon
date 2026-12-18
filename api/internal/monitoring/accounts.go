@@ -65,9 +65,12 @@ func (s *Service) AcknowledgeAccountEvents(ctx context.Context, userID string, e
 	acknowledged, err := s.repository.AcknowledgeAccountEvents(ctx, environmentID, events, userID, boundNote(note))
 	// Findings confirmed before a failure stay confirmed, so the status has to
 	// follow them even then -- including when the reviewer closed the page and
-	// cancelled the request.
+	// cancelled the request. Detached from the request, the refresh needs a
+	// deadline of its own: a blocked queue must not hold the handler forever.
 	if acknowledged > 0 {
-		s.refreshAfterAcknowledge(context.WithoutCancel(ctx), environmentID)
+		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountRefreshTimeout)
+		defer cancel()
+		s.refreshAfterAcknowledge(refreshCtx, environmentID)
 	}
 	return acknowledged, err
 }

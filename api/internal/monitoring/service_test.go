@@ -192,12 +192,14 @@ func (g *stubEnvironmentGateway) RescheduleTask(context.Context, StoredCredentia
 
 type stubJobDispatcher struct {
 	scrapeIDs    []int32
+	scrapeCtx    context.Context
 	sitespeedIDs []int32
 	scrapeErr    error
 	sitespeedErr error
 }
 
-func (d *stubJobDispatcher) DispatchEnvironmentScrape(_ context.Context, environmentID int32) error {
+func (d *stubJobDispatcher) DispatchEnvironmentScrape(ctx context.Context, environmentID int32) error {
+	d.scrapeCtx = ctx
 	d.scrapeIDs = append(d.scrapeIDs, environmentID)
 	return d.scrapeErr
 }

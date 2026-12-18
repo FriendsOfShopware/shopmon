@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -272,5 +273,33 @@ func TestAcknowledgeAccountEventsRefreshesAfterPartialFailure(t *testing.T) {
 	}
 	if len(jobs.scrapeIDs) != 1 {
 		t.Errorf("scrapeIDs = %v, want one refresh", jobs.scrapeIDs)
+	}
+}
+
+// The refresh outlives a cancelled request, but a blocked queue must not hold
+// the handler and its database connection forever.
+func TestAcknowledgeAccountEventsBoundsTheDetachedRefresh(t *testing.T) {
+	repository := &stubRepository{
+		environment:       Environment{ID: 7, OrganizationID: "org-1"},
+		acknowledgedCount: 1,
+	}
+	jobs := &stubJobDispatcher{}
+	service := accountService(repository, jobs, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if _, err := service.AcknowledgeAccountEvents(ctx, "user-1", 7, []ReviewedAccountEvent{{ID: 1, Revision: 1}}, nil); err != nil {
+		t.Fatalf("AcknowledgeAccountEvents: %v", err)
+	}
+
+	if jobs.scrapeCtx == nil {
+		t.Fatal("no refresh was queued")
+	}
+	deadline, ok := jobs.scrapeCtx.Deadline()
+	if !ok {
+		t.Fatal("the refresh runs without a deadline")
+	}
+	if remaining := time.Until(deadline); remaining <= 0 || remaining > accountRefreshTimeout {
+		t.Errorf("deadline in %v, want within %v", remaining, accountRefreshTimeout)
 	}
 }
