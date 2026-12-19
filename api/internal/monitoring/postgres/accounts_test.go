@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
@@ -143,4 +144,115 @@ func TestAcknowledgeAccountEventGuardsOnRevision(t *testing.T) {
 	// An unknown event is a plain not-found.
 	assert.ErrorIs(t, repo.AcknowledgeAccountEvent(ctx, envID, 999999, 1, "user-1", nil),
 		monitoring.ErrAccountEventNotFound)
+}
+
+// One finding refreshed by a scrape must not cost the reviewer the rest of the
+// selection, and must itself stay open.
+func TestAcknowledgeAccountEventsSkipsWhatMovedOn(t *testing.T) {
+	repo, pool, envID := setupAccountRepo(t)
+	ctx := context.Background()
+
+	insert := func(environmentID int32, accountID string) int64 {
+		var id int64
+		require.NoError(t, pool.QueryRow(ctx, `
+			INSERT INTO environment_account_event (environment_id, account_type, account_id, label, change, level)
+			VALUES ($1,'user',$2,'a***@e.de','new_admin_user','red') RETURNING id`, environmentID, accountID).Scan(&id))
+		return id
+	}
+	first, second := insert(envID, "a"), insert(envID, "b")
+	changed, handled := insert(envID, "c"), insert(envID, "d")
+
+	var otherEnvID int32
+	require.NoError(t, pool.QueryRow(ctx, `
+		INSERT INTO environment (organization_id, shop_id, name, url, client_id, client_secret,
+		                         shopware_version, environment_token, created_at)
+		SELECT organization_id, shop_id, 'Other', 'https://other', 'c', 's', '6.6', 't2', NOW()
+		FROM environment WHERE id = $1 RETURNING id`, envID).Scan(&otherEnvID))
+	foreign := insert(otherEnvID, "a")
+
+	_, err := pool.Exec(ctx, `UPDATE environment_account_event SET revision = 2 WHERE id = $1`, changed)
+	require.NoError(t, err)
+	earlier := "reviewed earlier"
+	require.NoError(t, repo.AcknowledgeAccountEvent(ctx, envID, handled, 1, "user-1", &earlier))
+
+	note := "onboarding"
+	acknowledged, err := repo.AcknowledgeAccountEvents(ctx, envID, []monitoring.ReviewedAccountEvent{
+		{ID: foreign, Revision: 1},
+		{ID: handled, Revision: 1},
+		{ID: changed, Revision: 1},
+		{ID: second, Revision: 1},
+		{ID: first, Revision: 1},
+	}, "user-1", &note)
+	require.NoError(t, err)
+	assert.Equal(t, 2, acknowledged)
+
+	noteOf := func(id int64) *string {
+		var acknowledgedBy, stored *string
+		require.NoError(t, pool.QueryRow(ctx,
+			`SELECT acknowledged_by, acknowledge_note FROM environment_account_event WHERE id = $1`, id).Scan(&acknowledgedBy, &stored))
+		if acknowledgedBy == nil {
+			return nil
+		}
+		return stored
+	}
+	assert.Equal(t, &note, noteOf(first))
+	assert.Equal(t, &note, noteOf(second))
+	assert.Nil(t, noteOf(changed), "the newer state still needs a review")
+	assert.Equal(t, &earlier, noteOf(handled), "an earlier review is not overwritten")
+	assert.Nil(t, noteOf(foreign), "another environment's finding is out of reach")
+}
+
+// A scrape refreshes findings in the order it detected the changes, which need
+// not be id order. The batch must never hold one finding while waiting for
+// another, or the two deadlock and Postgres rolls back the confirmation or the
+// whole scrape.
+func TestAcknowledgeAccountEventsDoesNotDeadlockWithAScrape(t *testing.T) {
+	repo, pool, envID := setupAccountRepo(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	var ids []int64
+	for _, accountID := range []string{"a", "b"} {
+		var id int64
+		require.NoError(t, pool.QueryRow(ctx, `
+			INSERT INTO environment_account_event (environment_id, account_type, account_id, label, change, level)
+			VALUES ($1,'user',$2,'a***@e.de','new_admin_user','red') RETURNING id`, envID, accountID).Scan(&id))
+		ids = append(ids, id)
+	}
+
+	scrape, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = scrape.Rollback(context.Background()) }()
+	touch := `UPDATE environment_account_event SET detected_at = NOW() WHERE id = $1`
+	_, err = scrape.Exec(ctx, touch, ids[1])
+	require.NoError(t, err)
+
+	type outcome struct {
+		acknowledged int
+		err          error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		n, err := repo.AcknowledgeAccountEvents(ctx, envID, []monitoring.ReviewedAccountEvent{
+			{ID: ids[0], Revision: 1}, {ID: ids[1], Revision: 1},
+		}, "user-1", nil)
+		done <- outcome{n, err}
+	}()
+
+	// Only continue once the batch is really waiting for the scrape's row.
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := pool.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting)
+		return err == nil && waiting
+	}, 5*time.Second, 10*time.Millisecond)
+
+	_, err = scrape.Exec(ctx, touch, ids[0])
+	require.NoError(t, err, "the scrape must not be blocked by the batch")
+	require.NoError(t, scrape.Commit(ctx))
+
+	result := <-done
+	require.NoError(t, result.err)
+	assert.Equal(t, 2, result.acknowledged)
 }

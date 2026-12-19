@@ -1644,7 +1644,16 @@
       "unsupported": "FroshTools in this shop does not serve the account endpoint yet",
       "error": "The last account check failed"
     },
-    "acknowledgeStale": "The finding changed while you were looking at it — please review the current state"
+    "acknowledgeStale": "The finding changed while you were looking at it — please review the current state",
+    "selectAll": "Select all",
+    "selectLimit": "(up to {count} at once)",
+    "selectFinding": "Select: {change}",
+    "acknowledgeSelected": "Confirm selected ({count})",
+    "acknowledgeManyTitle": "Confirm {count} changes",
+    "acknowledgeManyBody": "Confirming records that you reviewed these changes and removes them from the environment status. They stay in the history, and the note is saved on each of them.",
+    "acknowledgeManyCritical": "{count} of them is critical | {count} of them are critical",
+    "acknowledgedMany": "{count} changes confirmed — the environment status follows with the queued refresh",
+    "acknowledgedPartly": "Confirmed: {acknowledged}. Skipped: {skipped}, because they changed or were already confirmed — please review the current state"
   },
   "destinations": {
     "connectionErrorLabel": "Connection unavailable",

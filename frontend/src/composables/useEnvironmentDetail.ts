@@ -36,6 +36,9 @@ const latestShopwareVersion = ref<string | null>(null);
 // promise so concurrent callers reuse the same load instead of duplicating it.
 let loadedEnvironmentId: number | null = null;
 let loadPromise: Promise<void> | null = null;
+// A forced reload does not cancel the load before it, so the older response
+// can land last; only the newest one may write the shared state.
+let fetchSequence = 0;
 
 export function useEnvironmentDetail() {
   const route = useRoute();
@@ -61,12 +64,14 @@ export function useEnvironmentDetail() {
   });
 
   async function fetchEnvironment(id: number) {
+    const sequence = ++fetchSequence;
     isLoading.value = true;
     try {
       const { data } = await getEnvironment({
         path: { environmentId: id },
         query: { language: apiLanguage() },
       });
+      if (sequence !== fetchSequence) return;
       environment.value = data ?? null;
       // Subscription status ships with the environment payload, no extra request.
       isSubscribed.value = data?.subscribed ?? false;
@@ -87,7 +92,7 @@ export function useEnvironmentDetail() {
     } catch (e) {
       error(e instanceof Error ? e.message : String(e));
     } finally {
-      isLoading.value = false;
+      if (sequence === fetchSequence) isLoading.value = false;
     }
   }
 

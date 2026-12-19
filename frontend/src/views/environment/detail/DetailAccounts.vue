@@ -84,6 +84,35 @@
           </span>
         </h2>
 
+        <div
+          v-if="selectable"
+          class="flex min-h-8 flex-wrap items-center justify-between gap-3 px-4"
+        >
+          <label class="flex cursor-pointer items-center gap-3 text-sm">
+            <input
+              type="checkbox"
+              class="size-4 rounded border-gray-300 text-primary focus:ring-primary"
+              :checked="allSelected"
+              :indeterminate="selectedFindings.length > 0 && !allSelected"
+              @change="toggleAll"
+            />
+            {{ $t("accounts.selectAll") }}
+            <span
+              v-if="data.openFindings.length > MAX_ACKNOWLEDGE_BATCH"
+              class="text-muted-foreground"
+            >
+              {{ $t("accounts.selectLimit", { count: MAX_ACKNOWLEDGE_BATCH }) }}
+            </span>
+          </label>
+          <Button
+            v-if="selectedFindings.length"
+            size="sm"
+            @click="openAcknowledge(selectedFindings)"
+          >
+            {{ $t("accounts.acknowledgeSelected", { count: selectedFindings.length }) }}
+          </Button>
+        </div>
+
         <EmptyState
           v-if="!data.openFindings.length"
           :icon="IconShieldCheck"
@@ -103,6 +132,17 @@
           ]"
         >
           <div class="flex items-start gap-3">
+            <input
+              v-if="selectable"
+              type="checkbox"
+              class="mt-0.5 size-4 shrink-0 cursor-pointer rounded border-gray-300 text-primary focus:ring-primary"
+              :aria-label="
+                $t('accounts.selectFinding', { change: translateAccountChange(finding) })
+              "
+              :checked="selected.has(selectionKey(finding))"
+              :disabled="selectionFull && !selected.has(selectionKey(finding))"
+              @change="toggleFinding(finding)"
+            />
             <StatusIcon :status="finding.level" class="mt-0.5 shrink-0" />
             <div class="min-w-0 flex-1">
               <div class="text-sm font-medium">{{ translateAccountChange(finding) }}</div>
@@ -121,7 +161,7 @@
                   <icon-fa6-solid:arrow-up-right-from-square class="size-3" />
                 </a>
               </Button>
-              <Button variant="outline" size="sm" @click="openAcknowledge(finding)">
+              <Button variant="outline" size="sm" @click="openAcknowledge([finding])">
                 {{ $t("accounts.acknowledge") }}
               </Button>
             </div>
@@ -266,14 +306,39 @@
     <Dialog v-model:open="acknowledgeOpen">
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{{ $t("accounts.acknowledgeTitle") }}</DialogTitle>
-          <DialogDescription>{{ $t("accounts.acknowledgeBody") }}</DialogDescription>
+          <DialogTitle>
+            {{
+              pending.length > 1
+                ? $t("accounts.acknowledgeManyTitle", { count: pending.length })
+                : $t("accounts.acknowledgeTitle")
+            }}
+          </DialogTitle>
+          <DialogDescription>
+            {{
+              pending.length > 1
+                ? $t("accounts.acknowledgeManyBody")
+                : $t("accounts.acknowledgeBody")
+            }}
+          </DialogDescription>
         </DialogHeader>
 
-        <div v-if="pending" class="rounded-lg border bg-muted/30 px-3 py-2">
-          <div class="text-sm">{{ translateAccountChange(pending) }}</div>
-          <AccountFacts :entry="pending" class="mt-2" />
+        <div v-if="pending.length === 1" class="rounded-lg border bg-muted/30 px-3 py-2">
+          <div class="text-sm">{{ translateAccountChange(pending[0]) }}</div>
+          <AccountFacts :entry="pending[0]" class="mt-2" />
         </div>
+        <template v-else-if="pending.length > 1">
+          <p v-if="pendingCritical" class="text-sm font-medium text-destructive">
+            {{
+              $t("accounts.acknowledgeManyCritical", { count: pendingCritical }, pendingCritical)
+            }}
+          </p>
+          <ul class="max-h-64 space-y-2 overflow-y-auto rounded-lg border bg-muted/30 px-3 py-2">
+            <li v-for="finding in pending" :key="finding.id" class="flex items-start gap-2 text-sm">
+              <StatusIcon :status="finding.level" class="mt-0.5 shrink-0" />
+              <span class="min-w-0 break-words">{{ translateAccountChange(finding) }}</span>
+            </li>
+          </ul>
+        </template>
 
         <div class="space-y-2">
           <Label for="acknowledge-note">{{ $t("accounts.acknowledgeNote") }}</Label>
@@ -305,11 +370,13 @@ import { useI18n } from "vue-i18n";
 
 import {
   acknowledgeEnvironmentAccountEvent,
+  acknowledgeEnvironmentAccountEvents,
   getEnvironmentAccounts,
   type AccountEvent,
   type AccountFinding,
   type EnvironmentAccounts,
 } from "@/api/generated";
+import { MAX_ACKNOWLEDGE_BATCH } from "@/helpers/accountFindings";
 import { apiErrorMessage, requireMutation } from "@/helpers/apiError";
 import { formatDate, formatDateTime } from "@/helpers/formatter";
 import { translateAccountChange, translateAccountHint } from "@/helpers/i18n";
@@ -341,14 +408,15 @@ import IconShieldCheck from "~icons/fa6-solid/shield-halved";
 
 const route = useRoute();
 const { t } = useI18n();
-const { info, error } = useAlert();
+const { info, warning, error } = useAlert();
 const { environment, loadEnvironment } = useEnvironmentDetail();
 
 const data = ref<EnvironmentAccounts | null>(null);
 const loading = ref(true);
 const submitting = ref(false);
 const acknowledgeOpen = ref(false);
-const pending = ref<AccountFinding | null>(null);
+const pending = ref<AccountFinding[]>([]);
+const selected = ref(new Set<string>());
 const note = ref("");
 const historyFilter = ref<"all" | "findings" | "info">("all");
 const loadFailed = ref(false);
@@ -375,6 +443,39 @@ const counts = computed(() => {
     yellow: findings.filter((f) => f.level === "yellow").length,
   };
 });
+
+// Selecting a single finding is what its own button is for.
+const selectable = computed(() => (data.value?.openFindings.length ?? 0) > 1);
+
+const selectedFindings = computed(() =>
+  (data.value?.openFindings ?? []).filter((f) => selected.value.has(selectionKey(f))),
+);
+
+const selectionFull = computed(() => selectedFindings.value.length >= MAX_ACKNOWLEDGE_BATCH);
+
+const allSelected = computed(
+  () =>
+    selectionFull.value || selectedFindings.value.length === (data.value?.openFindings.length ?? 0),
+);
+
+const pendingCritical = computed(() => pending.value.filter((f) => f.level === "red").length);
+
+// The revision is part of the key, so a finding that changed on reload drops
+// out of the selection instead of being confirmed in a state nobody ticked.
+function selectionKey(finding: AccountFinding): string {
+  return `${finding.id}:${finding.revision}`;
+}
+
+function toggleFinding(finding: AccountFinding) {
+  const key = selectionKey(finding);
+  if (!selected.value.delete(key)) selected.value.add(key);
+}
+
+function toggleAll() {
+  selected.value = allSelected.value
+    ? new Set()
+    : new Set((data.value?.openFindings ?? []).slice(0, MAX_ACKNOWLEDGE_BATCH).map(selectionKey));
+}
 
 const filteredEvents = computed(() => {
   const events = data.value?.events ?? [];
@@ -439,43 +540,130 @@ async function load() {
   }
 }
 
-function openAcknowledge(finding: AccountFinding) {
-  pending.value = finding;
+function openAcknowledge(findings: AccountFinding[]) {
+  pending.value = findings;
   note.value = "";
   acknowledgeOpen.value = true;
 }
 
+// Counts route changes. The environment id alone misses a reader who left and
+// came back: the id matches again, but dialog and selection are new. Sync, so
+// a response landing right after the navigation already sees the new count.
+let visit = 0;
+watch(
+  () => route.params.environmentId,
+  () => visit++,
+  { flush: "sync" },
+);
+
+// Dialog, selection and success message belong to the visit that submitted. A
+// reader who is back on that environment still needs the list and the header
+// without what was just confirmed.
+async function leftSince(submittedVisit: number, submittedFor: number): Promise<boolean> {
+  if (visit === submittedVisit) return false;
+  if (environmentId() === submittedFor) {
+    await load();
+    await loadEnvironment(true);
+  }
+  return true;
+}
+
 async function submitAcknowledge() {
-  const finding = pending.value;
+  if (pending.value.length > 1) return submitAcknowledgeMany(pending.value);
+
+  const [finding] = pending.value;
   if (!finding) return;
 
+  const submittedFor = environmentId();
+  const submittedVisit = visit;
   submitting.value = true;
   try {
     const result = await acknowledgeEnvironmentAccountEvent({
-      path: { environmentId: environmentId(), eventId: finding.id },
+      path: { environmentId: submittedFor, eventId: finding.id },
       // The revision pins the state shown on screen. A scrape can refresh the
       // finding with a worse one in the meantime, and the backend rejects a
       // confirmation of the older view rather than closing it unread.
       body: { note: note.value.trim() || undefined, revision: finding.revision },
     });
     if (result.response?.status === 409) {
-      acknowledgeOpen.value = false;
-      pending.value = null;
-      await load();
+      if (!(await leftSince(submittedVisit, submittedFor))) {
+        acknowledgeOpen.value = false;
+        pending.value = [];
+        await load();
+      }
+      // Failures are reported even after leaving: nothing was confirmed.
       error(t("accounts.acknowledgeStale"));
       return;
     }
     requireMutation(result, t("accounts.acknowledgeFailed"));
+    if (await leftSince(submittedVisit, submittedFor)) return;
     acknowledgeOpen.value = false;
-    pending.value = null;
+    pending.value = [];
     await load();
     // The backend queues a scrape to recompute the status; this reload picks up
     // whatever has already landed. The scrape may not have committed yet, so
     // the message says the status follows rather than claiming it is done --
     // the same promise the manual refresh makes.
     await loadEnvironment(true);
+    if (visit !== submittedVisit) return;
     info(t("accounts.acknowledged"));
   } catch (err) {
+    error(err instanceof Error ? err.message : t("accounts.acknowledgeFailed"));
+  } finally {
+    submitting.value = false;
+  }
+}
+
+// One request for the whole selection, so the shop is scraped once rather than
+// once per finding.
+async function submitAcknowledgeMany(findings: AccountFinding[]) {
+  const submittedFor = environmentId();
+  const submittedVisit = visit;
+  submitting.value = true;
+  try {
+    const result = await acknowledgeEnvironmentAccountEvents({
+      path: { environmentId: submittedFor },
+      body: {
+        events: findings.map(({ id, revision }) => ({ id, revision })),
+        note: note.value.trim() || undefined,
+      },
+    });
+    requireMutation(result, t("accounts.acknowledgeFailed"));
+    if (await leftSince(submittedVisit, submittedFor)) return;
+    const { acknowledged = 0, skipped = 0 } = result.data ?? {};
+    acknowledgeOpen.value = false;
+    pending.value = [];
+    selected.value = new Set();
+    await load();
+    await loadEnvironment(true);
+    if (visit !== submittedVisit) return;
+    // Only one alert is visible at a time, so a partial result is one message.
+    // Skipped findings that still need a review are back in the list.
+    if (skipped) {
+      warning(t("accounts.acknowledgedPartly", { acknowledged, skipped }));
+    } else {
+      info(t("accounts.acknowledgedMany", { count: acknowledged }));
+    }
+  } catch (err) {
+    // Findings confirmed before the failure stay confirmed, so the list, the
+    // dialog and the header have to catch up. The rest stays ready for a retry.
+    if (!(await leftSince(submittedVisit, submittedFor))) {
+      await load();
+      if (visit === submittedVisit) {
+        if (loadFailed.value) {
+          // The list cannot say what was confirmed, and a retry would report
+          // those findings as skipped.
+          acknowledgeOpen.value = false;
+          pending.value = [];
+          selected.value = new Set();
+        } else {
+          const open = new Set((data.value?.openFindings ?? []).map(selectionKey));
+          pending.value = pending.value.filter((f) => open.has(selectionKey(f)));
+          if (!pending.value.length) acknowledgeOpen.value = false;
+          await loadEnvironment(true);
+        }
+      }
+    }
     error(err instanceof Error ? err.message : t("accounts.acknowledgeFailed"));
   } finally {
     submitting.value = false;
@@ -518,7 +706,8 @@ watch(
     // not survive the switch -- submitting it would send the previous
     // environment's event id with the new environment's id.
     acknowledgeOpen.value = false;
-    pending.value = null;
+    pending.value = [];
+    selected.value = new Set();
     note.value = "";
     return load();
   },

@@ -39,6 +39,8 @@ type stubRepository struct {
 	acknowledgedNote        *string
 	acknowledgedEnvironment int32
 	acknowledgeErr          error
+	acknowledgedBatch       []ReviewedAccountEvent
+	acknowledgedCount       int
 
 	accountMonitoringEnvironment int32
 	accountMonitoringEnabled     bool
@@ -133,6 +135,14 @@ func (r *stubRepository) AcknowledgeAccountEvent(_ context.Context, environmentI
 	return r.acknowledgeErr
 }
 
+func (r *stubRepository) AcknowledgeAccountEvents(_ context.Context, environmentID int32, events []ReviewedAccountEvent, userID string, note *string) (int, error) {
+	r.acknowledgedBatch = events
+	r.acknowledgedBy = userID
+	r.acknowledgedNote = note
+	r.acknowledgedEnvironment = environmentID
+	return r.acknowledgedCount, r.acknowledgeErr
+}
+
 func (r *stubRepository) SetAccountMonitoring(_ context.Context, environmentID int32, enabled bool, _ string) error {
 	r.accountMonitoringEnvironment = environmentID
 	r.accountMonitoringEnabled = enabled
@@ -182,12 +192,14 @@ func (g *stubEnvironmentGateway) RescheduleTask(context.Context, StoredCredentia
 
 type stubJobDispatcher struct {
 	scrapeIDs    []int32
+	scrapeCtx    context.Context
 	sitespeedIDs []int32
 	scrapeErr    error
 	sitespeedErr error
 }
 
-func (d *stubJobDispatcher) DispatchEnvironmentScrape(_ context.Context, environmentID int32) error {
+func (d *stubJobDispatcher) DispatchEnvironmentScrape(ctx context.Context, environmentID int32) error {
+	d.scrapeCtx = ctx
 	d.scrapeIDs = append(d.scrapeIDs, environmentID)
 	return d.scrapeErr
 }
