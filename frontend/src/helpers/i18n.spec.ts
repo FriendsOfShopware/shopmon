@@ -73,6 +73,35 @@ describe("translateCheckMessage", () => {
     ).toContain("TLS 1.3");
   });
 
+  it.each([
+    ["en", "HTTPS certificate is valid until 2027-01-01T00:00:00Z."],
+    ["de", "HTTPS-Zertifikat ist bis 2027-01-01T00:00:00Z gültig."],
+  ])("renders certificate expiry checks in %s", (locale, expected) => {
+    (i18n.global.locale as unknown as { value: string }).value = locale;
+    const params = { expiresAt: "2027-01-01T00:00:00Z" };
+    expect(
+      translateCheckMessage(
+        check({
+          id: "https.certificate_expiry",
+          messageKey: "check.https.certificateValid",
+          params,
+        }),
+      ),
+    ).toBe(expected);
+    const warning = translateCheckMessage(
+      check({
+        id: "https.certificate_expiry",
+        level: "yellow",
+        messageKey: "check.https.certificateExpiring",
+        params,
+      }),
+    );
+    expect(warning).toContain(params.expiresAt);
+    expect(warning).toContain(
+      locale === "en" ? "less than 7 days remaining" : "weniger als 7 Tage verbleibend",
+    );
+  });
+
   it("appends the recommendation suffix when current/recommended present", () => {
     expect(
       translateCheckMessage(
@@ -137,6 +166,23 @@ describe("translateNotification", () => {
     });
     expect(translateNotificationTitle(n)).toBe("Environment: Shop status changed");
     expect(translateNotificationMessage(n)).toBe("Status changed from green to red");
+  });
+
+  it.each([
+    ["en", "Environment: Shop HTTPS certificate expires soon"],
+    ["de", "Umgebung: Shop HTTPS-Zertifikat läuft bald ab"],
+  ])("renders certificate expiry alerts in %s", (locale, expected) => {
+    (i18n.global.locale as unknown as { value: string }).value = locale;
+    const n = notification({
+      titleKey: "notification.certificateExpiring.title",
+      messageKey: "notification.certificateExpiring.message",
+      params: { name: "Shop", expiresAt: "2027-01-01T00:00:00Z" },
+    });
+    expect(translateNotificationTitle(n)).toBe(expected);
+    expect(translateNotificationMessage(n)).toContain("2027-01-01T00:00:00Z");
+    expect(translateNotificationMessage(n)).toContain(
+      locale === "en" ? "less than 7 days remaining" : "weniger als 7 Tage verbleibend",
+    );
   });
 
   it("falls back to stored title/message for legacy rows", () => {

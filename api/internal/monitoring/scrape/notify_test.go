@@ -1,10 +1,19 @@
 package scrape
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
+	"github.com/friendsofshopware/shopmon/api/internal/mail"
+	"github.com/friendsofshopware/shopmon/api/internal/notify"
 	"github.com/friendsofshopware/shopmon/api/internal/shopware/checker"
+	"github.com/shyim/go-mailer/mailertest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func oldCheck(id, level string) queries.EnvironmentCheck {
@@ -14,6 +23,205 @@ func oldCheck(id, level string) queries.EnvironmentCheck {
 
 func newCheck(id, level string) checker.Check {
 	return checker.Check{ID: id, Level: checker.Status(level), MessageKey: "check." + id}
+}
+
+func TestNotifyCertificateExpiry(t *testing.T) {
+	for _, status := range []string{"green", "yellow", "red"} {
+		t.Run(status, func(t *testing.T) {
+			h, pool, env := setupPersistTest(t)
+			ctx := t.Context()
+			_, err := pool.Exec(ctx, `UPDATE environment SET status = $1 WHERE id = $2`, status, env.ID)
+			require.NoError(t, err)
+			subscribe(t, pool, env.ID)
+			recorder := mailertest.NewRecordingTransport("")
+			sender, err := mail.NewServiceWithTransport(recorder, "noreply@shopmon.test", "", "https://app.shopmon.test")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = sender.Close() })
+			h.notifier = notify.NewDispatcher(h.queries, sender, notify.DestinationConfig{})
+			expiresAt := time.Now().Add(6 * 24 * time.Hour).UTC().Format(time.RFC3339)
+			checks := []checker.Check{{ID: "https.certificate_expiry", Level: checker.StatusYellow, MessageKey: "check.https.certificateExpiring", MessageParams: map[string]any{"expiresAt": expiresAt}, Source: checker.SourceSecurity}}
+			h.notifyCertificateExpiry(ctx, env, checks, nil)
+			messages := recorder.Messages()
+			require.Len(t, messages, 1, "certificate expiry alerts regardless of overall status")
+			assert.Contains(t, string(messages[0].Bytes()), "certificate")
+			rows, err := h.queries.ListNotifications(ctx, "watcher")
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			assert.Equal(t, "warning", rows[0].Level)
+			assert.Equal(t, "notification.certificateExpiring.message", *rows[0].MessageKey)
+			assert.Contains(t, rows[0].Message, expiresAt)
+			require.NoError(t, h.queries.MarkAllNotificationsRead(ctx, "watcher"))
+			h.notifyCertificateExpiry(ctx, env, checks, nil)
+			assert.Len(t, recorder.Messages(), 1, "repeated scrapes are deduped")
+			rows, err = h.queries.ListNotifications(ctx, "watcher")
+			require.NoError(t, err)
+			assert.True(t, rows[0].Read, "deduped scrapes do not reset read notifications")
+
+			_, err = pool.Exec(ctx, `UPDATE lock SET expires = NOW() - INTERVAL '1 second'`)
+			require.NoError(t, err)
+			h.notifyCertificateExpiry(ctx, env, checks, nil)
+			assert.Len(t, recorder.Messages(), 2, "unrenewed certificates receive a daily reminder")
+
+			checks[0].MessageParams["expiresAt"] = time.Now().Add(5 * 24 * time.Hour).UTC().Format(time.RFC3339)
+			h.notifyCertificateExpiry(ctx, env, checks, nil)
+			assert.Len(t, recorder.Messages(), 3, "a different certificate expiry has its own dedup key")
+		})
+	}
+}
+
+func TestNotifyCertificateExpirySkipsNonWarningsAndIgnores(t *testing.T) {
+	h, pool, env := setupPersistTest(t)
+	subscribe(t, pool, env.ID)
+	ctx := t.Context()
+	warning := checker.Check{ID: "https.certificate_expiry", Level: checker.StatusYellow, MessageParams: map[string]any{"expiresAt": "2027-01-01T00:00:00Z"}}
+	h.notifyCertificateExpiry(ctx, env, nil, nil)
+	h.notifyCertificateExpiry(ctx, env, []checker.Check{warning}, []string{warning.ID})
+	valid := warning
+	valid.Level = checker.StatusGreen
+	h.notifyCertificateExpiry(ctx, env, []checker.Check{valid}, nil)
+	rows, err := h.queries.ListNotifications(ctx, "watcher")
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+}
+
+func TestNotifyCertificateExpiryRetriesFailedDelivery(t *testing.T) {
+	h, pool, env := setupPersistTest(t)
+	ctx := t.Context()
+	subscribe(t, pool, env.ID)
+	h.notifier = notify.NewDispatcher(h.queries, failingMailer{err: errors.New("smtp unavailable")}, notify.DestinationConfig{})
+	expiresAt := "2027-01-01T00:00:00Z"
+	checks := []checker.Check{{ID: "https.certificate_expiry", Level: checker.StatusYellow, MessageParams: map[string]any{"expiresAt": expiresAt}}}
+	key := fmt.Sprintf("environment.certificate-expiring.%d.%s.delivered", env.ID, expiresAt)
+	h.notifyCertificateExpiry(ctx, env, checks, nil)
+	held, err := h.queries.IsLocked(ctx, key)
+	require.NoError(t, err)
+	assert.False(t, held, "partial delivery must not consume the alert")
+
+	recorder := mailertest.NewRecordingTransport("")
+	sender, err := mail.NewServiceWithTransport(recorder, "noreply@shopmon.test", "", "https://app.shopmon.test")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sender.Close() })
+	h.notifier = notify.NewDispatcher(h.queries, sender, notify.DestinationConfig{})
+	h.notifyCertificateExpiry(ctx, env, checks, nil)
+	assert.Len(t, recorder.Messages(), 1)
+	held, err = h.queries.IsLocked(ctx, key)
+	require.NoError(t, err)
+	assert.True(t, held)
+}
+
+type pendingCertificateMailer struct {
+	failingMailer
+	started chan struct{}
+	finish  chan struct{}
+}
+
+func (m pendingCertificateMailer) Send(ctx context.Context, _ string, _ mail.Email) error {
+	close(m.started)
+	select {
+	case <-m.finish:
+		return m.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestNotifyCertificateExpiryOverlappingFailureRemainsRetryable(t *testing.T) {
+	h, pool, env := setupPersistTest(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	subscribe(t, pool, env.ID)
+	mailer := pendingCertificateMailer{failingMailer: failingMailer{err: errors.New("smtp unavailable")}, started: make(chan struct{}), finish: make(chan struct{})}
+	h.notifier = notify.NewDispatcher(h.queries, mailer, notify.DestinationConfig{})
+	checks := []checker.Check{{ID: "https.certificate_expiry", Level: checker.StatusYellow, MessageParams: map[string]any{"expiresAt": "2027-01-01T00:00:00Z"}}}
+	key := fmt.Sprintf("environment.certificate-expiring.%d.2027-01-01T00:00:00Z.delivered", env.ID)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.notifyCertificateExpiry(ctx, env, checks, nil)
+	}()
+	select {
+	case <-mailer.started:
+	case <-ctx.Done():
+		t.Fatal("first email attempt did not start")
+	}
+	h.notifyCertificateExpiry(ctx, env, checks, nil)
+	held, err := h.queries.IsLocked(ctx, key)
+	require.NoError(t, err)
+	assert.False(t, held, "an overlapping scrape must not mark an in-progress email delivered")
+	close(mailer.finish)
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("first email attempt did not finish")
+	}
+	held, err = h.queries.IsLocked(ctx, key)
+	require.NoError(t, err)
+	assert.False(t, held, "a failed email must remain retryable")
+	recorder := mailertest.NewRecordingTransport("")
+	sender, err := mail.NewServiceWithTransport(recorder, "noreply@shopmon.test", "", "https://app.shopmon.test")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sender.Close() })
+	h.notifier = notify.NewDispatcher(h.queries, sender, notify.DestinationConfig{})
+	h.notifyCertificateExpiry(ctx, env, checks, nil)
+	assert.Len(t, recorder.Messages(), 1, "the next scrape retries the failed email")
+	held, err = h.queries.IsLocked(ctx, key)
+	require.NoError(t, err)
+	assert.True(t, held)
+}
+
+func TestNotifyCertificateExpiryFailedEmailCleanupRemainsRetryable(t *testing.T) {
+	h, pool, env := setupPersistTest(t)
+	ctx := t.Context()
+	subscribe(t, pool, env.ID)
+	t.Cleanup(func() {
+		_, err := pool.Exec(context.WithoutCancel(ctx), `DROP TRIGGER IF EXISTS reject_email_lock_delete ON lock; DROP FUNCTION IF EXISTS reject_email_lock_delete();`)
+		assert.NoError(t, err)
+	})
+	_, err := pool.Exec(ctx, `
+		DROP TRIGGER IF EXISTS reject_email_lock_delete ON lock;
+		CREATE OR REPLACE FUNCTION reject_email_lock_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'email lock cleanup unavailable'; END $$;
+		CREATE TRIGGER reject_email_lock_delete BEFORE DELETE ON lock
+		FOR EACH ROW WHEN (OLD.key LIKE 'alert_%') EXECUTE FUNCTION reject_email_lock_delete();`)
+	require.NoError(t, err)
+	h.notifier = notify.NewDispatcher(h.queries, failingMailer{err: errors.New("smtp unavailable")}, notify.DestinationConfig{})
+	checks := []checker.Check{{ID: "https.certificate_expiry", Level: checker.StatusYellow, MessageParams: map[string]any{"expiresAt": "2027-01-01T00:00:00Z"}}}
+	key := fmt.Sprintf("environment.certificate-expiring.%d.2027-01-01T00:00:00Z", env.ID)
+	h.notifyCertificateExpiry(ctx, env, checks, nil)
+	held, err := h.queries.IsLocked(ctx, "alert_"+key)
+	require.NoError(t, err)
+	assert.True(t, held, "the failed cleanup leaves the attempt lock held")
+	h.notifyCertificateExpiry(ctx, env, checks, nil)
+	held, err = h.queries.IsLocked(ctx, key+".delivered")
+	require.NoError(t, err)
+	assert.False(t, held, "a stale attempt must not become a delivered marker")
+	var remaining float64
+	require.NoError(t, pool.QueryRow(ctx, `SELECT EXTRACT(EPOCH FROM (expires - CURRENT_TIMESTAMP::timestamp))::float8 FROM lock WHERE key = $1`, "alert_"+key).Scan(&remaining))
+	assert.LessOrEqual(t, remaining, time.Minute.Seconds(), "failed cleanup must not suppress email for 24 hours")
+	_, err = pool.Exec(ctx, `UPDATE lock SET expires = NOW() - INTERVAL '1 second' WHERE key = $1`, "alert_"+key)
+	require.NoError(t, err)
+	recorder := mailertest.NewRecordingTransport("")
+	sender, err := mail.NewServiceWithTransport(recorder, "noreply@shopmon.test", "", "https://app.shopmon.test")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sender.Close() })
+	h.notifier = notify.NewDispatcher(h.queries, sender, notify.DestinationConfig{})
+	h.notifyCertificateExpiry(ctx, env, checks, nil)
+	assert.Len(t, recorder.Messages(), 1, "a stale lock's expiry allows email retry even if cleanup is still broken")
+	held, err = h.queries.IsLocked(ctx, key+".delivered")
+	require.NoError(t, err)
+	assert.True(t, held)
+}
+
+func TestNotifyCertificateExpiryWaitsForRecipients(t *testing.T) {
+	h, pool, env := setupPersistTest(t)
+	ctx := t.Context()
+	checks := []checker.Check{{ID: "https.certificate_expiry", Level: checker.StatusYellow, MessageParams: map[string]any{"expiresAt": "2027-01-01T00:00:00Z"}}}
+	h.notifyCertificateExpiry(ctx, env, checks, nil)
+	subscribe(t, pool, env.ID)
+	h.notifyCertificateExpiry(ctx, env, checks, nil)
+	rows, err := h.queries.ListNotifications(ctx, "watcher")
+	require.NoError(t, err)
+	assert.Len(t, rows, 1, "no recipients must not consume the alert")
 }
 
 func TestComputeStatusReasonsDegraded(t *testing.T) {

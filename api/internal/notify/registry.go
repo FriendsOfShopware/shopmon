@@ -37,6 +37,12 @@ var registry = map[EventType]eventMeta{
 		emailSubjectKey:    "email.statusRecovered.subject",
 		emailDedupTTL:      time.Hour,
 	},
+	EventCertificateExpiring: {
+		destinationEnabled: true,
+		defaultChannels:    []ChannelName{ChannelInApp, ChannelEmail},
+		emailSubjectKey:    "email.certificateExpiring.subject",
+		emailDedupTTL:      24 * time.Hour,
+	},
 	EventAuthError: {
 		destinationEnabled: true,
 		defaultChannels:    []ChannelName{ChannelInApp, ChannelEmail},
@@ -101,6 +107,7 @@ func metaFor(t EventType) eventMeta {
 var orderedEventTypes = []EventType{
 	EventStatusDegraded,
 	EventStatusRecovered,
+	EventCertificateExpiring,
 	EventScrapeIssue,
 	EventScrapeRecovered,
 	EventScrapePaused,

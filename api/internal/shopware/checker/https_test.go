@@ -2,11 +2,15 @@ package checker
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"io"
 	"log/slog"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -73,18 +77,20 @@ func TestCheckPostQuantumTLS(t *testing.T) {
 			roots := x509.NewCertPool()
 			roots.AddCert(server.Certificate())
 			output := NewOutput(nil)
-			checkPostQuantumTLS(context.Background(), target, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, output)
+			checkTLS(context.Background(), target, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, output)
 
 			result := output.Result()
-			require.Len(t, result.Checks, 1)
+			require.Len(t, result.Checks, 2)
+			assert.Equal(t, "https.certificate_expiry", result.Checks[0].ID)
+			assert.Equal(t, StatusGreen, result.Checks[0].Level)
 			assert.Empty(t, result.Unavailable)
 			assert.Empty(t, result.FetchErrors)
 			assert.Equal(t, tt.level, result.Status)
-			assert.Equal(t, "https.post_quantum", result.Checks[0].ID)
-			assert.Equal(t, SourceSecurity, result.Checks[0].Source)
-			assert.Equal(t, tt.message, result.Checks[0].MessageKey)
+			assert.Equal(t, "https.post_quantum", result.Checks[1].ID)
+			assert.Equal(t, SourceSecurity, result.Checks[1].Source)
+			assert.Equal(t, tt.message, result.Checks[1].MessageKey)
 			if tt.level == StatusGreen {
-				assert.Equal(t, tt.group.String(), result.Checks[0].MessageParams["group"])
+				assert.Equal(t, tt.group.String(), result.Checks[1].MessageParams["group"])
 			} else {
 				assert.Equal(t, StatusGreen, AggregateStatus(result.Checks, []string{"https.post_quantum"}))
 			}
@@ -119,18 +125,118 @@ func TestCheckPostQuantumTLS_ClassicalPreference(t *testing.T) {
 			roots := x509.NewCertPool()
 			roots.AddCert(server.Certificate())
 			output := NewOutput(nil)
-			checkPostQuantumTLS(context.Background(), target, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, output)
+			checkTLS(context.Background(), target, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, output)
 			assert.EqualValues(t, 2, handshakes.Load())
 			result := output.Result()
 			if failProbe {
-				assertHTTPSUnavailable(t, result)
-			} else {
 				require.Len(t, result.Checks, 1)
-				assert.Equal(t, StatusGreen, result.Checks[0].Level)
-				assert.Equal(t, "X25519MLKEM768", result.Checks[0].MessageParams["group"])
+				assert.Equal(t, []UnavailableSource{{Source: SourceSecurity, IDPrefix: "https.post_quantum"}}, result.Unavailable)
+				require.Len(t, result.FetchErrors, 1)
+			} else {
+				require.Len(t, result.Checks, 2)
+				assert.Equal(t, StatusGreen, result.Checks[1].Level)
+				assert.Equal(t, "X25519MLKEM768", result.Checks[1].MessageParams["group"])
 			}
+			assert.Equal(t, "https.certificate_expiry", result.Checks[0].ID)
+			assert.Equal(t, StatusGreen, result.Checks[0].Level)
 		})
 	}
+}
+
+func TestCheckCertificateExpiryThreshold(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		name      string
+		remaining time.Duration
+		level     Status
+	}{
+		{"more than seven days", 30 * 24 * time.Hour, StatusGreen},
+		{"exactly seven days", 7 * 24 * time.Hour, StatusGreen},
+		{"just below seven days", 7*24*time.Hour - time.Second, StatusYellow},
+		{"less than one day", time.Hour, StatusYellow},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			expiresAt := now.Add(tt.remaining)
+			output := NewOutput(nil)
+			checkCertificateExpiry(tls.ConnectionState{PeerCertificates: []*x509.Certificate{{NotAfter: expiresAt}}}, now, output)
+			result := output.Result()
+			require.Len(t, result.Checks, 1)
+			assert.Equal(t, "https.certificate_expiry", result.Checks[0].ID)
+			assert.Equal(t, tt.level, result.Checks[0].Level)
+			assert.Equal(t, SourceSecurity, result.Checks[0].Source)
+			assert.Equal(t, expiresAt.Format(time.RFC3339), result.Checks[0].MessageParams["expiresAt"])
+			assert.Equal(t, tt.level, result.Status)
+			assert.Equal(t, StatusGreen, AggregateStatus(result.Checks, []string{"https.certificate_expiry"}))
+		})
+	}
+}
+
+func TestCheckTLSCertificateExpiry(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		notBefore time.Duration
+		notAfter  time.Duration
+		version   uint16
+		level     Status
+	}{
+		{"valid", -time.Hour, 30 * 24 * time.Hour, tls.VersionTLS13, StatusGreen},
+		{"expiring", -time.Hour, 6 * 24 * time.Hour, tls.VersionTLS13, StatusYellow},
+		{"TLS 1.2 expiring", -time.Hour, time.Hour, tls.VersionTLS12, StatusYellow},
+		{"expired", -48 * time.Hour, -time.Hour, tls.VersionTLS13, ""},
+		{"not yet valid", time.Hour, 30 * 24 * time.Hour, tls.VersionTLS13, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			now := time.Now()
+			var handshakes atomic.Int32
+			server := httpsTestServer(t, &tls.Config{
+				MinVersion:   tt.version,
+				MaxVersion:   tt.version,
+				Certificates: []tls.Certificate{httpsTestCertificate(t, now.Add(tt.notBefore), now.Add(tt.notAfter))},
+				GetConfigForClient: func(_ *tls.ClientHelloInfo) (*tls.Config, error) {
+					handshakes.Add(1)
+					return nil, nil
+				},
+			})
+			target, err := url.Parse(server.URL)
+			require.NoError(t, err)
+			roots := x509.NewCertPool()
+			roots.AddCert(server.Certificate())
+			output := NewOutput(nil)
+			checkTLS(t.Context(), target, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, output)
+			result := output.Result()
+			assert.EqualValues(t, 1, handshakes.Load(), "certificate check reuses the key-exchange handshake")
+			if tt.level == "" {
+				assertHTTPSUnavailable(t, result)
+				var certificateError x509.CertificateInvalidError
+				require.ErrorAs(t, result.FetchErrors[0].Err, &certificateError)
+				assert.Equal(t, x509.Expired, certificateError.Reason)
+				return
+			}
+			require.Len(t, result.Checks, 2)
+			assert.Empty(t, result.FetchErrors)
+			assert.Equal(t, "https.certificate_expiry", result.Checks[0].ID)
+			assert.Equal(t, tt.level, result.Checks[0].Level)
+			assert.Equal(t, server.Certificate().NotAfter.UTC().Format(time.RFC3339), result.Checks[0].MessageParams["expiresAt"])
+		})
+	}
+}
+
+func httpsTestCertificate(t *testing.T, notBefore, notAfter time.Time) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		NotBefore:    notBefore,
+		NotAfter:     notAfter,
+		DNSNames:     []string{"example.com"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
 func TestCheckHTTPS_UntrustedCertificate(t *testing.T) {
@@ -148,7 +254,7 @@ func TestCheckPostQuantumTLS_HostnameMismatch(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AddCert(server.Certificate())
 	output := NewOutput(nil)
-	checkPostQuantumTLS(context.Background(), target, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, output)
+	checkTLS(context.Background(), target, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, output)
 	result := output.Result()
 	assertHTTPSUnavailable(t, result)
 	var hostnameError x509.HostnameError
@@ -194,7 +300,7 @@ func TestCheckHTTPS_ProxyEnvironment(t *testing.T) {
 
 	executable, err := os.Executable()
 	require.NoError(t, err)
-	for _, scenario := range []string{"http", "https", "classical", "https classical", "https tls12", "https tls12 classical", "https tls12 preference", "authentication", "rejected", "timeout", "untrusted target", "untrusted proxy", "hostname mismatch", "https hostname mismatch", "no proxy", "no proxy port"} {
+	for _, scenario := range []string{"http", "https", "classical", "https classical", "https tls12", "https tls12 classical", "https tls12 preference", "https expiring", "authentication", "rejected", "timeout", "untrusted target", "untrusted proxy", "hostname mismatch", "https hostname mismatch", "no proxy", "no proxy port"} {
 		t.Run(scenario, func(t *testing.T) {
 			// ProxyFromEnvironment caches settings, so each case needs a fresh process.
 			cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestCheckHTTPS_ProxyEnvironment$", "-test.timeout=10s")
@@ -231,6 +337,9 @@ func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 	}
 	if scenario == "classical" || scenario == "https classical" || scenario == "https tls12 classical" {
 		serverConfig.CurvePreferences = []tls.CurveID{tls.X25519}
+	}
+	if scenario == "https expiring" {
+		serverConfig.Certificates = []tls.Certificate{httpsTestCertificate(t, time.Now().Add(-time.Hour), time.Now().Add(6*24*time.Hour))}
 	}
 	server = httpsTestServer(t, serverConfig)
 	target, err := url.Parse(server.URL)
@@ -286,7 +395,7 @@ func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 	})
 	proxyServer := httptest.NewUnstartedServer(proxyHandler)
 	proxyServer.Config.ErrorLog = slog.NewLogLogger(slog.NewTextHandler(io.Discard, nil), slog.LevelError)
-	httpsProxy := scenario == "https" || scenario == "https classical" || scenario == "https hostname mismatch" || scenario == "untrusted proxy" || scenario == "https tls12" || scenario == "https tls12 classical" || scenario == "https tls12 preference"
+	httpsProxy := scenario == "https expiring" || scenario == "https" || scenario == "https classical" || scenario == "https hostname mismatch" || scenario == "untrusted proxy" || scenario == "https tls12" || scenario == "https tls12 classical" || scenario == "https tls12 preference"
 	if httpsProxy {
 		proxyServer.TLS = &tls.Config{
 			MinVersion:       tls.VersionTLS12,
@@ -346,7 +455,7 @@ func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 		defer cancel()
 	}
 	output := NewOutput(nil)
-	checkPostQuantumTLS(ctx, target, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, output)
+	checkTLS(ctx, target, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, output)
 	result := output.Result()
 	switch scenario {
 	case "rejected", "timeout", "untrusted target", "untrusted proxy", "hostname mismatch", "https hostname mismatch":
@@ -360,13 +469,20 @@ func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 		}
 
 	default:
-		require.Len(t, result.Checks, 1)
-		if scenario == "classical" || scenario == "https classical" || scenario == "https tls12 classical" {
+		require.Len(t, result.Checks, 2)
+		assert.Equal(t, "https.certificate_expiry", result.Checks[0].ID)
+		assert.Equal(t, server.Certificate().NotAfter.UTC().Format(time.RFC3339), result.Checks[0].MessageParams["expiresAt"])
+		if scenario == "https expiring" {
 			assert.Equal(t, StatusYellow, result.Checks[0].Level)
-			assert.EqualValues(t, 2, tunnels.Load())
 		} else {
 			assert.Equal(t, StatusGreen, result.Checks[0].Level)
-			assert.Equal(t, "X25519MLKEM768", result.Checks[0].MessageParams["group"])
+		}
+		if scenario == "classical" || scenario == "https classical" || scenario == "https tls12 classical" {
+			assert.Equal(t, StatusYellow, result.Checks[1].Level)
+			assert.EqualValues(t, 2, tunnels.Load())
+		} else {
+			assert.Equal(t, StatusGreen, result.Checks[1].Level)
+			assert.Equal(t, "X25519MLKEM768", result.Checks[1].MessageParams["group"])
 			if scenario == "https tls12 preference" {
 				assert.EqualValues(t, 2, tunnels.Load())
 			}

@@ -8,6 +8,10 @@
       "title": "Umgebung: {name} wiederhergestellt",
       "message": "Status von {from} auf {to} verbessert"
     },
+    "certificateExpiring": {
+      "title": "Umgebung: {name} HTTPS-Zertifikat läuft bald ab",
+      "message": "Das HTTPS-Zertifikat läuft am {expiresAt} ab (weniger als 7 Tage verbleibend). Erneuere es auf deinem Webserver oder CDN."
+    },
     "authError": {
       "title": "Umgebung: {name} konnte nicht aktualisiert werden",
       "message": "Verbindung zur Umgebung fehlgeschlagen. Bitte überprüfe deine Zugangsdaten und versuche es erneut. {error}"
@@ -94,6 +98,8 @@
       "allRunning": "Alle geplanten Aufgaben laufen korrekt."
     },
     "https": {
+      "certificateValid": "HTTPS-Zertifikat ist bis {expiresAt} gültig.",
+      "certificateExpiring": "HTTPS-Zertifikat läuft am {expiresAt} ab (weniger als 7 Tage verbleibend). Erneuere es auf deinem Webserver oder CDN.",
       "postQuantumSupported": "HTTPS unterstützt einen Post-Quanten-Schlüsselaustausch ({group}).",
       "postQuantumUnsupported": "Es konnte kein unterstützter Post-Quanten-Schlüsselaustausch für HTTPS ausgehandelt werden. Aktiviere TLS 1.3 mit einer ML-KEM-Gruppe auf deinem Webserver oder CDN."
     },
@@ -654,6 +660,7 @@
     "eventType": {
       "status_degraded": "Status verschlechtert",
       "status_recovered": "Status wiederhergestellt",
+      "certificate_expiring": "HTTPS-Zertifikat läuft bald ab",
       "auth_error": "Verbindungs-/Authentifizierungsfehler",
       "data_fetch_error": "Fehler beim Datenabruf",
       "scrape_issue": "Aktualisierungsprobleme (Berechtigungen, Verbindung)",
