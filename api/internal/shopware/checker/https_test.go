@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -179,6 +181,169 @@ func TestCheckHTTPS_Timeout(t *testing.T) {
 	result := output.Result()
 	assertHTTPSUnavailable(t, result)
 	assert.ErrorIs(t, result.FetchErrors[0].Err, context.DeadlineExceeded)
+}
+
+func TestCheckHTTPS_ProxyEnvironment(t *testing.T) {
+	if scenario := os.Getenv("SHOPMON_TEST_HTTPS_PROXY"); scenario != "" {
+		testHTTPSProxyEnvironment(t, scenario)
+		return
+	}
+
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	for _, scenario := range []string{"http", "https", "classical", "https classical", "authentication", "rejected", "timeout", "untrusted target", "untrusted proxy", "no proxy", "no proxy port"} {
+		t.Run(scenario, func(t *testing.T) {
+			// ProxyFromEnvironment caches settings, so each case needs a fresh process.
+			cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestCheckHTTPS_ProxyEnvironment$", "-test.timeout=10s")
+			cmd.Env = append(os.Environ(), "SHOPMON_TEST_HTTPS_PROXY="+scenario)
+			output, err := cmd.CombinedOutput()
+			require.NoError(t, err, "%s", output)
+		})
+	}
+}
+
+func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
+	t.Helper()
+	serverConfig := &tls.Config{MinVersion: tls.VersionTLS13}
+	if scenario == "classical" || scenario == "https classical" {
+		serverConfig.CurvePreferences = []tls.CurveID{tls.X25519}
+	}
+	server := httpsTestServer(t, serverConfig)
+	target, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	upstreamAddress := target.Host
+	target.Host = net.JoinHostPort("example.com", target.Port())
+
+	var tunnels atomic.Int32
+	proxyHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tunnels.Add(1)
+		if !assert.Equal(t, http.MethodConnect, r.Method) || !assert.Equal(t, target.Host, r.Host) {
+			http.Error(w, "invalid tunnel", http.StatusBadRequest)
+			return
+		}
+		assert.Empty(t, r.Header.Get("Authorization"))
+		if scenario == "authentication" {
+			assert.Equal(t, "Basic cHJveHk6c2VjcmV0", r.Header.Get("Proxy-Authorization"))
+		} else {
+			assert.Empty(t, r.Header.Get("Proxy-Authorization"))
+		}
+		if scenario == "rejected" {
+			http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
+			return
+		}
+		if scenario == "timeout" {
+			<-r.Context().Done()
+			return
+		}
+		var dialer net.Dialer
+		upstream, err := dialer.DialContext(r.Context(), "tcp", upstreamAddress)
+		if !assert.NoError(t, err) {
+			return
+		}
+		defer func() { _ = upstream.Close() }()
+		client, buffer, err := w.(http.Hijacker).Hijack()
+		if !assert.NoError(t, err) {
+			return
+		}
+		defer func() { _ = client.Close() }()
+		_, err = buffer.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n")
+		if !assert.NoError(t, err) || !assert.NoError(t, buffer.Flush()) {
+			return
+		}
+		done := make(chan struct{})
+		go func() {
+			_, _ = io.Copy(upstream, buffer)
+			_ = upstream.Close()
+			close(done)
+		}()
+		_, _ = io.Copy(client, upstream)
+		_ = client.Close()
+		<-done
+	})
+	proxyServer := httptest.NewUnstartedServer(proxyHandler)
+	proxyServer.Config.ErrorLog = slog.NewLogLogger(slog.NewTextHandler(io.Discard, nil), slog.LevelError)
+	if scenario == "https" || scenario == "https classical" || scenario == "untrusted proxy" {
+		proxyServer.TLS = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+				assert.Empty(t, hello.ServerName, "an IP-address proxy must not receive the shop's SNI")
+				return nil, nil
+			},
+		}
+		proxyServer.StartTLS()
+	} else {
+		proxyServer.Start()
+	}
+	t.Cleanup(proxyServer.Close)
+	proxyURL, err := url.Parse(proxyServer.URL)
+	require.NoError(t, err)
+	if scenario == "authentication" {
+		proxyURL.User = url.UserPassword("proxy", "secret")
+	}
+	for _, key := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "REQUEST_METHOD"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("HTTPS_PROXY", proxyURL.String())
+	switch scenario {
+	case "no proxy":
+		t.Setenv("NO_PROXY", "example.com")
+	case "no proxy port":
+		t.Setenv("NO_PROXY", target.Host)
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	originalTransport := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() { http.DefaultTransport = originalTransport })
+	var directDials atomic.Int32
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address == target.Host {
+			directDials.Add(1)
+			address = upstreamAddress
+		}
+		var dialer net.Dialer
+		return dialer.DialContext(ctx, network, address)
+	}
+	roots := x509.NewCertPool()
+	if scenario != "untrusted target" && scenario != "untrusted proxy" {
+		roots.AddCert(server.Certificate())
+	}
+	if scenario == "https" || scenario == "https classical" {
+		roots.AddCert(proxyServer.Certificate())
+	}
+	ctx := t.Context()
+	if scenario == "timeout" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+	}
+	output := NewOutput(nil)
+	checkPostQuantumTLS(ctx, target, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, output)
+	result := output.Result()
+	switch scenario {
+	case "rejected", "timeout", "untrusted target", "untrusted proxy":
+		assertHTTPSUnavailable(t, result)
+		if scenario == "timeout" {
+			assert.ErrorIs(t, result.FetchErrors[0].Err, context.DeadlineExceeded)
+		}
+	default:
+		require.Len(t, result.Checks, 1)
+		if scenario == "classical" || scenario == "https classical" {
+			assert.Equal(t, StatusYellow, result.Checks[0].Level)
+			assert.EqualValues(t, 2, tunnels.Load())
+		} else {
+			assert.Equal(t, StatusGreen, result.Checks[0].Level)
+			assert.Equal(t, "X25519MLKEM768", result.Checks[0].MessageParams["group"])
+		}
+	}
+	if scenario == "no proxy" || scenario == "no proxy port" {
+		assert.Zero(t, tunnels.Load())
+		assert.EqualValues(t, 1, directDials.Load())
+	} else {
+		assert.Zero(t, directDials.Load())
+		if scenario != "untrusted proxy" {
+			assert.Positive(t, tunnels.Load())
+		}
+	}
 }
 
 func httpsTestServer(t *testing.T, config *tls.Config) *httptest.Server {

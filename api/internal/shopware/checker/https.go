@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"time"
@@ -53,7 +55,6 @@ func checkPostQuantumTLS(ctx context.Context, target *url.URL, config *tls.Confi
 	}
 	address := net.JoinHostPort(target.Hostname(), port)
 	config = config.Clone()
-	config.ServerName = target.Hostname()
 	config.CurvePreferences = append(slices.Clone(postQuantumGroups), tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521)
 
 	state, err := tlsHandshake(ctx, address, config)
@@ -87,13 +88,34 @@ func checkPostQuantumTLS(ctx context.Context, target *url.URL, config *tls.Confi
 }
 
 func tlsHandshake(ctx context.Context, address string, config *tls.Config) (tls.ConnectionState, error) {
-	dialer := tls.Dialer{Config: config}
-	conn, err := dialer.DialContext(ctx, "tcp", address)
+	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
+	if defaultTransport, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = defaultTransport.Clone()
+	}
+	if transport.Proxy != nil {
+		// NewClientConn omits the port when consulting Proxy, breaking port-specific NO_PROXY entries.
+		req := (&http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "https", Host: address}, Host: address}).WithContext(ctx)
+		proxyURL, err := transport.Proxy(req)
+		if err != nil {
+			return tls.ConnectionState{}, fmt.Errorf("resolve HTTPS proxy: %w", err)
+		}
+		transport.Proxy = http.ProxyURL(proxyURL)
+	}
+	transport.TLSClientConfig = config
+	transport.Protocols = new(http.Protocols)
+	transport.Protocols.SetHTTP1(true)
+	var state tls.ConnectionState
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		TLSHandshakeDone: func(s tls.ConnectionState, _ error) {
+			state = s
+		},
+	})
+	conn, err := transport.NewClientConn(ctx, "https", address)
 	if err != nil {
 		return tls.ConnectionState{}, fmt.Errorf("probe HTTPS key exchange: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
-	return conn.(*tls.Conn).ConnectionState(), nil
+	return state, nil
 }
 
 func recordHTTPSUnavailable(ctx context.Context, output *Output, err error) {
