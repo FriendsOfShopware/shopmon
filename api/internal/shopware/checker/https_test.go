@@ -149,7 +149,10 @@ func TestCheckPostQuantumTLS_HostnameMismatch(t *testing.T) {
 	roots.AddCert(server.Certificate())
 	output := NewOutput(nil)
 	checkPostQuantumTLS(context.Background(), target, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, output)
-	assertHTTPSUnavailable(t, output.Result())
+	result := output.Result()
+	assertHTTPSUnavailable(t, result)
+	var hostnameError x509.HostnameError
+	assert.ErrorAs(t, result.FetchErrors[0].Err, &hostnameError)
 }
 
 func TestCheckHTTPS_Unreachable(t *testing.T) {
@@ -191,7 +194,7 @@ func TestCheckHTTPS_ProxyEnvironment(t *testing.T) {
 
 	executable, err := os.Executable()
 	require.NoError(t, err)
-	for _, scenario := range []string{"http", "https", "classical", "https classical", "authentication", "rejected", "timeout", "untrusted target", "untrusted proxy", "no proxy", "no proxy port"} {
+	for _, scenario := range []string{"http", "https", "classical", "https classical", "authentication", "rejected", "timeout", "untrusted target", "untrusted proxy", "hostname mismatch", "https hostname mismatch", "no proxy", "no proxy port"} {
 		t.Run(scenario, func(t *testing.T) {
 			// ProxyFromEnvironment caches settings, so each case needs a fresh process.
 			cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestCheckHTTPS_ProxyEnvironment$", "-test.timeout=10s")
@@ -204,7 +207,17 @@ func TestCheckHTTPS_ProxyEnvironment(t *testing.T) {
 
 func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 	t.Helper()
-	serverConfig := &tls.Config{MinVersion: tls.VersionTLS13}
+	hostname := "example.com"
+	if scenario == "hostname mismatch" || scenario == "https hostname mismatch" {
+		hostname = "shop.invalid.test"
+	}
+	serverConfig := &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			assert.Equal(t, hostname, hello.ServerName)
+			return nil, nil
+		},
+	}
 	if scenario == "classical" || scenario == "https classical" {
 		serverConfig.CurvePreferences = []tls.CurveID{tls.X25519}
 	}
@@ -212,7 +225,7 @@ func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 	target, err := url.Parse(server.URL)
 	require.NoError(t, err)
 	upstreamAddress := target.Host
-	target.Host = net.JoinHostPort("example.com", target.Port())
+	target.Host = net.JoinHostPort(hostname, target.Port())
 
 	var tunnels atomic.Int32
 	proxyHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -262,7 +275,7 @@ func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 	})
 	proxyServer := httptest.NewUnstartedServer(proxyHandler)
 	proxyServer.Config.ErrorLog = slog.NewLogLogger(slog.NewTextHandler(io.Discard, nil), slog.LevelError)
-	if scenario == "https" || scenario == "https classical" || scenario == "untrusted proxy" {
+	if scenario == "https" || scenario == "https classical" || scenario == "https hostname mismatch" || scenario == "untrusted proxy" {
 		proxyServer.TLS = &tls.Config{
 			MinVersion: tls.VersionTLS12,
 			GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
@@ -307,7 +320,7 @@ func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 	if scenario != "untrusted target" && scenario != "untrusted proxy" {
 		roots.AddCert(server.Certificate())
 	}
-	if scenario == "https" || scenario == "https classical" {
+	if scenario == "https" || scenario == "https classical" || scenario == "https hostname mismatch" {
 		roots.AddCert(proxyServer.Certificate())
 	}
 	ctx := t.Context()
@@ -320,11 +333,16 @@ func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 	checkPostQuantumTLS(ctx, target, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, output)
 	result := output.Result()
 	switch scenario {
-	case "rejected", "timeout", "untrusted target", "untrusted proxy":
+	case "rejected", "timeout", "untrusted target", "untrusted proxy", "hostname mismatch", "https hostname mismatch":
 		assertHTTPSUnavailable(t, result)
-		if scenario == "timeout" {
+		switch scenario {
+		case "timeout":
 			assert.ErrorIs(t, result.FetchErrors[0].Err, context.DeadlineExceeded)
+		case "hostname mismatch", "https hostname mismatch":
+			var hostnameError x509.HostnameError
+			assert.ErrorAs(t, result.FetchErrors[0].Err, &hostnameError)
 		}
+
 	default:
 		require.Len(t, result.Checks, 1)
 		if scenario == "classical" || scenario == "https classical" {
