@@ -39,6 +39,7 @@ const (
 	prefixScheduledTask = "task."
 	prefixFroshTools    = "frosh."
 	prefixSecurity      = "security."
+	prefixHTTPS         = "https."
 	// Account findings use the reserved "account." prefix, defined as
 	// accounts.CheckIDPrefix: they are derived from stored events rather than
 	// a live fetch, so no checker here owns or can invalidate them.
@@ -125,6 +126,7 @@ type MissingData struct {
 }
 
 type Input struct {
+	URL            string
 	Extensions     []Extension
 	Config         ShopConfig
 	ScheduledTasks []ScheduledTask
@@ -363,6 +365,7 @@ func RunAll(ctx context.Context, input Input) Result {
 		checkWorker,
 		checkTasks,
 		checkFroshTools,
+		checkHTTPS,
 	}
 
 	wg.Add(len(checkers))

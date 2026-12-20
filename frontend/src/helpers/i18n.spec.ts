@@ -48,6 +48,31 @@ describe("translateCheckMessage", () => {
     ).toBe("Scheduled task 'foo' is overdue");
   });
 
+  it.each([
+    ["en", "HTTPS supports post-quantum key exchange (X25519MLKEM768)."],
+    ["de", "HTTPS unterstützt einen Post-Quanten-Schlüsselaustausch (X25519MLKEM768)."],
+  ])("renders post-quantum HTTPS checks in %s", (locale, expected) => {
+    (i18n.global.locale as unknown as { value: string }).value = locale;
+    expect(
+      translateCheckMessage(
+        check({
+          id: "https.post_quantum",
+          messageKey: "check.https.postQuantumSupported",
+          params: { group: "X25519MLKEM768" },
+        }),
+      ),
+    ).toBe(expected);
+    expect(
+      translateCheckMessage(
+        check({
+          id: "https.post_quantum",
+          level: "yellow",
+          messageKey: "check.https.postQuantumUnsupported",
+        }),
+      ),
+    ).toContain("TLS 1.3");
+  });
+
   it("appends the recommendation suffix when current/recommended present", () => {
     expect(
       translateCheckMessage(

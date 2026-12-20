@@ -56,6 +56,8 @@
   "check.worker.disabled": "Admin worker is disabled. CLI worker is being used.",
   "check.task.overdue": "Scheduled task '{name}' is overdue",
   "check.task.allRunning": "All scheduled tasks are running correctly.",
+  "check.https.postQuantumSupported": "HTTPS supports post-quantum key exchange ({group}).",
+  "check.https.postQuantumUnsupported": "No supported post-quantum HTTPS key exchange could be negotiated. Enable TLS 1.3 with an ML-KEM group on your web server or CDN.",
   "check.security.advisory": "{title}",
   "check.security.advisoryShopmon": "Shopmon advisory: {title} ({id})",
   "check.security.advisoryCve": "{title} ({cve})",

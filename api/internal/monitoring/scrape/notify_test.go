@@ -87,6 +87,21 @@ func sourcedCheck(id, level, source string) queries.EnvironmentCheck {
 	return c
 }
 
+func TestCarryOverChecksKeepsUnavailableHTTPS(t *testing.T) {
+	old := []queries.EnvironmentCheck{
+		sourcedCheck("https.post_quantum", "yellow", checker.SourceSecurity),
+		sourcedCheck("security.CVE-2026-1", "red", checker.SourceSecurity),
+	}
+	unavailable := []checker.UnavailableSource{{Source: checker.SourceSecurity, IDPrefix: "https."}}
+	carried := carryOverChecks(old, nil, unavailable)
+	if len(carried) != 1 || carried[0].ID != "https.post_quantum" {
+		t.Fatalf("expected only the unavailable HTTPS check carried over, got %+v", carried)
+	}
+	if status := checker.AggregateStatus(carried, nil); status != checker.StatusYellow {
+		t.Fatalf("expected HTTPS warning to remain while probe is unavailable, got %q", status)
+	}
+}
+
 func TestCarryOverChecksKeepsUnavailableSourceFindings(t *testing.T) {
 	old := []queries.EnvironmentCheck{
 		sourcedCheck("frosh.elasticsearch", "red", checker.SourceFroshTools),
