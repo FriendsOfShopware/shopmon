@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
@@ -94,116 +95,167 @@ const (
 	// emailClaimTTL is how long an in-flight email attempt blocks concurrent
 	// senders. A crashed sender's claim expires after this, allowing a retry.
 	emailClaimTTL = time.Minute
-	// emailSendBudget caps all email sends of one attempt, leaving headroom to
-	// write the completed marker before the claim expires.
+	// emailSendBudget bounds everything done while the claim is held: the
+	// email sends and the completion write. Keeping it below emailClaimTTL
+	// means the claim cannot expire mid-attempt, so no concurrent sender can
+	// take it over and resend, and the release can only drop this attempt's
+	// own claim.
 	emailSendBudget = 45 * time.Second
 )
 
+// recipientDelivery is one recipient's resolved channels and rendered message.
+type recipientDelivery struct {
+	recipient Recipient
+	channels  []ChannelName
+	msg       RenderedMessage
+}
+
 // dispatchRecipients delivers the event to each recipient on their resolved
-// channels.
+// channels. Preferences are resolved before the email claim is taken and
+// in-app delivery runs after it is released, so neither can stretch the
+// claimed window.
 func (d *Dispatcher) dispatchRecipients(ctx context.Context, ev Event, meta eventMeta, recipients []Recipient, res *DispatchResult) {
 	if len(recipients) == 0 {
 		return
 	}
 
-	// Email dedup is decided once per event, not per recipient. A short claim
-	// marks an attempt in flight; only a fully successful attempt writes the
-	// completed marker that suppresses email for the event's dedup window. An
-	// attempt that is in flight elsewhere, or whose state cannot be read, counts
-	// as failed so callers that record delivery retry instead of marking it.
-	emailAllowed := true
-	emailLockKey := "alert_" + ev.DedupKey
-	emailCompletedKey := emailLockKey + "_completed"
-	emailLockHeld := false
-	emailPending := false
-	// emailCtx bounds the email sends, and only those, to the claim's lifetime:
-	// a send outliving the claim could be duplicated by a concurrent sender.
-	// In-app delivery keeps the caller's context so a stalled SMTP server
-	// cannot cancel it.
-	emailCtx := ctx
-	if meta.emailDedupTTL > 0 {
-		completed, err := d.locker.isHeld(ctx, emailCompletedKey)
-		emailAllowed = false
-		if err != nil {
-			slog.ErrorContext(ctx, "notify: failed to read email completion marker", "key", emailCompletedKey, "error", err)
-			emailPending = true
-		} else if !completed {
-			acquired, err := d.locker.acquire(ctx, emailLockKey, emailClaimTTL)
-			emailLockHeld = acquired
-			emailPending = err != nil || !acquired
-			if acquired {
-				defer d.locker.release(ctx, emailLockKey)
-				var cancel context.CancelFunc
-				emailCtx, cancel = context.WithTimeout(ctx, emailSendBudget)
-				defer cancel()
-				// Another sender may have completed between the read and acquire.
-				completed, err = d.locker.isHeld(ctx, emailCompletedKey)
-				if err != nil {
-					slog.ErrorContext(ctx, "notify: failed to recheck email completion marker", "key", emailCompletedKey, "error", err)
-				}
-				emailAllowed = err == nil && !completed
-				emailPending = err != nil
-			}
-		}
-	}
-
-	emailSent := false
-	emailFailed := false
-
+	deliveries := make([]recipientDelivery, 0, len(recipients))
+	wantsEmail := false
 	for _, r := range recipients {
 		channels := d.prefs.Channels(ctx, r, ev, meta.defaultChannels)
-
 		locale := r.Locale
 		if locale == "" {
 			locale = DefaultLocale
 		}
-		msg := RenderedMessage{
-			Title: d.tr.T(locale, ev.TitleKey, ev.Params),
-			Body:  d.tr.T(locale, ev.MessageKey, ev.Params),
-		}
+		deliveries = append(deliveries, recipientDelivery{
+			recipient: r,
+			channels:  channels,
+			msg: RenderedMessage{
+				Title: d.tr.T(locale, ev.TitleKey, ev.Params),
+				Body:  d.tr.T(locale, ev.MessageKey, ev.Params),
+			},
+		})
+		wantsEmail = wantsEmail || slices.Contains(channels, ChannelEmail)
+	}
 
-		for _, name := range channels {
-			if name == ChannelEmail && !emailAllowed {
-				if emailPending {
-					metrics.RecordNotifyDelivery(ctx, metrics.OutcomeError, string(name))
-					res.Failed++
-				} else {
-					res.Skipped++
-				}
-				continue
-			}
-			ch, ok := d.channels[name]
-			if !ok {
-				res.Skipped++
-				continue
-			}
-			sendCtx := ctx
+	if wantsEmail {
+		d.dispatchEmails(ctx, ev, meta, deliveries, res)
+	}
+
+	for _, dl := range deliveries {
+		for _, name := range dl.channels {
 			if name == ChannelEmail {
-				sendCtx = emailCtx
+				continue
 			}
-			if err := ch.Send(sendCtx, r, ev, msg); err != nil {
-				slog.Warn("notify: channel delivery failed",
-					"channel", name, "event", ev.Type, "userId", r.ID, "error", err)
-				metrics.RecordNotifyDelivery(ctx, metrics.OutcomeError, string(name))
+			d.send(ctx, name, dl, ev, res)
+		}
+	}
+}
+
+// dispatchEmails sends the email channel for every recipient that wants it.
+// Email dedup is decided once per event, not per recipient. A short claim
+// marks an attempt in flight; only a fully successful attempt writes the
+// completed marker that suppresses email for the event's dedup window. An
+// attempt that is in flight elsewhere, or whose state cannot be read, counts
+// as failed so callers that record delivery retry instead of marking it.
+func (d *Dispatcher) dispatchEmails(ctx context.Context, ev Event, meta eventMeta, deliveries []recipientDelivery, res *DispatchResult) {
+	notSent := func(failed bool) {
+		for _, dl := range deliveries {
+			if !slices.Contains(dl.channels, ChannelEmail) {
+				continue
+			}
+			if failed {
+				metrics.RecordNotifyDelivery(ctx, metrics.OutcomeError, string(ChannelEmail))
 				res.Failed++
-				if name == ChannelEmail {
-					emailFailed = true
-				}
-				continue
-			}
-			metrics.RecordNotifyDelivery(ctx, metrics.OutcomeOK, string(name))
-			res.Delivered++
-			if name == ChannelEmail {
-				emailSent = true
+			} else {
+				res.Skipped++
 			}
 		}
 	}
-	if emailLockHeld && emailSent && !emailFailed {
+
+	claimed := meta.emailDedupTTL > 0
+	emailLockKey := "alert_" + ev.DedupKey
+	emailCompletedKey := emailLockKey + "_completed"
+	if claimed {
+		completed, err := d.locker.isHeld(ctx, emailCompletedKey)
+		if err != nil {
+			slog.ErrorContext(ctx, "notify: failed to read email completion marker", "key", emailCompletedKey, "error", err)
+			notSent(true)
+			return
+		}
+		if completed {
+			notSent(false)
+			return
+		}
+		acquired, err := d.locker.acquire(ctx, emailLockKey, emailClaimTTL)
+		if err != nil || !acquired {
+			notSent(true)
+			return
+		}
+		defer d.locker.release(ctx, emailLockKey)
+
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, emailSendBudget)
+		defer cancel()
+
+		// Another sender may have completed between the read and acquire.
+		completed, err = d.locker.isHeld(ctx, emailCompletedKey)
+		if err != nil {
+			slog.ErrorContext(ctx, "notify: failed to recheck email completion marker", "key", emailCompletedKey, "error", err)
+			notSent(true)
+			return
+		}
+		if completed {
+			notSent(false)
+			return
+		}
+	}
+
+	sent, failed := false, false
+	for _, dl := range deliveries {
+		if !slices.Contains(dl.channels, ChannelEmail) {
+			continue
+		}
+		switch d.send(ctx, ChannelEmail, dl, ev, res) {
+		case sendDelivered:
+			sent = true
+		case sendFailed:
+			failed = true
+		}
+	}
+	if claimed && sent && !failed {
 		if _, err := d.locker.acquire(ctx, emailCompletedKey, meta.emailDedupTTL); err != nil {
 			slog.ErrorContext(ctx, "notify: failed to record email completion", "key", emailCompletedKey, "error", err)
 			res.Failed++
 		}
 	}
+}
+
+type sendOutcome int
+
+const (
+	sendSkipped sendOutcome = iota
+	sendDelivered
+	sendFailed
+)
+
+// send delivers one channel to one recipient and records the outcome in res.
+func (d *Dispatcher) send(ctx context.Context, name ChannelName, dl recipientDelivery, ev Event, res *DispatchResult) sendOutcome {
+	ch, ok := d.channels[name]
+	if !ok {
+		res.Skipped++
+		return sendSkipped
+	}
+	if err := ch.Send(ctx, dl.recipient, ev, dl.msg); err != nil {
+		slog.Warn("notify: channel delivery failed",
+			"channel", name, "event", ev.Type, "userId", dl.recipient.ID, "error", err)
+		metrics.RecordNotifyDelivery(ctx, metrics.OutcomeError, string(name))
+		res.Failed++
+		return sendFailed
+	}
+	metrics.RecordNotifyDelivery(ctx, metrics.OutcomeOK, string(name))
+	res.Delivered++
+	return sendDelivered
 }
 
 // dispatchDestinations posts the event once to each configured destination (the

@@ -361,6 +361,45 @@ func TestDispatchEmailBudgetDoesNotBoundInApp(t *testing.T) {
 	assert.Equal(t, []bool{true, true}, email.deadlines, "email sends are bounded by the claim")
 }
 
+// claimObservingChannel records whether the email claim was held during each
+// send.
+type claimObservingChannel struct {
+	name   ChannelName
+	locker *fakeLocker
+	key    string
+	held   []bool
+}
+
+func (c *claimObservingChannel) Name() ChannelName { return c.name }
+
+func (c *claimObservingChannel) Send(_ context.Context, _ Recipient, _ Event, _ RenderedMessage) error {
+	c.locker.mu.Lock()
+	defer c.locker.mu.Unlock()
+	c.held = append(c.held, c.locker.held[c.key])
+	return nil
+}
+
+func TestDispatchInAppRunsOutsideEmailClaim(t *testing.T) {
+	event := degradeEvent()
+	key := "alert_" + event.DedupKey
+	locker := &fakeLocker{}
+	inApp := &claimObservingChannel{name: ChannelInApp, locker: locker, key: key}
+	email := &claimObservingChannel{name: ChannelEmail, locker: locker, key: key}
+	d := &Dispatcher{
+		tr:       NewTranslator(),
+		prefs:    defaultResolver{},
+		locker:   locker,
+		channels: map[ChannelName]Channel{ChannelInApp: inApp, ChannelEmail: email},
+	}
+
+	res := d.Dispatch(t.Context(), event, []Recipient{{ID: "u1", Locale: "en"}, {ID: "u2", Locale: "en"}})
+
+	assert.True(t, res.Delivery())
+	assert.Equal(t, []bool{true, true}, email.held, "emails are sent under the claim")
+	assert.Equal(t, []bool{false, false}, inApp.held, "a slow in-app write cannot outlast the claim")
+	assert.True(t, locker.held[key+"_completed"])
+}
+
 func TestDispatchDisabledEmailDoesNotFailOnPendingAttempt(t *testing.T) {
 	event := statusEvent()
 	event.DedupKey = "disabled-email"
