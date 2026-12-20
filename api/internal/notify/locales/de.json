@@ -56,6 +56,8 @@
   "check.worker.disabled": "Admin-Worker ist deaktiviert. Der CLI-Worker wird verwendet.",
   "check.task.overdue": "Geplante Aufgabe '{name}' ist überfällig",
   "check.task.allRunning": "Alle geplanten Aufgaben laufen korrekt.",
+  "check.https.postQuantumSupported": "HTTPS unterstützt einen Post-Quanten-Schlüsselaustausch ({group}).",
+  "check.https.postQuantumUnsupported": "Es konnte kein unterstützter Post-Quanten-Schlüsselaustausch für HTTPS ausgehandelt werden. Aktiviere TLS 1.3 mit einer ML-KEM-Gruppe auf deinem Webserver oder CDN.",
   "check.security.advisory": "{title}",
   "check.security.advisoryShopmon": "Shopmon-Meldung: {title} ({id})",
   "check.security.advisoryCve": "{title} ({cve})",

@@ -1,0 +1,103 @@
+package checker
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
+	"slices"
+	"time"
+
+	"go.opentelemetry.io/otel"
+)
+
+var postQuantumGroups = []tls.CurveID{
+	tls.X25519MLKEM768,
+	tls.SecP256r1MLKEM768,
+	tls.SecP384r1MLKEM1024,
+	tls.MLKEM1024,
+}
+
+func checkHTTPS(ctx context.Context, input Input, output *Output) {
+	if input.URL == "" {
+		return
+	}
+	target, err := url.Parse(input.URL)
+	if err != nil {
+		recordHTTPSUnavailable(ctx, output, fmt.Errorf("parse shop URL: %w", err))
+		return
+	}
+	if target.Scheme != "https" {
+		return
+	}
+	if target.Hostname() == "" {
+		recordHTTPSUnavailable(ctx, output, errors.New("HTTPS shop URL has no hostname"))
+		return
+	}
+
+	checkPostQuantumTLS(ctx, target, &tls.Config{MinVersion: tls.VersionTLS12}, output)
+}
+
+func checkPostQuantumTLS(ctx context.Context, target *url.URL, config *tls.Config, output *Output) {
+	ctx, span := otel.Tracer("shopmon/checker").Start(ctx, "https.post_quantum")
+	defer span.End()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	port := target.Port()
+	if port == "" {
+		port = "443"
+	}
+	address := net.JoinHostPort(target.Hostname(), port)
+	config = config.Clone()
+	config.ServerName = target.Hostname()
+	config.CurvePreferences = append(slices.Clone(postQuantumGroups), tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521)
+
+	state, err := tlsHandshake(ctx, address, config)
+	if err != nil {
+		recordHTTPSUnavailable(ctx, output, err)
+		return
+	}
+	if slices.Contains(postQuantumGroups, state.CurveID) {
+		output.Success(prefixHTTPS+"post_quantum", "check.https.postQuantumSupported", map[string]any{"group": state.CurveID.String()}, SourceSecurity, "")
+		return
+	}
+
+	if state.Version == tls.VersionTLS13 {
+		// A server may prefer a classical group even when it supports a post-quantum one.
+		config.MinVersion = tls.VersionTLS13
+		config.CurvePreferences = slices.Clone(postQuantumGroups)
+		state, err = tlsHandshake(ctx, address, config)
+		if err == nil {
+			output.Success(prefixHTTPS+"post_quantum", "check.https.postQuantumSupported", map[string]any{"group": state.CurveID.String()}, SourceSecurity, "")
+			return
+		}
+		var alert *net.OpError
+		if !errors.As(err, &alert) || alert.Op != "remote error" ||
+			(alert.Err.Error() != "tls: handshake failure" && alert.Err.Error() != "tls: protocol version not supported") {
+			recordHTTPSUnavailable(ctx, output, err)
+			return
+		}
+	}
+
+	output.Warning(prefixHTTPS+"post_quantum", "check.https.postQuantumUnsupported", nil, SourceSecurity, "")
+}
+
+func tlsHandshake(ctx context.Context, address string, config *tls.Config) (tls.ConnectionState, error) {
+	dialer := tls.Dialer{Config: config}
+	conn, err := dialer.DialContext(ctx, "tcp", address)
+	if err != nil {
+		return tls.ConnectionState{}, fmt.Errorf("probe HTTPS key exchange: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	return conn.(*tls.Conn).ConnectionState(), nil
+}
+
+func recordHTTPSUnavailable(ctx context.Context, output *Output, err error) {
+	slog.ErrorContext(ctx, "failed to check HTTPS post-quantum key exchange", "error", err)
+	output.RecordFetchError("https", err)
+	output.MarkUnavailable(SourceSecurity, prefixHTTPS)
+}

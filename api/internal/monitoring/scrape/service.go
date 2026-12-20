@@ -416,6 +416,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	accountRes := h.fetchAccounts(ctx, env, client, extensions)
 
 	checkerInput := checker.Input{
+		URL:        env.Url,
 		Extensions: checkerExtensions,
 		Config: checker.ShopConfig{
 			Version: shopConfig.Version,
@@ -585,7 +586,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	evaluated := map[string]bool{
 		datasetAuth: true, datasetConfig: true, datasetPlugins: true,
 		datasetApps: true, datasetScheduledTasks: true, datasetQueue: true,
-		datasetCacheInfo: true,
+		datasetCacheInfo: true, datasetHTTPS: true,
 	}
 	if !missing.Extensions {
 		evaluated[datasetFroshTools] = true

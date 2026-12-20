@@ -30,6 +30,7 @@ const (
 	datasetFroshTools     = "frosh_tools"
 	datasetSBOM           = "sbom"
 	datasetAccounts       = "accounts"
+	datasetHTTPS          = "https"
 )
 
 // transientNotifyThreshold is how many consecutive scrapes a transient
@@ -199,6 +200,9 @@ func issueReasons(issues []scrapeIssueInput) []notify.StatusReason {
 		source := "Shopware"
 		if in.dataset == datasetFroshTools || in.dataset == datasetSBOM {
 			source = "FroshTools"
+		}
+		if in.dataset == datasetHTTPS {
+			source = "Security"
 		}
 		reasons = append(reasons, notify.StatusReason{
 			Level:  "red",

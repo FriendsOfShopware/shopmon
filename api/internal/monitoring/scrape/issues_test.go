@@ -37,6 +37,15 @@ func TestIssueFromErrorMissingPrivilege(t *testing.T) {
 	assert.NotContains(t, fmt.Sprintf("%v", in.params), "Forbidden")
 }
 
+func TestHTTPSIssueReasons(t *testing.T) {
+	issue := issueFromError(datasetHTTPS, fmt.Errorf("probe HTTPS key exchange: %w", context.DeadlineExceeded))
+	assert.Equal(t, "https.timeout", issue.key)
+	assert.False(t, issue.deterministic)
+	reasons := issueReasons([]scrapeIssueInput{issue})
+	require.Len(t, reasons, 1)
+	assert.Equal(t, "Security", reasons[0].Source)
+}
+
 func TestIssueFromErrorTimeoutIsTransient(t *testing.T) {
 	in := issueFromError(datasetAuth, fmt.Errorf("token request: %w", errTimeout{}))
 	assert.Equal(t, string(shopware.FailureTimeout), in.kind)

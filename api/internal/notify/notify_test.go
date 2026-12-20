@@ -52,6 +52,18 @@ func TestTranslatorAdvisoryDetectedSingularAndPlural(t *testing.T) {
 		}))
 }
 
+func TestTranslatorPostQuantumHTTPS(t *testing.T) {
+	tr := NewTranslator()
+	params := map[string]any{"group": "X25519MLKEM768"}
+	assert.Equal(t, "HTTPS supports post-quantum key exchange (X25519MLKEM768).",
+		tr.T("en", "check.https.postQuantumSupported", params))
+	assert.Equal(t, "HTTPS unterstützt einen Post-Quanten-Schlüsselaustausch (X25519MLKEM768).",
+		tr.T("de", "check.https.postQuantumSupported", params))
+	for _, locale := range []string{"en", "de"} {
+		assert.Contains(t, tr.T(locale, "check.https.postQuantumUnsupported", nil), "TLS 1.3")
+	}
+}
+
 func TestFrontendURLResolvesKnownRoutes(t *testing.T) {
 	assert.Equal(t, "https://app.example.test/app/environments/42",
 		frontendURL("https://app.example.test/", Link{
