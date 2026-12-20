@@ -97,7 +97,7 @@ func (h *Service) notifyCertificateExpiry(ctx context.Context, env queries.GetAl
 		if result.Delivery() {
 			if err := h.queries.AcquireLock(ctx, queries.AcquireLockParams{
 				Key:     completedKey,
-				Expires: pgtype.Timestamp{Time: time.Now().Add(24 * time.Hour), Valid: true},
+				Expires: pgtype.Timestamp{Time: time.Now().UTC().Add(24 * time.Hour), Valid: true},
 			}); err != nil {
 				slog.ErrorContext(ctx, "failed to record certificate alert delivery", "environmentId", env.ID, "error", err)
 			}

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -72,7 +73,8 @@ func TestTranslatorCertificateExpiry(t *testing.T) {
 	for _, locale := range []string{"en", "de"} {
 		for _, key := range []string{"check.https.certificateExpiring", "notification.certificateExpiring.message"} {
 			assert.Contains(t, tr.T(locale, key, params), "2027-01-01T00:00:00Z")
-			assert.Contains(t, tr.T(locale, key, params), "7")
+			threshold := map[string]string{"en": "less than 7 days remaining", "de": "weniger als 7 Tage verbleibend"}[locale]
+			assert.Contains(t, tr.T(locale, key, params), threshold)
 		}
 		assert.Contains(t, tr.T(locale, "notification.certificateExpiring.title", params), "Demo")
 		assert.Contains(t, tr.T(locale, "email.certificateExpiring.subject", params), "Demo")
@@ -134,7 +136,9 @@ type fakeLocker struct {
 	mu   sync.Mutex
 	held map[string]bool
 	// err, when set, makes every acquire fail with an unknown lock state.
-	err error
+	err            error
+	failAcquireKey string
+	releaseBlocked bool
 }
 
 func (l *fakeLocker) acquire(_ context.Context, key string, _ time.Duration) (bool, error) {
@@ -142,6 +146,9 @@ func (l *fakeLocker) acquire(_ context.Context, key string, _ time.Duration) (bo
 	defer l.mu.Unlock()
 	if l.err != nil {
 		return false, l.err
+	}
+	if key == l.failAcquireKey {
+		return false, assert.AnError
 	}
 	if l.held == nil {
 		l.held = map[string]bool{}
@@ -156,7 +163,9 @@ func (l *fakeLocker) acquire(_ context.Context, key string, _ time.Duration) (bo
 func (l *fakeLocker) release(_ context.Context, key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.held, key)
+	if !l.releaseBlocked {
+		delete(l.held, key)
+	}
 }
 
 func newTestDispatcher(inApp, email *recordingChannel, locker lockAcquirer) *Dispatcher {
@@ -211,6 +220,123 @@ func TestDispatchEmailDedupGatesEmailOnly(t *testing.T) {
 
 	assert.Len(t, inApp.sent, 2, "in-app re-records idempotently")
 	assert.Len(t, email.sent, 1, "email is deduped")
+}
+
+func TestDispatchPendingEmailCannotCountAsDelivered(t *testing.T) {
+	event := degradeEvent()
+	key := "alert_" + event.DedupKey
+	locker := &fakeLocker{held: map[string]bool{key: true}}
+	inApp := &recordingChannel{name: ChannelInApp}
+	email := &recordingChannel{name: ChannelEmail}
+	d := newTestDispatcher(inApp, email, locker)
+	recipients := []Recipient{{ID: "u1", Locale: "en"}}
+	result := d.Dispatch(t.Context(), event, recipients)
+	assert.Equal(t, 1, result.Delivered)
+	assert.Equal(t, 1, result.Failed)
+	assert.Zero(t, result.Skipped)
+	assert.False(t, result.Delivery(), "an in-app send cannot settle an in-progress email")
+	assert.Empty(t, email.sent)
+	locker.release(t.Context(), key)
+	result = d.Dispatch(t.Context(), event, recipients)
+	assert.True(t, result.Delivery())
+	assert.Len(t, email.sent, 1)
+	result = d.Dispatch(t.Context(), event, recipients)
+	assert.True(t, result.Delivery(), "a completed email is safely deduped")
+	assert.Equal(t, 1, result.Skipped)
+	assert.Len(t, email.sent, 1)
+}
+
+func TestDispatchFailedEmailCleanupDoesNotCreateCompletion(t *testing.T) {
+	event := degradeEvent()
+	key := "alert_" + event.DedupKey
+	locker := &fakeLocker{releaseBlocked: true}
+	inApp := &recordingChannel{name: ChannelInApp}
+	email := &recordingChannel{name: ChannelEmail, err: assert.AnError}
+	d := newTestDispatcher(inApp, email, locker)
+	recipients := []Recipient{{ID: "u1", Locale: "en"}}
+	result := d.Dispatch(t.Context(), event, recipients)
+	assert.False(t, result.Delivery())
+	assert.True(t, locker.held[key])
+	assert.False(t, locker.held[key+"_completed"])
+	email.err = nil
+	result = d.Dispatch(t.Context(), event, recipients)
+	assert.False(t, result.Delivery(), "the stale lock is not proof of successful email delivery")
+	assert.False(t, locker.held[key+"_completed"])
+	locker.releaseBlocked = false
+	locker.release(t.Context(), key)
+	result = d.Dispatch(t.Context(), event, recipients)
+	assert.True(t, result.Delivery())
+	assert.True(t, locker.held[key+"_completed"])
+	assert.Len(t, email.sent, 1)
+}
+
+func TestDispatchSuccessfulEmailCleanupFailureKeepsCompletion(t *testing.T) {
+	locker := &fakeLocker{releaseBlocked: true}
+	inApp := &recordingChannel{name: ChannelInApp}
+	email := &recordingChannel{name: ChannelEmail}
+	d := newTestDispatcher(inApp, email, locker)
+	recipients := []Recipient{{ID: "u1", Locale: "en"}}
+	assert.True(t, d.Dispatch(t.Context(), degradeEvent(), recipients).Delivery())
+	result := d.Dispatch(t.Context(), degradeEvent(), recipients)
+	assert.True(t, result.Delivery(), "a cleanup failure must not resend a successfully delivered email")
+	assert.Equal(t, 1, result.Skipped)
+	assert.Len(t, email.sent, 1)
+}
+
+func TestDispatchEmailCompletionWriteFailureRemainsRetryable(t *testing.T) {
+	event := degradeEvent()
+	key := "alert_" + event.DedupKey
+	locker := &fakeLocker{failAcquireKey: key + "_completed"}
+	inApp := &recordingChannel{name: ChannelInApp}
+	email := &recordingChannel{name: ChannelEmail}
+	d := newTestDispatcher(inApp, email, locker)
+	recipients := []Recipient{{ID: "u1", Locale: "en"}}
+	result := d.Dispatch(t.Context(), event, recipients)
+	assert.False(t, result.Delivery())
+	assert.Equal(t, 1, result.Failed)
+	assert.False(t, locker.held[key])
+	assert.False(t, locker.held[key+"_completed"])
+	locker.failAcquireKey = ""
+	assert.True(t, d.Dispatch(t.Context(), event, recipients).Delivery())
+	assert.Len(t, email.sent, 2)
+}
+
+type completingEmailLocker struct {
+	fakeLocker
+}
+
+func (l *completingEmailLocker) acquire(ctx context.Context, key string, ttl time.Duration) (bool, error) {
+	acquired, err := l.fakeLocker.acquire(ctx, key, ttl)
+	if acquired {
+		l.mu.Lock()
+		l.held[key+"_completed"] = true
+		l.mu.Unlock()
+	}
+	return acquired, err
+}
+
+func TestDispatchEmailRechecksCompletionAfterClaim(t *testing.T) {
+	locker := &completingEmailLocker{}
+	inApp := &recordingChannel{name: ChannelInApp}
+	email := &recordingChannel{name: ChannelEmail}
+	d := newTestDispatcher(inApp, email, locker)
+	result := d.Dispatch(t.Context(), degradeEvent(), []Recipient{{ID: "u1", Locale: "en"}})
+	assert.True(t, result.Delivery())
+	assert.Equal(t, 1, result.Skipped)
+	assert.Empty(t, email.sent, "an email completed during lock acquisition must not be resent")
+}
+
+func TestDispatchDisabledEmailDoesNotFailOnPendingAttempt(t *testing.T) {
+	event := statusEvent()
+	event.DedupKey = "disabled-email"
+	locker := &fakeLocker{held: map[string]bool{"alert_" + event.DedupKey: true}}
+	inApp := &recordingChannel{name: ChannelInApp}
+	email := &recordingChannel{name: ChannelEmail}
+	d := newTestDispatcher(inApp, email, locker)
+	d.prefs = queryResolver{q: fakePrefStore{prefs: []queries.NotificationPreference{pref("global", "", "", "email", false)}}}
+	result := d.Dispatch(t.Context(), event, []Recipient{{ID: "u1", Locale: "en"}})
+	assert.True(t, result.Delivery(), "disabled email is not pending delivery")
+	assert.Empty(t, email.sent)
 }
 
 func TestDispatchDataFetchErrorEmails(t *testing.T) {

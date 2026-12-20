@@ -30,7 +30,7 @@ type queryLocker struct {
 func (l queryLocker) acquire(ctx context.Context, key string, ttl time.Duration) (bool, error) {
 	_, err := l.q.AcquireLockIfFree(ctx, queries.AcquireLockIfFreeParams{
 		Key:     key,
-		Expires: pgtype.Timestamp{Time: time.Now().Add(ttl), Valid: true},
+		Expires: pgtype.Timestamp{Time: time.Now().UTC().Add(ttl), Valid: true},
 	})
 	if err == nil {
 		return true, nil

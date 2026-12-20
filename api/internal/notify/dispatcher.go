@@ -62,8 +62,8 @@ type DispatchResult struct {
 	Delivered int
 	// Failed counts channel sends that returned an error.
 	Failed int
-	// Skipped counts channels that were not attempted (email held by the dedup
-	// lock, or a channel the recipient has switched off). A skip is not a
+	// Skipped counts channels already delivered within the dedup window or
+	// switched off by the recipient. A skip is not a
 	// failure: nothing went wrong and there is nothing to retry.
 	Skipped int
 }
@@ -97,31 +97,39 @@ func (d *Dispatcher) dispatchRecipients(ctx context.Context, ev Event, meta even
 		return
 	}
 
-	// Email dedup is decided once per event (not per recipient): acquire the
-	// lock up front and skip the email channel for everyone when it is held.
 	emailAllowed := true
 	emailLockKey := "alert_" + ev.DedupKey
+	emailCompletedKey := emailLockKey + "_completed"
 	emailLockHeld := false
-	// lockUnknown means the dedup state could not be read. The email is not
-	// sent either way, but it counts as failed rather than skipped so the
-	// caller retries instead of recording the alert as delivered.
-	lockUnknown := false
+	emailPending := false
 	if meta.emailDedupTTL > 0 {
-		acquired, err := d.locker.acquire(ctx, emailLockKey, meta.emailDedupTTL)
-		emailAllowed = acquired
-		emailLockHeld = acquired
-		lockUnknown = err != nil
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		completed, err := d.locker.isHeld(ctx, emailCompletedKey)
+		emailAllowed = false
+		if err != nil {
+			slog.ErrorContext(ctx, "notify: failed to read email completion marker", "key", emailCompletedKey, "error", err)
+			emailPending = true
+		} else if !completed {
+			acquired, err := d.locker.acquire(ctx, emailLockKey, time.Minute)
+			emailLockHeld = acquired
+			emailPending = err != nil || !acquired
+			if acquired {
+				defer d.locker.release(ctx, emailLockKey)
+				// Another sender may have completed between the read and acquire.
+				completed, err = d.locker.isHeld(ctx, emailCompletedKey)
+				if err != nil {
+					slog.ErrorContext(ctx, "notify: failed to recheck email completion marker", "key", emailCompletedKey, "error", err)
+				}
+				emailAllowed = err == nil && !completed
+				emailPending = err != nil
+			}
+		}
 	}
 
-	// A lock guarding a delivery that failed must not outlive the attempt. Held
-	// for its full TTL it would make the retry skip email, report nothing
-	// failed, and let the caller mark the alert as sent -- losing it.
+	emailSent := false
 	emailFailed := false
-	defer func() {
-		if emailLockHeld && emailFailed {
-			d.locker.release(ctx, emailLockKey)
-		}
-	}()
 
 	for _, r := range recipients {
 		channels := d.prefs.Channels(ctx, r, ev, meta.defaultChannels)
@@ -137,7 +145,7 @@ func (d *Dispatcher) dispatchRecipients(ctx context.Context, ev Event, meta even
 
 		for _, name := range channels {
 			if name == ChannelEmail && !emailAllowed {
-				if lockUnknown {
+				if emailPending {
 					metrics.RecordNotifyDelivery(ctx, metrics.OutcomeError, string(name))
 					res.Failed++
 				} else {
@@ -162,6 +170,15 @@ func (d *Dispatcher) dispatchRecipients(ctx context.Context, ev Event, meta even
 			}
 			metrics.RecordNotifyDelivery(ctx, metrics.OutcomeOK, string(name))
 			res.Delivered++
+			if name == ChannelEmail {
+				emailSent = true
+			}
+		}
+	}
+	if emailLockHeld && emailSent && !emailFailed {
+		if _, err := d.locker.acquire(ctx, emailCompletedKey, meta.emailDedupTTL); err != nil {
+			slog.ErrorContext(ctx, "notify: failed to record email completion", "key", emailCompletedKey, "error", err)
+			res.Failed++
 		}
 	}
 }

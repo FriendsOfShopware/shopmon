@@ -97,7 +97,9 @@ describe("translateCheckMessage", () => {
       }),
     );
     expect(warning).toContain(params.expiresAt);
-    expect(warning).toContain("7");
+    expect(warning).toContain(
+      locale === "en" ? "less than 7 days remaining" : "weniger als 7 Tage verbleibend",
+    );
   });
 
   it("appends the recommendation suffix when current/recommended present", () => {
@@ -178,7 +180,9 @@ describe("translateNotification", () => {
     });
     expect(translateNotificationTitle(n)).toBe(expected);
     expect(translateNotificationMessage(n)).toContain("2027-01-01T00:00:00Z");
-    expect(translateNotificationMessage(n)).toContain("7");
+    expect(translateNotificationMessage(n)).toContain(
+      locale === "en" ? "less than 7 days remaining" : "weniger als 7 Tage verbleibend",
+    );
   });
 
   it("falls back to stored title/message for legacy rows", () => {
