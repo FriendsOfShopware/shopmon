@@ -100,6 +100,26 @@ func tlsHandshake(ctx context.Context, address string, config *tls.Config) (tls.
 			return tls.ConnectionState{}, fmt.Errorf("resolve HTTPS proxy: %w", err)
 		}
 		transport.Proxy = http.ProxyURL(proxyURL)
+		if proxyURL != nil && proxyURL.Scheme == "https" {
+			// The shop's PQ-only retry must not restrict the proxy's TLS negotiation.
+			proxyTLSConfig := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: config.RootCAs, ServerName: proxyURL.Hostname()}
+			dialContext := transport.DialContext
+			if dialContext == nil {
+				dialContext = (&net.Dialer{}).DialContext
+			}
+			transport.DialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+				conn, err := dialContext(ctx, network, address)
+				if err != nil {
+					return nil, fmt.Errorf("connect HTTPS proxy: %w", err)
+				}
+				proxyConn := tls.Client(conn, proxyTLSConfig)
+				if err := proxyConn.HandshakeContext(ctx); err != nil {
+					_ = proxyConn.Close()
+					return nil, fmt.Errorf("negotiate HTTPS proxy TLS: %w", err)
+				}
+				return proxyConn, nil
+			}
+		}
 	}
 	transport.TLSClientConfig = config
 	transport.Protocols = new(http.Protocols)

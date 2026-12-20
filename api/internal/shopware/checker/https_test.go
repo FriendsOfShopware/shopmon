@@ -194,7 +194,7 @@ func TestCheckHTTPS_ProxyEnvironment(t *testing.T) {
 
 	executable, err := os.Executable()
 	require.NoError(t, err)
-	for _, scenario := range []string{"http", "https", "classical", "https classical", "authentication", "rejected", "timeout", "untrusted target", "untrusted proxy", "hostname mismatch", "https hostname mismatch", "no proxy", "no proxy port"} {
+	for _, scenario := range []string{"http", "https", "classical", "https classical", "https tls12", "https tls12 classical", "https tls12 preference", "authentication", "rejected", "timeout", "untrusted target", "untrusted proxy", "hostname mismatch", "https hostname mismatch", "no proxy", "no proxy port"} {
 		t.Run(scenario, func(t *testing.T) {
 			// ProxyFromEnvironment caches settings, so each case needs a fresh process.
 			cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestCheckHTTPS_ProxyEnvironment$", "-test.timeout=10s")
@@ -211,17 +211,28 @@ func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 	if scenario == "hostname mismatch" || scenario == "https hostname mismatch" {
 		hostname = "shop.invalid.test"
 	}
+	var server *httptest.Server
 	serverConfig := &tls.Config{
 		MinVersion: tls.VersionTLS13,
 		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 			assert.Equal(t, hostname, hello.ServerName)
+			if scenario == "https tls12 preference" {
+				config := server.TLS.Clone()
+				config.GetConfigForClient = nil
+				if slices.Contains(hello.SupportedCurves, tls.X25519) {
+					config.CurvePreferences = []tls.CurveID{tls.X25519}
+				} else {
+					config.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
+				}
+				return config, nil
+			}
 			return nil, nil
 		},
 	}
-	if scenario == "classical" || scenario == "https classical" {
+	if scenario == "classical" || scenario == "https classical" || scenario == "https tls12 classical" {
 		serverConfig.CurvePreferences = []tls.CurveID{tls.X25519}
 	}
-	server := httpsTestServer(t, serverConfig)
+	server = httpsTestServer(t, serverConfig)
 	target, err := url.Parse(server.URL)
 	require.NoError(t, err)
 	upstreamAddress := target.Host
@@ -275,13 +286,18 @@ func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 	})
 	proxyServer := httptest.NewUnstartedServer(proxyHandler)
 	proxyServer.Config.ErrorLog = slog.NewLogLogger(slog.NewTextHandler(io.Discard, nil), slog.LevelError)
-	if scenario == "https" || scenario == "https classical" || scenario == "https hostname mismatch" || scenario == "untrusted proxy" {
+	httpsProxy := scenario == "https" || scenario == "https classical" || scenario == "https hostname mismatch" || scenario == "untrusted proxy" || scenario == "https tls12" || scenario == "https tls12 classical" || scenario == "https tls12 preference"
+	if httpsProxy {
 		proxyServer.TLS = &tls.Config{
-			MinVersion: tls.VersionTLS12,
+			MinVersion:       tls.VersionTLS12,
+			CurvePreferences: []tls.CurveID{tls.X25519},
 			GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 				assert.Empty(t, hello.ServerName, "an IP-address proxy must not receive the shop's SNI")
 				return nil, nil
 			},
+		}
+		if scenario == "https tls12" || scenario == "https tls12 classical" || scenario == "https tls12 preference" {
+			proxyServer.TLS.MaxVersion = tls.VersionTLS12
 		}
 		proxyServer.StartTLS()
 	} else {
@@ -320,7 +336,7 @@ func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 	if scenario != "untrusted target" && scenario != "untrusted proxy" {
 		roots.AddCert(server.Certificate())
 	}
-	if scenario == "https" || scenario == "https classical" || scenario == "https hostname mismatch" {
+	if httpsProxy && scenario != "untrusted proxy" {
 		roots.AddCert(proxyServer.Certificate())
 	}
 	ctx := t.Context()
@@ -345,12 +361,15 @@ func testHTTPSProxyEnvironment(t *testing.T, scenario string) {
 
 	default:
 		require.Len(t, result.Checks, 1)
-		if scenario == "classical" || scenario == "https classical" {
+		if scenario == "classical" || scenario == "https classical" || scenario == "https tls12 classical" {
 			assert.Equal(t, StatusYellow, result.Checks[0].Level)
 			assert.EqualValues(t, 2, tunnels.Load())
 		} else {
 			assert.Equal(t, StatusGreen, result.Checks[0].Level)
 			assert.Equal(t, "X25519MLKEM768", result.Checks[0].MessageParams["group"])
+			if scenario == "https tls12 preference" {
+				assert.EqualValues(t, 2, tunnels.Load())
+			}
 		}
 	}
 	if scenario == "no proxy" || scenario == "no proxy port" {
