@@ -326,6 +326,41 @@ func TestDispatchEmailRechecksCompletionAfterClaim(t *testing.T) {
 	assert.Empty(t, email.sent, "an email completed during lock acquisition must not be resent")
 }
 
+// deadlineChannel records whether each send's context carried a deadline.
+type deadlineChannel struct {
+	name      ChannelName
+	mu        sync.Mutex
+	deadlines []bool
+}
+
+func (c *deadlineChannel) Name() ChannelName { return c.name }
+
+func (c *deadlineChannel) Send(ctx context.Context, _ Recipient, _ Event, _ RenderedMessage) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := ctx.Deadline()
+	c.deadlines = append(c.deadlines, ok)
+	return nil
+}
+
+func TestDispatchEmailBudgetDoesNotBoundInApp(t *testing.T) {
+	inApp := &deadlineChannel{name: ChannelInApp}
+	email := &deadlineChannel{name: ChannelEmail}
+	d := &Dispatcher{
+		tr:       NewTranslator(),
+		prefs:    defaultResolver{},
+		locker:   &fakeLocker{},
+		channels: map[ChannelName]Channel{ChannelInApp: inApp, ChannelEmail: email},
+	}
+	recipients := []Recipient{{ID: "u1", Locale: "en"}, {ID: "u2", Locale: "en"}}
+
+	res := d.Dispatch(t.Context(), degradeEvent(), recipients)
+
+	assert.True(t, res.Delivery())
+	assert.Equal(t, []bool{false, false}, inApp.deadlines, "in-app sends keep the caller's context")
+	assert.Equal(t, []bool{true, true}, email.deadlines, "email sends are bounded by the claim")
+}
+
 func TestDispatchDisabledEmailDoesNotFailOnPendingAttempt(t *testing.T) {
 	event := statusEvent()
 	event.DedupKey = "disabled-email"
