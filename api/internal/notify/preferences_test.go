@@ -45,6 +45,7 @@ func TestListEventTypes(t *testing.T) {
 	types := ListEventTypes()
 	require.Len(t, types, len(orderedEventTypes))
 	assert.Equal(t, string(EventStatusDegraded), types[0].Type)
+	assert.Contains(t, types, EventTypeInfo{Type: string(EventCertificateExpiring), DefaultChannels: []string{"in_app", "email", "destination"}})
 
 	// Every event type exposes at least one default channel.
 	for _, et := range types {

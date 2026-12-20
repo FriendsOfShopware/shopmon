@@ -64,6 +64,21 @@ func TestTranslatorPostQuantumHTTPS(t *testing.T) {
 	}
 }
 
+func TestTranslatorCertificateExpiry(t *testing.T) {
+	tr := NewTranslator()
+	params := map[string]any{"name": "Demo", "expiresAt": "2027-01-01T00:00:00Z"}
+	assert.Equal(t, "HTTPS certificate is valid until 2027-01-01T00:00:00Z.", tr.T("en", "check.https.certificateValid", params))
+	assert.Equal(t, "HTTPS-Zertifikat ist bis 2027-01-01T00:00:00Z gültig.", tr.T("de", "check.https.certificateValid", params))
+	for _, locale := range []string{"en", "de"} {
+		for _, key := range []string{"check.https.certificateExpiring", "notification.certificateExpiring.message"} {
+			assert.Contains(t, tr.T(locale, key, params), "2027-01-01T00:00:00Z")
+			assert.Contains(t, tr.T(locale, key, params), "7")
+		}
+		assert.Contains(t, tr.T(locale, "notification.certificateExpiring.title", params), "Demo")
+		assert.Contains(t, tr.T(locale, "email.certificateExpiring.subject", params), "Demo")
+	}
+}
+
 func TestFrontendURLResolvesKnownRoutes(t *testing.T) {
 	assert.Equal(t, "https://app.example.test/app/environments/42",
 		frontendURL("https://app.example.test/", Link{

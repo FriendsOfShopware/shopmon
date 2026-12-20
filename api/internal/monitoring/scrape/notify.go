@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
 	"github.com/friendsofshopware/shopmon/api/internal/notify"
@@ -50,6 +54,56 @@ func (h *Service) environmentRecipients(ctx context.Context, env queries.GetAllE
 		})
 	}
 	return recipients, nil
+}
+
+func (h *Service) notifyCertificateExpiry(ctx context.Context, env queries.GetAllEnvironmentsRow, checks []checker.Check, ignores []string) {
+	const checkID = "https.certificate_expiry"
+	if slices.Contains(ignores, checkID) {
+		return
+	}
+	for _, check := range checks {
+		if check.ID != checkID || check.Level != checker.StatusYellow {
+			continue
+		}
+		key := fmt.Sprintf("environment.certificate-expiring.%d.%s", env.ID, check.MessageParams["expiresAt"])
+		completedKey := key + ".delivered"
+		held, err := h.queries.IsLocked(ctx, completedKey)
+		if err != nil {
+			slog.ErrorContext(ctx, "failed to read certificate alert delivery state", "environmentId", env.ID, "error", err)
+			return
+		}
+		if held {
+			return
+		}
+		recipients, err := h.environmentRecipients(ctx, env)
+		if err != nil {
+			return
+		}
+		result := h.notifier.Dispatch(ctx, notify.Event{
+			Type:       notify.EventCertificateExpiring,
+			Level:      notify.LevelWarning,
+			ScopeType:  notify.ScopeEnvironment,
+			ScopeID:    strconv.Itoa(int(env.ID)),
+			OrgID:      env.OrganizationID,
+			DedupKey:   key,
+			TitleKey:   "notification.certificateExpiring.title",
+			MessageKey: "notification.certificateExpiring.message",
+			Params: map[string]any{
+				"name":      environmentDisplayName(env.Name, env.ShopName),
+				"expiresAt": check.MessageParams["expiresAt"],
+			},
+			Link: environmentLink(env.ID),
+		}, recipients)
+		if result.Delivery() {
+			if err := h.queries.AcquireLock(ctx, queries.AcquireLockParams{
+				Key:     completedKey,
+				Expires: pgtype.Timestamp{Time: time.Now().Add(24 * time.Hour), Valid: true},
+			}); err != nil {
+				slog.ErrorContext(ctx, "failed to record certificate alert delivery", "environmentId", env.ID, "error", err)
+			}
+		}
+		return
+	}
 }
 
 func environmentDisplayName(name string, shopName *string) string {

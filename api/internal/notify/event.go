@@ -40,10 +40,11 @@ const (
 type EventType string
 
 const (
-	EventStatusDegraded  EventType = "status_degraded"
-	EventStatusRecovered EventType = "status_recovered"
-	EventAuthError       EventType = "auth_error"
-	EventDataFetchError  EventType = "data_fetch_error"
+	EventStatusDegraded      EventType = "status_degraded"
+	EventStatusRecovered     EventType = "status_recovered"
+	EventAuthError           EventType = "auth_error"
+	EventDataFetchError      EventType = "data_fetch_error"
+	EventCertificateExpiring EventType = "certificate_expiring"
 	// EventAdvisoryDetected fires when newly published advisories match an
 	// environment's Composer inventory. Batched per environment: matches arrive
 	// in bursts (Shopware publishes several advisories at once), and one email

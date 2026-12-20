@@ -29,22 +29,22 @@ func checkHTTPS(ctx context.Context, input Input, output *Output) {
 	}
 	target, err := url.Parse(input.URL)
 	if err != nil {
-		recordHTTPSUnavailable(ctx, output, fmt.Errorf("parse shop URL: %w", err))
+		recordHTTPSUnavailable(ctx, output, prefixHTTPS, fmt.Errorf("parse shop URL: %w", err))
 		return
 	}
 	if target.Scheme != "https" {
 		return
 	}
 	if target.Hostname() == "" {
-		recordHTTPSUnavailable(ctx, output, errors.New("HTTPS shop URL has no hostname"))
+		recordHTTPSUnavailable(ctx, output, prefixHTTPS, errors.New("HTTPS shop URL has no hostname"))
 		return
 	}
 
-	checkPostQuantumTLS(ctx, target, &tls.Config{MinVersion: tls.VersionTLS12}, output)
+	checkTLS(ctx, target, &tls.Config{MinVersion: tls.VersionTLS12}, output)
 }
 
-func checkPostQuantumTLS(ctx context.Context, target *url.URL, config *tls.Config, output *Output) {
-	ctx, span := otel.Tracer("shopmon/checker").Start(ctx, "https.post_quantum")
+func checkTLS(ctx context.Context, target *url.URL, config *tls.Config, output *Output) {
+	ctx, span := otel.Tracer("shopmon/checker").Start(ctx, "https.check")
 	defer span.End()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -59,9 +59,10 @@ func checkPostQuantumTLS(ctx context.Context, target *url.URL, config *tls.Confi
 
 	state, err := tlsHandshake(ctx, address, config)
 	if err != nil {
-		recordHTTPSUnavailable(ctx, output, err)
+		recordHTTPSUnavailable(ctx, output, prefixHTTPS, err)
 		return
 	}
+	checkCertificateExpiry(state, time.Now(), output)
 	if slices.Contains(postQuantumGroups, state.CurveID) {
 		output.Success(prefixHTTPS+"post_quantum", "check.https.postQuantumSupported", map[string]any{"group": state.CurveID.String()}, SourceSecurity, "")
 		return
@@ -79,12 +80,22 @@ func checkPostQuantumTLS(ctx context.Context, target *url.URL, config *tls.Confi
 		var alert *net.OpError
 		if !errors.As(err, &alert) || alert.Op != "remote error" ||
 			(alert.Err.Error() != "tls: handshake failure" && alert.Err.Error() != "tls: protocol version not supported") {
-			recordHTTPSUnavailable(ctx, output, err)
+			recordHTTPSUnavailable(ctx, output, prefixHTTPS+"post_quantum", err)
 			return
 		}
 	}
 
 	output.Warning(prefixHTTPS+"post_quantum", "check.https.postQuantumUnsupported", nil, SourceSecurity, "")
+}
+
+func checkCertificateExpiry(state tls.ConnectionState, now time.Time, output *Output) {
+	expiresAt := state.PeerCertificates[0].NotAfter
+	params := map[string]any{"expiresAt": expiresAt.UTC().Format(time.RFC3339)}
+	if expiresAt.Sub(now) < 7*24*time.Hour {
+		output.Warning(prefixHTTPS+"certificate_expiry", "check.https.certificateExpiring", params, SourceSecurity, "")
+		return
+	}
+	output.Success(prefixHTTPS+"certificate_expiry", "check.https.certificateValid", params, SourceSecurity, "")
 }
 
 func tlsHandshake(ctx context.Context, address string, config *tls.Config) (tls.ConnectionState, error) {
@@ -132,14 +143,14 @@ func tlsHandshake(ctx context.Context, address string, config *tls.Config) (tls.
 	})
 	conn, err := transport.NewClientConn(ctx, "https", address)
 	if err != nil {
-		return tls.ConnectionState{}, fmt.Errorf("probe HTTPS key exchange: %w", err)
+		return tls.ConnectionState{}, fmt.Errorf("probe HTTPS: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
 	return state, nil
 }
 
-func recordHTTPSUnavailable(ctx context.Context, output *Output, err error) {
-	slog.ErrorContext(ctx, "failed to check HTTPS post-quantum key exchange", "error", err)
+func recordHTTPSUnavailable(ctx context.Context, output *Output, idPrefix string, err error) {
+	slog.ErrorContext(ctx, "failed to check HTTPS", "error", err)
 	output.RecordFetchError("https", err)
-	output.MarkUnavailable(SourceSecurity, prefixHTTPS)
+	output.MarkUnavailable(SourceSecurity, idPrefix)
 }

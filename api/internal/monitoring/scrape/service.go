@@ -612,6 +612,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	// would be rolled back together with the baseline, and the alert would
 	// then be lost rather than retried.
 	h.notifyAccountChanges(ctx, env)
+	h.notifyCertificateExpiry(ctx, env, checkerResult.Checks, ignores)
 
 	h.dispatchStoreExtensionSync(ctx, extensions, shopConfig.Version, catalog)
 
