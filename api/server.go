@@ -246,7 +246,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 		// pattern is only known once chi has matched (i.e. after next returns).
 		r.Use(middleware.RouteTag)
 	}
-	r.Use(chimiddleware.Logger)
+	r.Use(middleware.RequestLogger)
 	// Use our own recoverer so panics on API routes return the standard JSON
 	// error shape instead of chi's plain-text 500.
 	r.Use(middleware.Recoverer)
