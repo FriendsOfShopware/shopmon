@@ -1,13 +1,11 @@
 package sitespeed
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
@@ -15,7 +13,6 @@ import (
 
 	"github.com/friendsofshopware/shopmon/api/internal/config"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
-	"github.com/friendsofshopware/shopmon/api/internal/httputil"
 	"github.com/friendsofshopware/shopmon/api/internal/metrics"
 )
 
@@ -29,6 +26,9 @@ type Repository interface {
 type Service struct {
 	queries Repository
 	cfg     *config.Config
+	// sleep waits between transient upstream retries. Nil uses a timer.
+	// Tests set it so retry fixtures do not wait on the production backoff.
+	sleep func(context.Context, time.Duration) error
 }
 
 func NewService(q Repository, cfg *config.Config) *Service {
@@ -93,10 +93,14 @@ func (s *Service) scrapeEnvironment(ctx context.Context, env queries.GetEnvironm
 	}
 
 	recordID := fmt.Sprintf("%senvironment-%d", s.cfg.SitespeedPrefix, env.ID)
+	// recordId is the sitespeed service analysis id (POST /api/result/{id}).
+	// messageId is the queue id on the SitespeedScrape process span.
+	log = log.With("recordId", recordID)
+	if id := messageID(ctx); id != "" {
+		log = log.With("messageId", id)
+	}
 
-	// Call sitespeed service
-	log.Info("calling sitespeed service", "urls", len(urls), "recordId", recordID)
-	endpoint := fmt.Sprintf("%s/api/result/%s", s.cfg.SitespeedEndpoint, recordID)
+	log.InfoContext(ctx, "calling sitespeed service", "urls", len(urls))
 
 	reqBody, err := json.Marshal(map[string]any{
 		"urls": urls,
@@ -108,29 +112,12 @@ func (s *Service) scrapeEnvironment(ctx context.Context, env queries.GetEnvironm
 		return fmt.Errorf("marshal sitespeed request for environment %d: %w", env.ID, err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(reqBody))
+	resp, err := s.callSitespeed(ctx, log, env.ID, recordID, reqBody)
 	if err != nil {
-		return goqueue.Unrecoverable(fmt.Errorf("invalid sitespeed service request for environment %d", env.ID))
-	}
-	req.Header.Set("Authorization", "Bearer "+s.cfg.SitespeedAPIKey)
-	req.Header.Set("Content-Type", "application/json")
-
-	client := httputil.NewHTTPClient(httputil.WithTimeout(300 * time.Second))
-	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("call sitespeed: %w", err)
+		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	// Do not include upstream bodies: they may contain URLs, headers or credentials.
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		statusErr := fmt.Errorf("sitespeed service returned HTTP %d", resp.StatusCode)
-		if resp.StatusCode >= 300 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests {
-			return goqueue.Unrecoverable(statusErr)
-		}
-		return statusErr
-	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return fmt.Errorf("read sitespeed response for environment %d: %w", env.ID, err)
