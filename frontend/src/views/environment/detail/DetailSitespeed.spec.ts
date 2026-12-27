@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vite-plus/test";
 import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import { ref } from "vue";
 import type { ChartConfiguration } from "chart.js";

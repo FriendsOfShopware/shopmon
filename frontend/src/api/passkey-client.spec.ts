@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { client } from "./generated/client.gen";
 import { passkeyLogin, passkeyRegister } from "./generated";

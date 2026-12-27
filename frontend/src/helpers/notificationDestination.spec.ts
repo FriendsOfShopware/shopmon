@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { buildDestinationDSN, emptyConnection } from "./notificationDestination";
 
 it("encodes original Slack webhook URLs exactly once", () => {

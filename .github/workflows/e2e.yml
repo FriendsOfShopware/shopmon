@@ -32,7 +32,7 @@ jobs:
         run: |
           mise run build &
           api_pid=$!
-          (cd frontend && npx vite build) &
+          (cd frontend && npx vp build) &
           fe_pid=$!
           wait "$api_pid"
           wait "$fe_pid"

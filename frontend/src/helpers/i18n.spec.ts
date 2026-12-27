@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vite-plus/test";
 
 // Use the real locale catalogs so the test exercises actual keys.
 vi.mock("@/i18n", async () => {

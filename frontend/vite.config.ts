@@ -7,7 +7,7 @@ import Vue from "@vitejs/plugin-vue";
 import IconsResolver from "unplugin-icons/resolver";
 import Icons from "unplugin-icons/vite";
 import Components from "unplugin-vue-components/vite";
-import { defineConfig } from "vite";
+import { defineConfig, lazyPlugins } from "vite-plus";
 
 const ssgRoutes = [
   "/",
@@ -19,7 +19,31 @@ const ssgRoutes = [
 ];
 
 export default defineConfig({
-  plugins: [
+  fmt: {
+    ignorePatterns: ["src/api/generated/**"],
+  },
+  lint: {
+    categories: {},
+    rules: {
+      "vite-plus/prefer-vite-plus-imports": "error",
+      "vite-plus/vitest-matcher-types": "error",
+    },
+    env: {
+      builtin: true,
+    },
+    options: {
+      typeCheck: true,
+      typeAware: true,
+    },
+    ignorePatterns: ["src/api/generated/**"],
+    jsPlugins: [
+      {
+        name: "vite-plus",
+        specifier: "vite-plus/oxlint-plugin",
+      },
+    ],
+  },
+  plugins: lazyPlugins(() => [
     tailwindcss(),
     Vue(),
     Components({
@@ -33,7 +57,7 @@ export default defineConfig({
       autoInstall: true,
       scale: 1,
     }),
-  ],
+  ]),
   ssgOptions: {
     includedRoutes() {
       return ssgRoutes;

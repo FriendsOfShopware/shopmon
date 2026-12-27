@@ -3,7 +3,7 @@ import Vue from "@vitejs/plugin-vue";
 import IconsResolver from "unplugin-icons/resolver";
 import Icons from "unplugin-icons/vite";
 import Components from "unplugin-vue-components/vite";
-import { defineConfig } from "vitest/config";
+import { defineConfig } from "vite-plus";
 
 const nodeUnitSpecs = [
   "src/helpers/**/*.{test,spec}.{js,mjs,ts,mts}",

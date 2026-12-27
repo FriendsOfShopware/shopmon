@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll } from "vite-plus/test";
 import { mount } from "@vue/test-utils";
 import { defineComponent, h } from "vue";
 import Docs from "./Docs.vue";

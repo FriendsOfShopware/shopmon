@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import type { AdminAdvisory, GhsaAdvisoryPreview } from "@/api/generated";
 import AdvisoryImpactPreview from "@/components/advisories/AdvisoryImpactPreview.vue";

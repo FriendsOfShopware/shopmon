@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { shallowMount, flushPromises } from "@vue/test-utils";
 import NotificationMatrix from "./NotificationMatrix.vue";
 import { useNotificationPreferences } from "@/composables/useNotificationPreferences";

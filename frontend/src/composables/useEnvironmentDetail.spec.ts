@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { defineComponent } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
 import { useEnvironmentDetail } from "./useEnvironmentDetail";

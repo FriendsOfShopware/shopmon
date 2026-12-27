@@ -45,7 +45,7 @@ export default defineConfig({
   // SFC/Tailwind compilation during tests. Locally, reuse or start the dev server.
   webServer: {
     command: process.env.CI
-      ? "SHOPMON_API_URL=http://127.0.0.1:5789 npx vite preview --port 3000 --host --strictPort"
+      ? "SHOPMON_API_URL=http://127.0.0.1:5789 npx vp preview --port 3000 --host --strictPort"
       : "npm run dev",
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,

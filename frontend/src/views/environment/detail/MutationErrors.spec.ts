@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { flushPromises, shallowMount } from "@vue/test-utils";
 import { ref } from "vue";
 import DetailChecks from "./DetailChecks.vue";

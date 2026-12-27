@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { apiErrorMessage, requireMutation } from "./apiError";
 it.each([{}, null, false, "", { message: "" }])(
   "provides fallback for unhelpful error %j",

@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 import { mount } from "@vue/test-utils";
 import de from "@/locales/de.json";
 import { setTestLocale, testI18n } from "@/test-setup";

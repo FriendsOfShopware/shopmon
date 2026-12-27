@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vite-plus/test";
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import AddShop from "./AddShop.vue";
 

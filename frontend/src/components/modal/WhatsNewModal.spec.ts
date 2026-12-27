@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { mount } from "@vue/test-utils";
 import { defineComponent, h } from "vue";
 import WhatsNewModal from "./WhatsNewModal.vue";

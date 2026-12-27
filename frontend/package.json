@@ -4,21 +4,21 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "SHOPMON_API_URL=http://127.0.0.1:5789 vite --port 3000 --host",
+    "dev": "SHOPMON_API_URL=http://127.0.0.1:5789 vp dev --port 3000 --host",
     "build": "vite-ssg build",
-    "preview": "vite preview",
-    "test": "vitest",
-    "test:ui": "vitest --ui",
-    "test:run": "vitest run",
-    "test:coverage": "vitest run --coverage",
+    "preview": "vp preview",
+    "test": "vp test",
+    "test:ui": "vp test --ui",
+    "test:run": "vp test run",
+    "test:coverage": "vp test run --coverage",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:report": "playwright show-report",
     "tsc": "tsrs --noEmit --skipLibCheck --runExternalCode --fast",
-    "lint": "TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint",
-    "lint:fix": "TSRS_LINT_RUN_EXTERNAL_CODE=1 oxlint --fix",
-    "format": "oxfmt --check",
-    "format:fix": "oxfmt --write",
+    "lint": "TSRS_LINT_RUN_EXTERNAL_CODE=1 vp lint",
+    "lint:fix": "TSRS_LINT_RUN_EXTERNAL_CODE=1 vp lint --fix",
+    "format": "vp fmt --check",
+    "format:fix": "vp fmt --write",
     "generate:api": "openapi-ts"
   },
   "dependencies": {
@@ -68,26 +68,27 @@
     "@types/node": "^26.6.12",
     "@unhead/vue": "^3.5.5",
     "@vitejs/plugin-vue": "6.1.2",
-    "@vitest/coverage-v8": "^5.1.2",
-    "@vitest/ui": "^5.0.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "@vitest/ui": "5.1.2",
     "@vue/server-renderer": "3.5.47",
     "@vue/test-utils": "^2.6.0",
     "beasties": "^0.5.7",
     "jsdom": "^31.3.0",
-    "oxfmt": "^0.83.0",
-    "oxlint": "^1.98.0",
     "tsrs": "^7.1.0-rc.5",
     "typescript": "6.0.3",
-    "vite": "8.4.4",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+    "vite-plus": "1.12.0",
     "vite-ssg": "^29.1.0",
-    "vitest": "^5.0.0",
+    "vitest": "5.1.2",
     "vize": "^0.916.0"
   },
   "overrides": {
     "@unhead/vue": "$@unhead/vue",
     "unhead": "3.5.5",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
     "vite-ssg": {
       "beasties": "$beasties"
-    }
+    },
+    "vitest": "5.1.2"
   }
 }

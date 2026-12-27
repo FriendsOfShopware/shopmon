@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import AdvisoryImpactPreview from "./AdvisoryImpactPreview.vue";
 import type { AdminAdvisoryImpact } from "@/api/generated";
