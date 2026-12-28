@@ -70,6 +70,7 @@
     "@vitejs/plugin-vue": "6.1.2",
     "@vitest/coverage-v8": "^5.1.2",
     "@vitest/ui": "^5.0.0",
+    "@vue/compiler-sfc": "3.5.48",
     "@vue/server-renderer": "3.5.48",
     "@vue/test-utils": "^2.6.0",
     "beasties": "^0.5.7",
