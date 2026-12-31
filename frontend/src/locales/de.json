@@ -300,7 +300,6 @@
     "changelog": "Änderungsprotokoll",
     "deployments": "Deployments",
     "deploymentDetails": "Deployment-Details",
-    "environmentInformation": "Umgebungs-Informationen",
     "environmentTabs": "Umgebungsbereiche",
     "editShop": "Shop bearbeiten",
     "documentation": "Dokumentation",
@@ -311,7 +310,11 @@
     "onThisPage": "Auf dieser Seite",
     "breadcrumb": "Breadcrumb",
     "accounts": "Konten",
-    "logs": "Logs"
+    "logs": "Logs",
+    "overview": "Übersicht",
+    "health": "Zustand",
+    "system": "System",
+    "changes": "Änderungen"
   },
   "advisories": {
     "title": "Sicherheitsmeldungen",
@@ -790,7 +793,8 @@
     "accountMonitoringHint": "Beim Ausschalten werden alle offenen Findings bestätigt. Beim Wiedereinschalten wird zuerst der aktuelle Stand erfasst, damit zwischenzeitliche Änderungen nicht als neu gemeldet werden.",
     "accountMonitoringRequires": "Setzt das FroshTools-Plugin im Shop voraus. Ohne das Plugin bleibt die Überwachung untätig statt zu scheitern.",
     "accountMonitoringSaved": "Kontoüberwachung aktualisiert",
-    "reloadFailed": "Die Umgebung konnte nicht neu geladen werden"
+    "reloadFailed": "Die Umgebung konnte nicht neu geladen werden",
+    "moreActions": "Weitere Aktionen"
   },
   "shop": {
     "newShop": "Neues Shop",
@@ -965,24 +969,17 @@
     "lastCheckedAt": "Zuletzt geprüft am",
     "shopUpdateTooltip": "Umgebung wird automatisch einmal pro Stunde aktualisiert",
     "lastShopUpdate": "Letzte Umgebungs-Aktualisierung",
-    "deploymentsCount": "Anzahl Deployments",
     "lastDeployment": "Letztes Deployment",
     "environment": "Umgebung",
     "cacheAdapter": "Cache-Adapter",
     "httpCache": "HTTP-Cache",
     "securityChecks": "Sicherheits- & Zustandsprüfungen",
-    "allChecksPassed": "Alle Sicherheitsprüfungen bestanden",
     "learnMore": "Mehr erfahren",
-    "viewAllChecks": "Alle Prüfungen anzeigen",
     "extensions": "Erweiterungen",
-    "allExtensionsUpToDate": "Alle Erweiterungen sind aktuell",
     "store": "Store",
     "openInStore": "{name} im Shopware Store öffnen",
-    "viewAllExtensions": "Alle Erweiterungen anzeigen",
     "scheduledTasks": "Geplante Aufgaben",
-    "noOverdueTasks": "Keine überfälligen geplanten Aufgaben",
     "lastRun": "Letzter Lauf: {time} ({overdue} überfällig)",
-    "viewAllScheduledTasks": "Alle geplanten Aufgaben anzeigen",
     "recentChanges": "Letzte Änderungen",
     "noRecentChanges": "Keine aktuellen Änderungen aufgezeichnet",
     "openDetails": "Details öffnen",
@@ -1026,12 +1023,19 @@
     "noTasksFound": "Keine Aufgaben gefunden",
     "installedInEnvironments": "In {count} Umgebung installiert | In {count} Umgebungen installiert",
     "updateToVersion": "Auf {version} aktualisieren",
-    "outdatedCount": "({count} veraltet)",
-    "overdueSince": "{time} überfällig",
     "runsEverySeconds": "Läuft alle {seconds} Sekunden",
     "everyInterval": "alle {interval}",
     "lastExecution": "letzte Ausführung: {time}",
-    "nextExecutionShort": "nächste Ausführung: {time}"
+    "nextExecutionShort": "nächste Ausführung: {time}",
+    "needsAttention": "Handlungsbedarf",
+    "openCount": "{count} offen",
+    "checksPassed": "{count} Prüfung bestanden | {count} Prüfungen bestanden",
+    "noCheckResults": "Noch keine Prüfergebnisse",
+    "moreChecks": "{count} weitere Prüfung | {count} weitere Prüfungen",
+    "tasksOverdue": "{count} geplante Aufgabe überfällig | {count} geplante Aufgaben überfällig",
+    "extensionUpdates": "{count} Erweiterungs-Update verfügbar | {count} Erweiterungs-Updates verfügbar",
+    "details": "Details",
+    "shopwareUpdate": "Shopware {version} ist verfügbar"
   },
   "sitespeed": {
     "checkedAt": "Geprüft am",
@@ -1329,8 +1333,7 @@
       "never": "nie",
       "gone": "existiert nicht mehr"
     },
-    "viewAll": "Kontoüberwachung öffnen",
-    "pendingReview": "{count} Kontoänderung(en) zu prüfen",
+    "pendingReview": "{count} Kontoänderung zu prüfen | {count} Kontoänderungen zu prüfen",
     "loadFailed": "Die Konten konnten nicht geladen werden",
     "state": {
       "pending": "Noch nicht initialisiert — der erste Scrape erfasst nur den aktuellen Stand",

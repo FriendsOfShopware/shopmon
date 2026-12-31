@@ -300,7 +300,6 @@
     "changelog": "Changelog",
     "deployments": "Deployments",
     "deploymentDetails": "Deployment Details",
-    "environmentInformation": "Environment information",
     "environmentTabs": "Environment sections",
     "editShop": "Edit Shop",
     "documentation": "Documentation",
@@ -311,7 +310,11 @@
     "onThisPage": "On this page",
     "breadcrumb": "Breadcrumb",
     "accounts": "Accounts",
-    "logs": "Logs"
+    "logs": "Logs",
+    "overview": "Overview",
+    "health": "Health",
+    "system": "System",
+    "changes": "Changes"
   },
   "advisories": {
     "title": "Security Advisories",
@@ -790,7 +793,8 @@
     "accountMonitoringHint": "Switching this off confirms all open findings. Switching it back on records the current state first, so changes made in the meantime are not reported as new.",
     "accountMonitoringRequires": "Requires the FroshTools plugin in the shop. Without it, monitoring stays idle instead of failing.",
     "accountMonitoringSaved": "Account monitoring updated",
-    "reloadFailed": "The environment could not be reloaded"
+    "reloadFailed": "The environment could not be reloaded",
+    "moreActions": "More actions"
   },
   "shop": {
     "newShop": "New Shop",
@@ -965,24 +969,17 @@
     "lastCheckedAt": "Last Checked At",
     "shopUpdateTooltip": "Environment is updated once an hour automatically",
     "lastShopUpdate": "Last Environment Update",
-    "deploymentsCount": "Deployment Count",
     "lastDeployment": "Last Deployment",
     "environment": "Environment",
     "cacheAdapter": "Cache Adapter",
     "httpCache": "HTTP Cache",
     "securityChecks": "Security & Health Checks",
-    "allChecksPassed": "All security checks passed",
     "learnMore": "Learn more",
-    "viewAllChecks": "View all checks",
     "extensions": "Extensions",
-    "allExtensionsUpToDate": "All extensions are up to date",
     "store": "Store",
     "openInStore": "Open {name} in the Shopware Store",
-    "viewAllExtensions": "View all extensions",
     "scheduledTasks": "Scheduled Tasks",
-    "noOverdueTasks": "No overdue scheduled tasks",
     "lastRun": "Last run: {time} ({overdue} overdue)",
-    "viewAllScheduledTasks": "View all scheduled tasks",
     "recentChanges": "Recent Changes",
     "noRecentChanges": "No recent changes recorded",
     "openDetails": "Open Details",
@@ -1026,12 +1023,19 @@
     "noTasksFound": "No tasks found",
     "installedInEnvironments": "Installed in {count} environment | Installed in {count} environments",
     "updateToVersion": "Update to {version}",
-    "outdatedCount": "({count} outdated)",
-    "overdueSince": "{time} overdue",
     "runsEverySeconds": "Runs every {seconds} seconds",
     "everyInterval": "every {interval}",
     "lastExecution": "last: {time}",
-    "nextExecutionShort": "next: {time}"
+    "nextExecutionShort": "next: {time}",
+    "needsAttention": "Needs attention",
+    "openCount": "{count} open",
+    "checksPassed": "{count} check passed | {count} checks passed",
+    "noCheckResults": "No check results yet",
+    "moreChecks": "{count} more check | {count} more checks",
+    "tasksOverdue": "{count} scheduled task overdue | {count} scheduled tasks overdue",
+    "extensionUpdates": "{count} extension update available | {count} extension updates available",
+    "details": "Details",
+    "shopwareUpdate": "Shopware {version} is available"
   },
   "sitespeed": {
     "checkedAt": "Checked At",
@@ -1329,8 +1333,7 @@
       "never": "never",
       "gone": "no longer exists"
     },
-    "viewAll": "Open account monitoring",
-    "pendingReview": "{count} account change(s) need review",
+    "pendingReview": "{count} account change needs review | {count} account changes need review",
     "loadFailed": "The accounts could not be loaded",
     "state": {
       "pending": "Not initialised yet — the first scrape only records the current state",

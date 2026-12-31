@@ -158,7 +158,7 @@ export const routes: RouteRecordRaw[] = [
             path: "",
             component: () => import("@/views/environment/detail/DetailEnvironment.vue"),
             meta: {
-              titleKey: "nav.environmentInformation",
+              titleKey: "nav.overview",
               icon: FaShop,
             },
           },
