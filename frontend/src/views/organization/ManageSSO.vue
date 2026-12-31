@@ -128,6 +128,7 @@
           <DialogTitle>{{
             isEditMode ? $t("sso.editProvider") : $t("sso.addProviderTitle")
           }}</DialogTitle>
+          <DialogDescription class="sr-only">{{ $t("sso.providerDescription") }}</DialogDescription>
         </DialogHeader>
 
         <form id="providerForm" class="space-y-4" @submit="onSubmitProvider">
@@ -305,6 +306,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,

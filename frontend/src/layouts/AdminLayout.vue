@@ -21,6 +21,9 @@
                       Admin
                     </Badge>
                   </div>
+                  <SheetDescription class="sr-only">{{
+                    $t("common.mobileSidebarDescription")
+                  }}</SheetDescription>
                 </SheetHeader>
                 <div class="flex-1 flex flex-col gap-1 px-4 py-4">
                   <RouterLink
@@ -131,7 +134,14 @@ import Logo from "@/components/Logo.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { useDarkMode } from "@/composables/useDarkMode";
 
 const route = useRoute();

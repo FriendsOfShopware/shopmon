@@ -820,6 +820,7 @@
     "apiKeys": "API Keys",
     "apiKeyInfo": "API keys allow external applications to interact with your shop. Each key can have specific scopes to limit what actions it can perform.",
     "createApiKey": "Create API Key",
+    "createApiKeyDescription": "Name the API key and choose what it can access.",
     "loadingApiKeys": "Loading API keys...",
     "noApiKeys": "No API keys created yet.",
     "noApiKeysHint": "Create an API key to allow external applications to access your shop.",
@@ -890,6 +891,7 @@
     "deleteOrganization": "Delete organization",
     "detailTitle": "Organization",
     "addMember": "Add member",
+    "addMemberDescription": "Enter the email address and role of the new member.",
     "memberEmail": "Email",
     "memberRole": "Role",
     "roleMember": "Member",
@@ -908,6 +910,7 @@
     "leaveOrgWarning": "If you leave this organization, you will lose access to all resources and data associated with it.",
     "leaveOrganization": "Leave Organization",
     "changeMemberRole": "Change Member Role",
+    "changeMemberRoleDescription": "Choose the new role for this member.",
     "leftOrg": "You have left the organization successfully.",
     "invitationAccepted": "Invitation accepted successfully!",
     "invitationRejected": "Invitation rejected successfully!",
@@ -935,6 +938,7 @@
     "noProvidersHint": "Add an SSO provider to enable single sign-on for your organization.",
     "editProvider": "Edit SSO Provider",
     "addProviderTitle": "Add SSO Provider",
+    "providerDescription": "Enter the email domain and connection details of your identity provider.",
     "domainHelp": "Users with email addresses from this domain will use this SSO provider. You must verify the domain through DNS before sign-in works.",
     "issuerUrl": "Issuer URL",
     "discover": "Discover",
@@ -1127,6 +1131,7 @@
   },
   "changelogModal": {
     "title": "Environment changelog - {date}",
+    "description": "Shopware and extension changes in this environment.",
     "shopwareUpdate": "Shopware update from **{oldVersion}** to **{newVersion}**",
     "pluginChangelog": "Environment Plugin Changelog:",
     "installed": "installed",
@@ -1165,6 +1170,7 @@
   },
   "extensionChangelog": {
     "title": "Changelog",
+    "description": "Changes in each version of this extension.",
     "noData": "No Changelog data provided"
   },
   "extensions": {
@@ -1209,6 +1215,7 @@
   },
   "updateWizard": {
     "title": "Shopware Extension Compatibility Check",
+    "description": "Select a Shopware version to check whether your extensions are compatible with it.",
     "selectVersion": "Select update Version",
     "extensionCompatibility": "Extension Compatibility",
     "notInStore": "This plugin is not available in the Store. Please contact the plugin manufacturer.",

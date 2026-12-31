@@ -3,6 +3,7 @@
     <DialogContent>
       <DialogHeader>
         <DialogTitle>{{ $t("packages.addTokenTitle") }}</DialogTitle>
+        <DialogDescription>{{ $t("packages.tokenHelp") }}</DialogDescription>
       </DialogHeader>
       <form id="packagesTokenForm" class="space-y-4" @submit="onSubmit">
         <FormField v-slot="{ componentField }" name="packagesToken">
@@ -12,7 +13,6 @@
               <Input v-bind="componentField" :placeholder="$t('packages.tokenPlaceholder')" />
             </FormControl>
             <FormMessage />
-            <p class="text-xs text-muted-foreground">{{ $t("packages.tokenHelp") }}</p>
           </FormItem>
         </FormField>
       </form>
@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,

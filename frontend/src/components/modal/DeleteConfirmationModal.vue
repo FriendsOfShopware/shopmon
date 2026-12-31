@@ -11,17 +11,17 @@
         </div>
       </DialogHeader>
 
-      <div v-if="customMessage">
+      <DialogDescription v-if="customMessage" as="div" class="text-base text-foreground">
         {{ customMessage }}
-      </div>
+      </DialogDescription>
 
-      <div v-else>
+      <DialogDescription v-else as="div" class="text-base text-foreground">
         <p>{{ $t("deleteModal.confirmText", { name: entityName }) }}</p>
         <p>{{ $t("deleteModal.consequence") }}</p>
         <p v-if="customConsequence" class="text-muted-foreground">
           {{ customConsequence }}
         </p>
-      </div>
+      </DialogDescription>
 
       <div v-if="requirePassword" class="mt-4">
         <label for="deletePassword" class="mb-1 block font-medium">{{
@@ -59,6 +59,7 @@ import { ref, watch } from "vue";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,

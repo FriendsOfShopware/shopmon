@@ -39,6 +39,12 @@ const DialogTitleStub = defineComponent({
   },
 });
 
+const DialogDescriptionStub = defineComponent({
+  setup(_, { slots }) {
+    return () => h("p", {}, slots.default?.());
+  },
+});
+
 const DialogFooterStub = defineComponent({
   setup(_, { slots }) {
     return () => h("div", { class: "dialog-footer" }, slots.default?.());
@@ -61,6 +67,7 @@ describe("WhatsNewModal", () => {
           DialogContent: DialogContentStub,
           DialogHeader: DialogHeaderStub,
           DialogTitle: DialogTitleStub,
+          DialogDescription: DialogDescriptionStub,
           DialogFooter: DialogFooterStub,
           SponsorShowcase: {
             props: ["sponsors", "compact"],
@@ -92,6 +99,7 @@ describe("WhatsNewModal", () => {
           DialogContent: DialogContentStub,
           DialogHeader: DialogHeaderStub,
           DialogTitle: DialogTitleStub,
+          DialogDescription: DialogDescriptionStub,
           DialogFooter: DialogFooterStub,
           SponsorShowcase: true,
           UiButton: {

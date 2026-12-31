@@ -110,6 +110,7 @@
     "sortByEmail": "Sort by Email",
     "auditLog": "Audit Log",
     "filters": "Filters",
+    "filtersDescription": "Narrow down the list.",
     "filterSearch": "Search",
     "filterRole": "Role",
     "filterStatus": "Status",
