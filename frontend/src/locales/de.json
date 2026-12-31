@@ -1741,8 +1741,13 @@
     "failedPreferences": "Ereigniseinstellungen konnten nicht gespeichert werden. Bitte erneut versuchen."
   },
   "reauth": {
-    "title": "Erneut anmelden, um fortzufahren",
-    "description": "Zu Ihrer Sicherheit erfordert diese Aktion eine aktuelle Anmeldung. Bitte melden Sie sich erneut an und wiederholen Sie dann die Aktion.",
-    "signInAgain": "Erneut anmelden"
+    "title": "Bestätigen Sie, dass Sie es sind",
+    "description": "Zu Ihrer Sicherheit erfordert diese Aktion eine aktuelle Anmeldung. Bestätigen Sie mit Ihrem Passwort oder einem Passkey. Sie bleiben auf dieser Seite und Ihre Eingaben bleiben erhalten.",
+    "confirm": "Bestätigen",
+    "usePasskey": "Passkey verwenden",
+    "otherMethod": "Stattdessen mit GitHub oder SSO anmelden",
+    "wrongPassword": "Das Passwort ist nicht korrekt.",
+    "otherAccount": "Dieser Passkey gehört zu einem anderen Konto.",
+    "done": "Bestätigt. Sie können die Aktion jetzt wiederholen."
   }
 }

@@ -29,7 +29,7 @@ func requireRecentSignIn(principal *access.Principal) error {
 	if principal.Session.ImpersonatedBy != nil {
 		return huma.Error403Forbidden(errNotWhileImpersonate)
 	}
-	if time.Since(principal.Session.CreatedAt) > reauthWindow {
+	if principal.Session.Age > reauthWindow {
 		return huma.ErrorWithHeaders(
 			huma.Error403Forbidden(errReauthRequired),
 			http.Header{ReauthRequiredHeader: []string{"1"}},

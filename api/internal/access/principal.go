@@ -18,12 +18,14 @@ type User struct {
 
 // Session is the authenticated session information needed during a request.
 type Session struct {
-	ID                   string    `json:"id"`
-	UserID               string    `json:"userId"`
-	ExpiresAt            time.Time `json:"expiresAt"`
-	CreatedAt            time.Time `json:"createdAt"`
-	ActiveOrganizationID *string   `json:"activeOrganizationId"`
-	ImpersonatedBy       *string   `json:"impersonatedBy"`
+	ID        string    `json:"id"`
+	UserID    string    `json:"userId"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	// Age is how long ago the user signed in to create this session, measured
+	// by the database clock so its time zone setting does not matter.
+	Age                  time.Duration `json:"-"`
+	ActiveOrganizationID *string       `json:"activeOrganizationId"`
+	ImpersonatedBy       *string       `json:"impersonatedBy"`
 }
 
 // Principal is the single authenticated identity attached to a request.
