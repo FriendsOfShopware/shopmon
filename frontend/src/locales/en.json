@@ -310,7 +310,8 @@
     "shops": "Shops",
     "onThisPage": "On this page",
     "breadcrumb": "Breadcrumb",
-    "accounts": "Accounts"
+    "accounts": "Accounts",
+    "logs": "Logs"
   },
   "advisories": {
     "title": "Security Advisories",
@@ -1429,5 +1430,35 @@
     "wrongPassword": "That password is not correct.",
     "otherAccount": "That passkey belongs to another account.",
     "done": "Confirmed. You can repeat the action now."
+  },
+  "logs": {
+    "file": "Log file",
+    "search": "Search loaded lines ...",
+    "message": "Message",
+    "context": "Context",
+    "extra": "Extra",
+    "moreLines": "Following lines",
+    "copy": "Copy entry",
+    "copied": "Log entry copied",
+    "truncated": "This entry is very long and was cut.",
+    "loadOlder": "Load older lines",
+    "loadedLines": "{count} line loaded. | {count} lines loaded.",
+    "notStored": "Read live from the shop, not stored in Shopmon.",
+    "loadFailed": "The logs could not be loaded",
+    "noFiles": "The shop has no log files",
+    "emptyFile": "This log file is empty",
+    "noMatch": "No loaded lines match",
+    "noMatchHint": "The search only covers loaded lines. Load older lines to look further back.",
+    "forbidden": "Only owners and admins can read logs",
+    "forbiddenHint": "Logs can contain personal data. Ask an owner or admin of this organization.",
+    "unsupported": "FroshTools is needed to read logs",
+    "unsupportedHint": "Install and activate the FroshTools plugin in this shop, then check again.",
+    "missingPrivilege": "The integration may not read logs yet",
+    "missingPrivilegeHint": "Add this permission to the role of the Shopmon integration in the Shopware Administration, then check again.",
+    "getFroshTools": "Get FroshTools",
+    "checkAgain": "Check again",
+    "level": "Level",
+    "allLevels": "All levels",
+    "errorAndAbove": "Error and above"
   }
 }

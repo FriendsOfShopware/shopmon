@@ -154,6 +154,25 @@ func registerEnvironments(api huma.API, h *Handler) {
 	}, h.UpdateAccountMonitoringSettings)
 
 	huma.Register(api, huma.Operation{
+		OperationID: "getEnvironmentLogFiles",
+		Method:      http.MethodGet,
+		Path:        "/environments/{environmentId}/logs",
+		Summary:     "List the shop's log files (owners and admins)",
+		Tags:        []string{"Environments"},
+		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusBadGateway},
+	}, h.GetEnvironmentLogFiles)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getEnvironmentLogEntries",
+		Method:      http.MethodGet,
+		Path:        "/environments/{environmentId}/logs/entries",
+		Summary:     "Read a page of a shop log file, newest line first (owners and admins)",
+		Tags:        []string{"Environments"},
+		Errors: []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden,
+			http.StatusNotFound, http.StatusBadGateway},
+	}, h.GetEnvironmentLogEntries)
+
+	huma.Register(api, huma.Operation{
 		OperationID: "getEnvironmentChangelogs",
 		Method:      http.MethodGet,
 		Path:        "/environments/{environmentId}/changelogs",

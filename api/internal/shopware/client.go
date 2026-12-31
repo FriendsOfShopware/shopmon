@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -43,6 +44,9 @@ type tokenResponse struct {
 	AccessToken string `json:"access_token"`
 	ExpiresIn   int    `json:"expires_in"`
 }
+
+// ErrResponseTooLarge is returned when a response exceeds the caller's limit.
+var ErrResponseTooLarge = errors.New("shopware response too large")
 
 type ApiError struct {
 	StatusCode int
@@ -179,7 +183,8 @@ func (c *Client) Authenticate(ctx context.Context) error {
 // request performs an authenticated Admin API call. HTTP client tracing comes
 // from httputil's otelhttp transport (span name METHOD host/path); we do not
 // create a second Internal span that would duplicate that client span in Datadog.
-func (c *Client) request(ctx context.Context, method, path string, body any, retry bool) ([]byte, error) {
+// maxBytes caps the response body; 0 means no cap.
+func (c *Client) request(ctx context.Context, method, path string, body any, maxBytes int64, retry bool) ([]byte, error) {
 	token, err := c.getToken(ctx)
 	if err != nil {
 		return nil, err
@@ -222,12 +227,19 @@ func (c *Client) request(ctx context.Context, method, path string, body any, ret
 
 	if resp.StatusCode == 401 && retry {
 		c.invalidateToken(token)
-		return c.request(ctx, method, path, body, false)
+		return c.request(ctx, method, path, body, maxBytes, false)
 	}
 
-	respBody, err := io.ReadAll(resp.Body)
+	var reader io.Reader = resp.Body
+	if maxBytes > 0 {
+		reader = io.LimitReader(resp.Body, maxBytes+1)
+	}
+	respBody, err := io.ReadAll(reader)
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
+	}
+	if maxBytes > 0 && int64(len(respBody)) > maxBytes {
+		return nil, ErrResponseTooLarge
 	}
 
 	if resp.StatusCode >= 400 {
@@ -238,21 +250,27 @@ func (c *Client) request(ctx context.Context, method, path string, body any, ret
 }
 
 func (c *Client) Get(ctx context.Context, path string) ([]byte, error) {
-	return c.request(ctx, "GET", path, nil, true)
+	return c.request(ctx, "GET", path, nil, 0, true)
+}
+
+// GetLimited is Get with a cap on the response size. It returns
+// ErrResponseTooLarge instead of reading past maxBytes.
+func (c *Client) GetLimited(ctx context.Context, path string, maxBytes int64) ([]byte, error) {
+	return c.request(ctx, "GET", path, nil, maxBytes, true)
 }
 
 func (c *Client) Post(ctx context.Context, path string, body any) ([]byte, error) {
-	return c.request(ctx, "POST", path, body, true)
+	return c.request(ctx, "POST", path, body, 0, true)
 }
 
 func (c *Client) Put(ctx context.Context, path string, body any) ([]byte, error) {
-	return c.request(ctx, "PUT", path, body, true)
+	return c.request(ctx, "PUT", path, body, 0, true)
 }
 
 func (c *Client) Patch(ctx context.Context, path string, body any) ([]byte, error) {
-	return c.request(ctx, "PATCH", path, body, true)
+	return c.request(ctx, "PATCH", path, body, 0, true)
 }
 
 func (c *Client) Delete(ctx context.Context, path string, body any) ([]byte, error) {
-	return c.request(ctx, "DELETE", path, body, true)
+	return c.request(ctx, "DELETE", path, body, 0, true)
 }

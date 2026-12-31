@@ -287,6 +287,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useEnvironmentDetail } from "@/composables/useEnvironmentDetail";
 import { useAccountEnvironments } from "@/composables/useAccountEnvironments";
+import { useCanManageOrganization } from "@/composables/useCanManageOrganization";
 import { useInstanceConfig } from "@/composables/useInstanceConfig";
 import Breadcrumbs from "@/components/layout/Breadcrumbs.vue";
 import StatusIcon from "@/components/StatusIcon.vue";
@@ -329,6 +330,7 @@ import FaClockRotateLeft from "~icons/fa6-solid/clock-rotate-left";
 import FaPlug from "~icons/fa6-solid/plug";
 import FaUserShield from "~icons/fa6-solid/user-shield";
 import FaListCheck from "~icons/fa6-solid/list-check";
+import FaFileLines from "~icons/fa6-solid/file-lines";
 import FaRocket from "~icons/fa6-solid/rocket";
 import FaFileWaveform from "~icons/fa6-solid/file-waveform";
 import FaCodeBranch from "~icons/fa6-solid/code-branch";
@@ -350,6 +352,8 @@ const {
 
 const { environments: allEnvironments } = useAccountEnvironments();
 const { config: instanceConfig } = useInstanceConfig();
+// Logs can contain personal data, so the API only serves owners and admins.
+const canReadLogs = useCanManageOrganization(() => environment.value?.organizationId);
 
 const showNotificationModal = ref(false);
 
@@ -423,6 +427,16 @@ const tabs = computed(() => {
       icon: FaCircleCheck,
       count: environment.value?.queues?.length ?? 0,
     },
+    ...(canReadLogs.value
+      ? [
+          {
+            route: "account.environments.detail.logs",
+            label: t("nav.logs"),
+            icon: FaFileLines,
+            count: 0,
+          },
+        ]
+      : []),
     ...(instanceConfig.value?.sitespeedEnabled !== false
       ? [
           {

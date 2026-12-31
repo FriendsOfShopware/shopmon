@@ -930,6 +930,28 @@ export type EnvironmentExtension = {
     version: string;
 };
 
+export type EnvironmentLogEntries = {
+    entries: Array<EnvironmentLogEntry>;
+    hasMore: boolean;
+    nextOffset: number;
+};
+
+export type EnvironmentLogEntry = {
+    channel?: string;
+    context?: string;
+    date?: string;
+    extra?: string;
+    level?: string;
+    message: string;
+    truncated: boolean;
+};
+
+export type EnvironmentLogFiles = {
+    files: Array<string>;
+    missingPrivileges: Array<string>;
+    status: 'available' | 'unsupported' | 'missing_privilege';
+};
+
 export type EnvironmentScrapeIssue = {
     dataset: string;
     firstSeenAt: string;
@@ -4954,6 +4976,123 @@ export type GetDeploymentResponses = {
 };
 
 export type GetDeploymentResponse = GetDeploymentResponses[keyof GetDeploymentResponses];
+
+export type GetEnvironmentLogFilesData = {
+    body?: never;
+    path: {
+        /**
+         * Environment ID
+         */
+        environmentId: number;
+    };
+    query?: never;
+    url: '/environments/{environmentId}/logs';
+};
+
+export type GetEnvironmentLogFilesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorResponse;
+};
+
+export type GetEnvironmentLogFilesError = GetEnvironmentLogFilesErrors[keyof GetEnvironmentLogFilesErrors];
+
+export type GetEnvironmentLogFilesResponses = {
+    /**
+     * OK
+     */
+    200: EnvironmentLogFiles;
+};
+
+export type GetEnvironmentLogFilesResponse = GetEnvironmentLogFilesResponses[keyof GetEnvironmentLogFilesResponses];
+
+export type GetEnvironmentLogEntriesData = {
+    body?: never;
+    path: {
+        /**
+         * Environment ID
+         */
+        environmentId: number;
+    };
+    query: {
+        /**
+         * Log file name as returned by the file list
+         */
+        file: string;
+        /**
+         * Number of newest lines to skip
+         */
+        offset?: number;
+        /**
+         * Number of lines, at most 200
+         */
+        limit?: number;
+    };
+    url: '/environments/{environmentId}/logs/entries';
+};
+
+export type GetEnvironmentLogEntriesErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorResponse;
+};
+
+export type GetEnvironmentLogEntriesError = GetEnvironmentLogEntriesErrors[keyof GetEnvironmentLogEntriesErrors];
+
+export type GetEnvironmentLogEntriesResponses = {
+    /**
+     * OK
+     */
+    200: EnvironmentLogEntries;
+};
+
+export type GetEnvironmentLogEntriesResponse = GetEnvironmentLogEntriesResponses[keyof GetEnvironmentLogEntriesResponses];
 
 export type RefreshEnvironmentData = {
     body?: RefreshEnvironmentJsonBody;

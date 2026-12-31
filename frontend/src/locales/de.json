@@ -310,7 +310,8 @@
     "shops": "Shops",
     "onThisPage": "Auf dieser Seite",
     "breadcrumb": "Breadcrumb",
-    "accounts": "Konten"
+    "accounts": "Konten",
+    "logs": "Logs"
   },
   "advisories": {
     "title": "Sicherheitsmeldungen",
@@ -1429,5 +1430,35 @@
     "wrongPassword": "Das Passwort ist nicht korrekt.",
     "otherAccount": "Dieser Passkey gehört zu einem anderen Konto.",
     "done": "Bestätigt. Sie können die Aktion jetzt wiederholen."
+  },
+  "logs": {
+    "file": "Logdatei",
+    "search": "Geladene Zeilen durchsuchen ...",
+    "message": "Meldung",
+    "context": "Kontext",
+    "extra": "Extra",
+    "moreLines": "Folgezeilen",
+    "copy": "Eintrag kopieren",
+    "copied": "Logeintrag kopiert",
+    "truncated": "Dieser Eintrag ist sehr lang und wurde gekürzt.",
+    "loadOlder": "Ältere Zeilen laden",
+    "loadedLines": "{count} Zeile geladen. | {count} Zeilen geladen.",
+    "notStored": "Live aus dem Shop gelesen, nicht in Shopmon gespeichert.",
+    "loadFailed": "Die Logs konnten nicht geladen werden",
+    "noFiles": "Der Shop hat keine Logdateien",
+    "emptyFile": "Diese Logdatei ist leer",
+    "noMatch": "Keine geladene Zeile passt",
+    "noMatchHint": "Die Suche umfasst nur geladene Zeilen. Laden Sie ältere Zeilen, um weiter zurückzusuchen.",
+    "forbidden": "Nur Eigentümer und Administratoren können Logs lesen",
+    "forbiddenHint": "Logs können personenbezogene Daten enthalten. Wenden Sie sich an einen Eigentümer oder Administrator dieser Organisation.",
+    "unsupported": "Zum Lesen der Logs wird FroshTools benötigt",
+    "unsupportedHint": "Installieren und aktivieren Sie das Plugin FroshTools in diesem Shop und prüfen Sie es dann erneut.",
+    "missingPrivilege": "Die Integration darf noch keine Logs lesen",
+    "missingPrivilegeHint": "Fügen Sie diese Berechtigung in der Shopware-Administration der Rolle der Shopmon-Integration hinzu und prüfen Sie es dann erneut.",
+    "getFroshTools": "FroshTools holen",
+    "checkAgain": "Erneut prüfen",
+    "level": "Level",
+    "allLevels": "Alle Level",
+    "errorAndAbove": "Error und höher"
   }
 }
