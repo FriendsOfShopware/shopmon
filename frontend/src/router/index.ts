@@ -1,17 +1,49 @@
 import type { RouteLocationNormalized, Router } from "vue-router";
 
 import { useReturnUrl } from "@/composables/useReturnUrl";
-import { useSession, fetchSession } from "@/composables/useSession";
+import { useSession, fetchSession, hasCachedSession } from "@/composables/useSession";
 import { useInstanceConfig } from "@/composables/useInstanceConfig";
-import { setToken } from "@/helpers/api";
+import { getToken, setToken } from "@/helpers/api";
+import { fetchAccountEnvironments } from "@/composables/useAccountEnvironments";
+import { fetchAccountShops } from "@/composables/useAccountShops";
 import { exchangeCode } from "@/api/generated";
 
 export { routes } from "./routes";
 
-let initialSessionLoaded = false;
+let initialLoad: Promise<void> | null = null;
+
+const publicPages = [
+  "home",
+  "privacy",
+  "imprint",
+  "not-found",
+  "account.login",
+  "account.register",
+  "account.confirm",
+  "account.forgot.password",
+  "account.forgot.password.confirm",
+  "auth.callback",
+  "auth.sso.callback",
+  "account.advisories.list",
+  "account.advisories.detail",
+];
+
+// Starts downloading the lazy route chunks of `to` so they load in parallel
+// with the session check instead of after it (one round trip less).
+export function preloadRouteComponents(to: Pick<RouteLocationNormalized, "matched">) {
+  for (const record of to.matched) {
+    for (const component of Object.values(record.components ?? {})) {
+      if (typeof component === "function" && !("__vccOpts" in component)) {
+        void (component as () => Promise<unknown>)().catch(() => {});
+      }
+    }
+  }
+}
 
 export function setupRouterGuards(router: Router) {
   router.beforeEach(async (to: RouteLocationNormalized) => {
+    preloadRouteComponents(to);
+
     // Handle OAuth/SSO callback code — exchange for token
     if (to.query.code && !to.query.state) {
       const { data } = await exchangeCode({
@@ -27,33 +59,41 @@ export function setupRouterGuards(router: Router) {
 
     const { session, loading } = useSession();
 
-    // On first navigation, load session and instance config in parallel
-    if (!initialSessionLoaded) {
+    // On first navigation, load session and instance config in parallel.
+    // A session and config from the cache let the page render at once; they
+    // are revalidated in the background, and a revoked session then sends the
+    // user to the login page.
+    initialLoad ??= (() => {
       const { load: loadConfig } = useInstanceConfig();
       const promises: Promise<unknown>[] = [loadConfig()];
-      if (loading.value) {
+      if (hasCachedSession()) {
+        void fetchSession().then((fresh) => {
+          const current = router.currentRoute.value;
+          if (!fresh && !publicPages.includes(current.name as string)) {
+            useReturnUrl().setReturnUrl(current.fullPath);
+            void router.replace({ name: "account.login" });
+          }
+        });
+      } else if (loading.value) {
         promises.push(fetchSession());
       }
-      await Promise.all(promises);
-      initialSessionLoaded = true;
-    }
+      // The sidebar and most pages need these lists; with a token, request
+      // them alongside the session instead of after the layout mounts.
+      if (getToken() && !publicPages.includes(to.name as string)) {
+        void fetchAccountShops();
+        void fetchAccountEnvironments();
+      }
+      return Promise.all(promises).then(
+        () => undefined,
+        (err) => {
+          initialLoad = null; // retry on the next navigation
+          throw err;
+        },
+      );
+    })();
+    await initialLoad;
 
     // redirect to the login page if not logged in and trying to access a restricted page
-    const publicPages = [
-      "home",
-      "privacy",
-      "imprint",
-      "not-found",
-      "account.login",
-      "account.register",
-      "account.confirm",
-      "account.forgot.password",
-      "account.forgot.password.confirm",
-      "auth.callback",
-      "auth.sso.callback",
-      "account.advisories.list",
-      "account.advisories.detail",
-    ];
     const authRequired = !publicPages.includes(to.name as string);
     const { setReturnUrl } = useReturnUrl();
 

@@ -24,6 +24,7 @@ vi.mock("@/composables/useSession", () => ({
     loading: ref(false),
   }),
   fetchSession: vi.fn().mockResolvedValue(null),
+  hasCachedSession: () => false,
 }));
 
 vi.mock("@/composables/useInstanceConfig", () => ({

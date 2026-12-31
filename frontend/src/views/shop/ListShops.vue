@@ -91,21 +91,19 @@ import StatusIcon from "@/components/StatusIcon.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import IconFolder from "~icons/fa6-solid/folder";
-import { getAccountShops, type AccountEnvironment, type AccountShop } from "@/api/generated";
-import { ref } from "vue";
+import { computed } from "vue";
+import type { AccountShop } from "@/api/generated";
 import { useAccountEnvironments } from "@/composables/useAccountEnvironments";
+import { useAccountShops } from "@/composables/useAccountShops";
+import { useEnvironmentLookup } from "@/composables/useEnvironmentLookup";
 
-const loading = ref(true);
+// Shared with the sidebar: one request, and the cached list shows at once.
+const { shops, loaded, fetchAccountShops } = useAccountShops();
+// Revalidate on every visit, like the page's own request did before.
+void fetchAccountShops();
 const { environments } = useAccountEnvironments();
-const shops = ref<AccountShop[]>([]);
-
-function defaultEnv(shop: AccountShop): AccountEnvironment | undefined {
-  return environments.value.find((e) => e.id === shop.defaultEnvironmentId);
-}
-
-function envCount(shop: AccountShop): number {
-  return environments.value.filter((e) => e.shopId === shop.id).length;
-}
+const { defaultEnv, envCount } = useEnvironmentLookup(environments);
+const loading = computed(() => !loaded.value);
 
 function shopLink(shop: AccountShop) {
   // A shop without a default environment (e.g. its last environment was deleted)
@@ -118,12 +116,4 @@ function shopLink(shop: AccountShop) {
     params: { environmentId: shop.defaultEnvironmentId },
   };
 }
-
-getAccountShops()
-  .then((shopsRes) => {
-    if (shopsRes.data) shops.value = shopsRes.data;
-  })
-  .finally(() => {
-    loading.value = false;
-  });
 </script>

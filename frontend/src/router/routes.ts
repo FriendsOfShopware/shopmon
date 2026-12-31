@@ -1,9 +1,11 @@
 import type { RouteRecordRaw } from "vue-router";
 
-import AppLayout from "@/layouts/AppLayout.vue";
-import LoginLayout from "@/layouts/LoginLayout.vue";
-import DefaultLayout from "@/layouts/DefaultLayout.vue";
-import EnvironmentDetailLayout from "@/layouts/EnvironmentDetailLayout.vue";
+// Layouts load lazily so each page's entry download carries only its own
+// layout (the public pages skip the sidebar and the environment layout).
+const AppLayout = () => import("@/layouts/AppLayout.vue");
+const LoginLayout = () => import("@/layouts/LoginLayout.vue");
+const DefaultLayout = () => import("@/layouts/DefaultLayout.vue");
+const EnvironmentDetailLayout = () => import("@/layouts/EnvironmentDetailLayout.vue");
 import adminRoutes from "@/router/admin";
 
 import FaShop from "~icons/fa6-solid/shop";
