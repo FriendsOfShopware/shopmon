@@ -258,6 +258,44 @@ describe("EditEnvironment", () => {
     expect(mockFetchEnvironments).toHaveBeenCalledOnce();
   });
 
+  it("asks for the client secret before saving a new shop URL", async () => {
+    const wrapper = mountComponent();
+    await flushPromises();
+    await wrapper.find('input[name="shopUrl"]').setValue("https://other.shop");
+    await wrapper.find('input[name="clientSecret"]').setValue("");
+    await wrapper.find("form").trigger("submit");
+    await vi.waitFor(
+      () =>
+        expect(wrapper.text()).toContain(
+          "Enter the client secret again to change the shop URL or client ID",
+        ),
+      { interval: 5 },
+    );
+    expect(updateEnvironment).not.toHaveBeenCalled();
+  });
+
+  it("sends a new shop URL together with the client secret", async () => {
+    vi.mocked(updateEnvironment).mockResolvedValue({
+      data: undefined,
+      error: undefined,
+      response: new Response(null, { status: 204 }),
+    });
+    const wrapper = mountComponent();
+    await flushPromises();
+    await wrapper.find('input[name="shopUrl"]').setValue("https://other.shop/");
+    await wrapper.find('input[name="clientSecret"]').setValue("new-secret");
+    await wrapper.find("form").trigger("submit");
+    await vi.waitFor(() => expect(mockPush).toHaveBeenCalled(), { interval: 5 });
+    expect(updateEnvironment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({
+          shopUrl: "https://other.shop",
+          clientSecret: "new-secret",
+        }),
+      }),
+    );
+  });
+
   it("shows deletion errors and stays on the edit screen", async () => {
     vi.mocked(deleteEnvironment).mockResolvedValue({
       data: undefined,

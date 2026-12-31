@@ -324,6 +324,56 @@ func TestUpdateEnvironmentValidatesAndEncryptsNewSecret(t *testing.T) {
 	assert.Equal(t, 1, repository.updateEnvironmentCalls)
 }
 
+func TestUpdateEnvironmentRequiresSecretForNewTarget(t *testing.T) {
+	newURL := "https://attacker.example.com"
+	sameURL := "https://old.example.com/"
+	newClientID := "other-client"
+	sameClientID := "old-client"
+	empty := ""
+
+	cases := map[string]UpdateEnvironmentCommand{
+		"new URL":               {URL: &newURL},
+		"new client ID":         {ClientID: &newClientID},
+		"new URL, empty secret": {URL: &newURL, ClientSecret: &empty},
+		"new client ID and URL": {URL: &newURL, ClientID: &newClientID},
+	}
+	for name, cmd := range cases {
+		t.Run(name, func(t *testing.T) {
+			repository := &stubRepository{environment: Environment{
+				ID: 20, OrganizationID: "org-1", ShopID: 10,
+				URL: "https://old.example.com", ClientID: "old-client", EncryptedClientSecret: "old-encrypted",
+			}}
+			gateway := &stubEnvironmentGateway{}
+			service := NewService(repository, &stubAuthorizer{member: true}, gateway, &stubJobDispatcher{}, nil)
+			cmd.UserID, cmd.EnvironmentID, cmd.ShopID = "user-1", 20, 10
+
+			err := service.UpdateEnvironment(t.Context(), cmd)
+
+			require.ErrorIs(t, err, ErrClientSecretRequired)
+			assert.Equal(t, 0, repository.updateEnvironmentCalls)
+			assert.Equal(t, ConnectionCredentials{}, gateway.credentials, "no connection may be attempted")
+		})
+	}
+
+	t.Run("unchanged target keeps stored secret", func(t *testing.T) {
+		repository := &stubRepository{environment: Environment{
+			ID: 20, OrganizationID: "org-1", ShopID: 10,
+			URL: "https://old.example.com", ClientID: "old-client", EncryptedClientSecret: "old-encrypted",
+		}}
+		service := NewService(repository, &stubAuthorizer{member: true}, &stubEnvironmentGateway{}, &stubJobDispatcher{}, nil)
+		name := "Renamed"
+
+		err := service.UpdateEnvironment(t.Context(), UpdateEnvironmentCommand{
+			UserID: "user-1", EnvironmentID: 20, ShopID: 10,
+			Name: &name, URL: &sameURL, ClientID: &sameClientID,
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, "old-encrypted", repository.updatedEnvironment.EncryptedClientSecret)
+		assert.Equal(t, 1, repository.updateEnvironmentCalls)
+	})
+}
+
 func TestDeleteShopRejectsExistingEnvironments(t *testing.T) {
 	repository := &stubRepository{
 		shop:                 Shop{ID: 10, OrganizationID: "org-1"},

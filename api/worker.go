@@ -21,6 +21,7 @@ import (
 	monitoringscrape "github.com/friendsofshopware/shopmon/api/internal/monitoring/scrape"
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring/sitespeed"
 	"github.com/friendsofshopware/shopmon/api/internal/notify"
+	"github.com/friendsofshopware/shopmon/api/internal/shopware"
 	"github.com/friendsofshopware/shopmon/api/internal/shopwarepackages"
 	"github.com/friendsofshopware/shopmon/api/internal/telemetry"
 	goqueue "github.com/shyim/go-queue"
@@ -41,6 +42,7 @@ func runWorker(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	shopware.AllowPrivateNetworks(cfg.AllowPrivateShopURLs)
 
 	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
