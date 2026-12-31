@@ -53,7 +53,9 @@ type AccountRepository interface {
 	EmailExists(ctx context.Context, email string) (bool, error)
 	UpdateEmail(ctx context.Context, userID, email string) error
 	UpdateName(ctx context.Context, userID, name string) error
-	UpdatePassword(ctx context.Context, userID, passwordHash string) error
+	// UpdatePassword changes the password and ends every other session of the
+	// user, keeping keepSessionID.
+	UpdatePassword(ctx context.Context, userID, keepSessionID, passwordHash string) error
 	DeleteUser(ctx context.Context, userID string) error
 }
 
@@ -159,6 +161,8 @@ func (s *AccountService) UpdateName(ctx context.Context, userID, name string) er
 
 type ChangePasswordCommand struct {
 	UserID          string
+	// SessionID is the session making the change; it stays signed in.
+	SessionID       string
 	CurrentPassword string
 	NewPassword     string
 }
@@ -178,7 +182,7 @@ func (s *AccountService) ChangePassword(ctx context.Context, command ChangePassw
 	if err != nil {
 		return fmt.Errorf("hash new password: %w", err)
 	}
-	if err := s.repository.UpdatePassword(ctx, command.UserID, string(newHash)); err != nil {
+	if err := s.repository.UpdatePassword(ctx, command.UserID, command.SessionID, string(newHash)); err != nil {
 		return fmt.Errorf("update user password: %w", err)
 	}
 	return nil

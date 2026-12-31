@@ -314,10 +314,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 		r.ServeHTTP(w, req)
 	})
 
-	srv := &http.Server{
-		Addr:    cfg.ListenAddr,
-		Handler: handler,
-	}
+	srv := newHTTPServer(cfg.ListenAddr, handler)
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -339,4 +336,20 @@ func runServer(cmd *cobra.Command, args []string) error {
 	defer cancel()
 
 	return srv.Shutdown(shutdownCtx)
+}
+
+// newHTTPServer bounds how long a client may take to send a request and how
+// long idle keep-alive connections stay open, so slow or stalled clients
+// cannot hold connections indefinitely. WriteTimeout is generous because
+// some API calls wait on shops or the Shopware account API.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      5 * time.Minute,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
 }
