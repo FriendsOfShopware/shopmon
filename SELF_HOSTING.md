@@ -236,6 +236,19 @@ Required only if you use the deployment tracking feature.
 |---|---|---|
 | `DEPLOYMENT_SCRAPE_DELAY` | `5m` | How long to wait after a deployment is recorded before re-scraping the environment. Accepts a Go duration (e.g. `30s`, `5m`, `2m30s`). Gives post-deploy tasks (theme compile, indexing, cache warming) time to settle. Set to `0` to scrape immediately. |
 
+### Uptime checks
+
+The worker checks every environment's Shopware API health endpoint (`<shop URL>/api/_info/health-check`) on a fixed interval. Checks run in a loop inside the worker, not through the job queue, and several worker replicas share the work without extra settings. A failed check is repeated after 15 seconds, and an environment only counts as down after 3 failures in a row. Failures do not count while the worker is more than 2 minutes behind schedule, within `DEPLOYMENT_SCRAPE_DELAY` after a recorded deployment, or while most canary URLs are unreachable too (then Shopmon's own network is the problem). Checks use the same network guard as other shop requests, so `ALLOW_PRIVATE_SHOP_URLS` applies. The worker needs direct outbound access to shops; proxy settings are ignored.
+
+| Variable | Default | Description |
+|---|---|---|
+| `UPTIME_ENABLED` | `true` | Run the uptime check loop in the worker |
+| `UPTIME_INTERVAL` | `5m` | Time between regular checks of one environment (Go duration) |
+| `UPTIME_MAX_CONCURRENT` | `50` | Checks in flight per worker |
+| `UPTIME_CANARY_URLS` | Google, Cloudflare, shopware.com | Comma-separated outside URLs checked when a shop check fails. Any HTTP response counts as reachable. Set to `off` to disable |
+
+The worker exports `shopmon.uptime.check` (outcome `ok`, `error`, `skipped`), `shopmon.uptime.transition` (`down`, `up`) and `shopmon.uptime.lag` (seconds the oldest due check is behind). Alert on a lag above 2 minutes.
+
 ### Observability (OpenTelemetry)
 
 | Variable | Default | Description |

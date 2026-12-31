@@ -197,3 +197,31 @@ func TestSecretHTTPClientDoesNotTraceCredentialURLs(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "blocked connection")
 }
+
+func TestDialVettedFallsBackToNextAddress(t *testing.T) {
+	ips := []net.IPAddr{{IP: net.ParseIP("2001:db8::1")}, {IP: net.ParseIP("192.0.2.10")}}
+	var dialed []string
+	server, client := net.Pipe()
+	defer func() { _ = server.Close() }()
+
+	conn, err := dialVetted(context.Background(), func(_ context.Context, _, addr string) (net.Conn, error) {
+		dialed = append(dialed, addr)
+		if strings.HasPrefix(addr, "[2001:db8::1]") {
+			return nil, &net.OpError{Op: "dial", Err: assert.AnError}
+		}
+		return client, nil
+	}, "tcp", ips, "443")
+
+	require.NoError(t, err)
+	assert.Same(t, client, conn)
+	assert.Equal(t, []string{"[2001:db8::1]:443", "192.0.2.10:443"}, dialed)
+}
+
+func TestDialVettedReturnsLastErrorWhenAllFail(t *testing.T) {
+	ips := []net.IPAddr{{IP: net.ParseIP("192.0.2.10")}, {IP: net.ParseIP("192.0.2.11")}}
+	_, err := dialVetted(context.Background(), func(_ context.Context, _, addr string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Addr: &net.TCPAddr{IP: net.ParseIP(strings.Split(addr, ":")[0])}, Err: assert.AnError}
+	}, "tcp", ips, "443")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "192.0.2.11")
+}

@@ -350,6 +350,7 @@ import { ref, computed, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { useAlert } from "@/composables/useAlert";
 import { sumChanges } from "@/helpers/changelogSummary";
+import { uptimeSummary } from "@/helpers/uptime";
 import { useI18n } from "vue-i18n";
 
 import { Button } from "@/components/ui/button";
@@ -419,6 +420,8 @@ const statusBg = computed(() => {
   }
 });
 
+const uptimeSummaryText = computed(() => uptimeSummary(environment.value?.uptime, t));
+
 // Info grid items
 const infoItems = computed(() => {
   if (!environment.value) return [];
@@ -430,6 +433,7 @@ const infoItems = computed(() => {
       label: t("shopDetail.lastCheckedAt"),
       value: formatDateTime(environment.value.lastScrapedAt),
     },
+    { label: t("shopDetail.uptime"), value: uptimeSummaryText.value },
     {
       label: t("shopDetail.lastShopUpdate"),
       value: environment.value.lastChangelog?.date
