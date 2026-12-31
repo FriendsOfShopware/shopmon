@@ -78,6 +78,17 @@ func Compare(a, b string) int {
 	return va.Compare(vb)
 }
 
+// IsNewer reports whether available is a later version than installed. Versions
+// that cannot be parsed never count as newer, unlike with Compare.
+func IsNewer(installed, available string) bool {
+	from, errFrom := goversion.NewVersion(normalizeVersion(installed))
+	to, errTo := goversion.NewVersion(normalizeVersion(available))
+	if errFrom != nil || errTo != nil {
+		return false
+	}
+	return to.Compare(from) > 0
+}
+
 // Satisfies reports whether version matches a Composer constraint string
 // (e.g. ">=6.7.0.0,<6.7.10.1" or "<6.6.10.18|>=6.7.0.0,<6.7.10.1").
 // Invalid version or constraint strings return false with a non-nil error.

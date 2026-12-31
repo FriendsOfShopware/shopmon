@@ -390,6 +390,53 @@ type AccountChangelog struct {
 	OldShopwareVersion *string         `json:"oldShopwareVersion"`
 }
 
+// AccountDashboard holds the dashboard widgets that need data across shops.
+// Everything but ExtensionUpdates looks at each shop's default environment.
+type AccountDashboard struct {
+	Attention  []DashboardAttentionItem `json:"attention"`
+	Advisories []DashboardAdvisory      `json:"advisories"`
+
+	// AttentionTotal Number of open problems, which can exceed the returned list.
+	AttentionTotal int `json:"attentionTotal"`
+
+	// AdvisoriesTotal Number of open advisories, which can exceed the returned list.
+	AdvisoriesTotal int `json:"advisoriesTotal"`
+
+	// ExtensionUpdates Number of extensions with an update in any environment.
+	ExtensionUpdates int `json:"extensionUpdates"`
+
+	// StatusHistory One entry per UTC day, oldest first, ending today.
+	StatusHistory []DashboardStatusDay `json:"statusHistory"`
+}
+
+// DashboardAttentionItem is one problem and the environments that have it.
+type DashboardAttentionItem struct {
+	Kind           string         `json:"kind" enum:"check,tasks,accounts" doc:"tasks and accounts group all overdue tasks and all account findings"`
+	CheckId        string         `json:"checkId"`
+	Level          string         `json:"level" enum:"red,yellow"`
+	Message        string         `json:"message"`
+	MessageKey     *string        `json:"messageKey"`
+	Params         map[string]any `json:"params"`
+	EnvironmentIds []int          `json:"environmentIds"`
+}
+
+// DashboardAdvisory is an open security advisory and the environments it affects.
+type DashboardAdvisory struct {
+	Id             string  `json:"id"`
+	Title          string  `json:"title"`
+	Cve            *string `json:"cve"`
+	Severity       *string `json:"severity"`
+	EnvironmentIds []int   `json:"environmentIds"`
+}
+
+// DashboardStatusDay counts environments by their worst status on that day.
+type DashboardStatusDay struct {
+	Date   string `json:"date" format:"date"`
+	Green  int    `json:"green"`
+	Yellow int    `json:"yellow"`
+	Red    int    `json:"red"`
+}
+
 // AccountEnvironment defines model for AccountEnvironment.
 type AccountEnvironment struct {
 	Favicon          *string    `json:"favicon"`

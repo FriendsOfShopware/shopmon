@@ -71,6 +71,15 @@ func registerAccount(api huma.API, h *Handler) {
 	}, h.GetAccountShops)
 
 	huma.Register(api, huma.Operation{
+		OperationID: "getAccountDashboard",
+		Method:      http.MethodGet,
+		Path:        "/account/dashboard",
+		Summary:     "Get problems, advisories and status history across the organization's shops",
+		Tags:        []string{"Account"},
+		Errors:      []int{http.StatusUnauthorized},
+	}, h.GetAccountDashboard)
+
+	huma.Register(api, huma.Operation{
 		OperationID: "getAccountChangelogs",
 		Method:      http.MethodGet,
 		Path:        "/account/changelogs",
