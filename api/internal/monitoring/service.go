@@ -520,11 +520,15 @@ func (s *Service) RescheduleTask(ctx context.Context, userID string, environment
 }
 
 func (s *Service) UpdateSitespeedSettings(ctx context.Context, userID string, environmentID int32, enabled bool, urls []string) error {
-	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {
+	environment, err := s.authorizedEnvironment(ctx, userID, environmentID)
+	if err != nil {
 		return err
 	}
 	normalized, err := sitespeed.NormalizeURLs(urls)
 	if err != nil {
+		return err
+	}
+	if err := sitespeed.RestrictToShop(normalized, environment.URL); err != nil {
 		return err
 	}
 	urls = normalized

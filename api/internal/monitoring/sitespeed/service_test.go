@@ -117,3 +117,49 @@ func TestSitespeedConnectionFailuresRemainRetryable(t *testing.T) {
 		assert.Zero(t, repo.inserted)
 	}
 }
+
+func TestSameSite(t *testing.T) {
+	shop := "https://www.shop.de"
+	for value, want := range map[string]bool{
+		"https://www.shop.de/checkout":  true,
+		"https://shop.de/":              true,
+		"https://cdn.shop.de/landing":   true,
+		"https://WWW.SHOP.DE/":          true,
+		"https://shop.at/":              false,
+		"https://attacker.example.com/": false,
+		"https://shop.de.evil.com/":     false,
+		"http://169.254.169.254/":       false,
+		"not a url":                     false,
+	} {
+		assert.Equal(t, want, SameSite(value, shop), value)
+	}
+	// Single-label and IP shop hosts only match themselves.
+	assert.True(t, SameSite("http://localhost:3889/p", "http://localhost:3889"))
+	assert.False(t, SameSite("http://other/", "http://localhost:3889"))
+	assert.True(t, SameSite("http://10.0.0.5/p", "http://10.0.0.5"))
+	assert.False(t, SameSite("http://10.0.0.6/", "http://10.0.0.5"))
+
+	require.NoError(t, RestrictToShop([]string{"https://shop.de/a"}, shop))
+	err := RestrictToShop([]string{"https://shop.de/a", "https://attacker.example.com"}, shop)
+	require.ErrorIs(t, err, ErrURLOutsideShop)
+	assert.Contains(t, err.Error(), "entry 2")
+}
+
+func TestSitespeedSkipsStoredURLsOutsideTheShop(t *testing.T) {
+	var sent []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			URLs []string `json:"urls"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		sent = body.URLs
+		_, _ = w.Write([]byte(`{"ttfb":1}`))
+	}))
+	defer upstream.Close()
+	raw := json.RawMessage(`["https://example.com/a","https://attacker.example.net/b"]`)
+	repo := &repositoryStub{environments: []queries.GetEnvironmentsWithSitespeedEnabledRow{{ID: 1, Url: "https://example.com", SitespeedUrls: raw}}}
+
+	require.NoError(t, NewService(repo, &config.Config{SitespeedEndpoint: upstream.URL, SitespeedAPIKey: "secret"}).Scrape(context.Background(), 1))
+
+	assert.Equal(t, []string{"https://example.com/a"}, sent)
+}

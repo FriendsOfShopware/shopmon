@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -83,6 +84,18 @@ func (s *Service) scrapeEnvironment(ctx context.Context, env queries.GetEnvironm
 	urls, err = NormalizeURLs(urls)
 	if err != nil {
 		return goqueue.Unrecoverable(err)
+	}
+	// URLs saved before the same-domain rule are skipped rather than sent the
+	// environment token.
+	urls = slices.DeleteFunc(urls, func(u string) bool {
+		if SameSite(u, env.Url) {
+			return false
+		}
+		log.Warn("skipping sitespeed URL outside the shop's domain")
+		return true
+	})
+	if len(urls) == 0 {
+		urls = []string{env.Url}
 	}
 	if _, err := NormalizeURLs([]string{s.cfg.SitespeedEndpoint}); err != nil {
 		return goqueue.Unrecoverable(fmt.Errorf("invalid sitespeed service endpoint"))

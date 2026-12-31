@@ -391,6 +391,8 @@ func (h *Handler) UpdateSitespeedSettings(ctx context.Context, input *updateSite
 		return nil, huma.Error403Forbidden("not a member of this organization")
 	case errors.Is(err, sitespeed.ErrInvalidURL):
 		return nil, huma.Error400BadRequest(sitespeed.ErrInvalidURL.Error())
+	case errors.Is(err, sitespeed.ErrURLOutsideShop):
+		return nil, huma.Error400BadRequest(sitespeed.ErrURLOutsideShop.Error())
 	case err != nil:
 		slog.ErrorContext(ctx, "failed to update sitespeed settings", "environmentID", environmentID, "error", err)
 		return nil, huma.Error500InternalServerError("failed to update sitespeed settings")
