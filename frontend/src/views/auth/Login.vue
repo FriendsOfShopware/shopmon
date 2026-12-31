@@ -269,7 +269,8 @@ async function webauthnLogin() {
     });
 
     if (error) {
-      alert.error((error as { message?: string }).message ?? "Failed to sign in with Passkey");
+      // The server refuses a passkey that was used without a PIN or biometric.
+      alert.error(t("auth.passkeyNeedsVerification"));
       isAuthenticated.value = false;
       return;
     }
@@ -281,7 +282,13 @@ async function webauthnLogin() {
 
     await goToDashboard();
   } catch (e: unknown) {
-    alert.error(e instanceof Error ? e.message : String(e));
+    // Browsers report a cancelled prompt, and a security key that has no PIN
+    // for the required user verification, both as NotAllowedError.
+    if (e instanceof Error && e.name === "NotAllowedError") {
+      alert.error(t("auth.passkeyNeedsVerification"));
+    } else {
+      alert.error(e instanceof Error ? e.message : String(e));
+    }
     isAuthenticated.value = false;
   }
 }
