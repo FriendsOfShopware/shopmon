@@ -103,6 +103,10 @@
       "postQuantumSupported": "HTTPS unterstützt einen Post-Quanten-Schlüsselaustausch ({group}).",
       "postQuantumUnsupported": "Es konnte kein unterstützter Post-Quanten-Schlüsselaustausch für HTTPS ausgehandelt werden. Aktiviere TLS 1.3 mit einer ML-KEM-Gruppe auf deinem Webserver oder CDN."
     },
+    "installer": {
+      "exposed": "Der Shopware Web-Installer ({file}) ist in deinem Shop noch erreichbar. Jeder kann ihn öffnen und eine Installation oder ein Update starten. Lösche die Datei aus dem public-Verzeichnis.",
+      "notFound": "Der Shopware Web-Installer ist nicht erreichbar."
+    },
     "security": {
       "advisory": "{title}",
       "advisoryShopmon": "Shopmon-Meldung: {title} ({id})",
