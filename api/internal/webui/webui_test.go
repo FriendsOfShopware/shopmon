@@ -36,6 +36,18 @@ func TestNewHandlerServesIndexForSPARoutes(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "frontend")
 }
 
+func TestNewHandlerServesIndexForSSOCallbackWithDomainProviderID(t *testing.T) {
+	handler := NewHandler(testFS())
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/auth/sso/callback/sso-example.com?code=x&state=y", nil)
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "frontend")
+}
+
 func TestNewHandlerServesStaticAssets(t *testing.T) {
 	handler := NewHandler(testFS())
 

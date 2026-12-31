@@ -168,7 +168,16 @@ func setCacheHeaders(w http.ResponseWriter, assetPath string) {
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 }
 
+// spaRoutesWithDots are SPA routes whose last segment may contain a dot, such
+// as SSO callbacks for providers named after their domain (sso-example.com).
+var spaRoutesWithDots = []string{"auth/sso/callback/"}
+
 func looksLikeAsset(assetPath string) bool {
+	for _, prefix := range spaRoutesWithDots {
+		if strings.HasPrefix(assetPath, prefix) {
+			return false
+		}
+	}
 	base := path.Base(assetPath)
 	return strings.Contains(base, ".")
 }
