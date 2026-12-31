@@ -3,6 +3,7 @@ import { useAlert } from "@/composables/useAlert";
 import { useI18n } from "vue-i18n";
 import { getToken } from "@/helpers/api";
 import { updateAccountMe } from "@/api/generated";
+import { isLocaleLoaded, loadLocale } from "@/i18n";
 
 const LOCALE_STORAGE_KEY = "shopmon-locale";
 
@@ -11,7 +12,15 @@ export function useLocale() {
   const { error } = useAlert();
 
   function setLocale(lang: string, persist = true) {
-    locale.value = lang;
+    // Messages for a locale other than English load on first use; the switch
+    // happens once they are in, so the page never shows missing keys.
+    if (isLocaleLoaded(lang)) {
+      locale.value = lang;
+    } else {
+      void loadLocale(lang).then(() => {
+        locale.value = lang;
+      });
+    }
     if (!import.meta.env.SSR) {
       localStorage.setItem(LOCALE_STORAGE_KEY, lang);
       document.documentElement.lang = lang;

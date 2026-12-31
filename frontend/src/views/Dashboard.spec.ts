@@ -103,8 +103,8 @@ vi.mock("@/api/generated", async (importOriginal) => ({
 }));
 
 // Mock changelog helper
-vi.mock("@/helpers/changelog", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/helpers/changelog")>()),
+vi.mock("@/helpers/changelogSummary", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/changelogSummary")>()),
   sumChanges: (row: any) => row.extensions?.length ?? 0,
 }));
 

@@ -567,6 +567,34 @@ func TestUpdateEnvironment(t *testing.T) {
 	assert.Equal(t, 10, environment.TaskGraceMinutes, "an update that omits the field keeps the default grace period")
 }
 
+func TestUpdateEnvironmentURLRequiresClientSecret(t *testing.T) {
+	env := testutil.Setup(t)
+	token := env.SeedUser(t, "user-1", "Test User", "test@example.com", "user")
+	env.SeedOrganization(t, "org-1", "Test Org", "test-org", "user-1")
+	shopID := env.SeedShop(t, "org-1", "Test Shop")
+	environmentID := env.SeedEnvironment(t, "org-1", shopID, "Env", "https://old.example.com")
+
+	newURL := "https://other.example.com"
+	body, _ := json.Marshal(api.UpdateEnvironmentRequest{ShopUrl: &newURL, ShopId: shopID})
+	req := testutil.NewRequest(t, "PATCH", fmt.Sprintf("%s/api/environments/%d", env.Server.URL, environmentID), bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	req = testutil.NewRequest(t, "GET", fmt.Sprintf("%s/api/environments/%d", env.Server.URL, environmentID), nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err = http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var environment api.EnvironmentDetail
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&environment))
+	assert.Equal(t, "https://old.example.com", environment.Url)
+}
+
 func TestUpdateEnvironmentTaskGrace(t *testing.T) {
 	env := testutil.Setup(t)
 	token := env.SeedUser(t, "user-1", "Test User", "test@example.com", "user")

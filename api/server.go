@@ -57,6 +57,7 @@ import (
 	adminread "github.com/friendsofshopware/shopmon/api/internal/readmodel/admin"
 	advisoryread "github.com/friendsofshopware/shopmon/api/internal/readmodel/advisory"
 	environmentread "github.com/friendsofshopware/shopmon/api/internal/readmodel/environment"
+	"github.com/friendsofshopware/shopmon/api/internal/shopware"
 	"github.com/friendsofshopware/shopmon/api/internal/shopwareaccount"
 	"github.com/friendsofshopware/shopmon/api/internal/storage"
 	"github.com/friendsofshopware/shopmon/api/internal/suppression"
@@ -82,6 +83,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	shopware.AllowPrivateNetworks(cfg.AllowPrivateShopURLs)
 
 	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -312,10 +314,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 		r.ServeHTTP(w, req)
 	})
 
-	srv := &http.Server{
-		Addr:    cfg.ListenAddr,
-		Handler: handler,
-	}
+	srv := newHTTPServer(cfg.ListenAddr, handler)
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -337,4 +336,20 @@ func runServer(cmd *cobra.Command, args []string) error {
 	defer cancel()
 
 	return srv.Shutdown(shutdownCtx)
+}
+
+// newHTTPServer bounds how long a client may take to send a request and how
+// long idle keep-alive connections stay open, so slow or stalled clients
+// cannot hold connections indefinitely. WriteTimeout is generous because
+// some API calls wait on shops or the Shopware account API.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      5 * time.Minute,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
 }

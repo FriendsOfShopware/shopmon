@@ -58,7 +58,7 @@ import { toTypedSchema } from "@/helpers/toTypedSchema";
 import { useForm } from "vee-validate";
 import { watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { z } from "zod";
+import * as z from "zod/mini";
 
 const { t } = useI18n();
 

@@ -209,9 +209,10 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, nextTick, computed } from "vue";
 import type { Ref } from "vue";
-import { Chart, registerables } from "chart.js";
+import { TimeScale } from "chart.js";
+import { Chart } from "@/helpers/chart";
 import annotationPlugin from "chartjs-plugin-annotation";
-import "chartjs-adapter-date-fns";
+import "@/helpers/chartTimeAdapter";
 import { formatDateTime } from "@/helpers/formatter";
 import { rollingMedian } from "@/helpers/statistics";
 import { useEnvironmentDetail } from "@/composables/useEnvironmentDetail";
@@ -233,7 +234,7 @@ import DataTable from "@/components/layout/DataTable.vue";
 const { t } = useI18n();
 const { environment } = useEnvironmentDetail();
 
-Chart.register(...registerables, annotationPlugin);
+Chart.register(TimeScale, annotationPlugin);
 
 const showSitespeedData = computed(
   () => environment.value?.sitespeedEnabled && (environment.value?.sitespeeds?.length ?? 0) > 0,

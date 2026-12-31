@@ -13,6 +13,11 @@ import (
 // SessionLifetime is the validity window granted to a regular session token.
 const SessionLifetime = 30 * 24 * time.Hour
 
+// MaxSessionAge caps how long one session can be kept alive by activity. Past
+// it the session is no longer extended and expires at its current expiry, so
+// the user signs in again at least this often.
+const MaxSessionAge = 90 * 24 * time.Hour
+
 // ErrUserBanned reports that a valid session belongs to a currently banned user.
 var ErrUserBanned = errors.New("user is banned")
 
@@ -65,7 +70,10 @@ func (a *SessionAuthenticator) Authenticate(ctx context.Context, token string) (
 	principal := record.Principal
 
 	if principal.Session.ImpersonatedBy == nil && principal.Session.ExpiresAt.Sub(now) < SessionLifetime/2 {
-		newExpiry := now.Add(SessionLifetime)
+		newExpiry := extendedExpiry(now, principal.Session.Age)
+		if !newExpiry.After(principal.Session.ExpiresAt) {
+			return &principal, nil
+		}
 		if err := a.sessions.RefreshExpiry(ctx, principal.Session.ID, newExpiry); err != nil {
 			slog.ErrorContext(ctx, "failed to refresh session expiry", "sessionID", principal.Session.ID, "error", err)
 		} else {
@@ -74,4 +82,14 @@ func (a *SessionAuthenticator) Authenticate(ctx context.Context, token string) (
 	}
 
 	return &principal, nil
+}
+
+// extendedExpiry is the sliding expiry for an active session of the given age,
+// never later than MaxSessionAge after the session was created.
+func extendedExpiry(now time.Time, age time.Duration) time.Time {
+	expiry := now.Add(SessionLifetime)
+	if limit := now.Add(MaxSessionAge - age); limit.Before(expiry) {
+		return limit
+	}
+	return expiry
 }

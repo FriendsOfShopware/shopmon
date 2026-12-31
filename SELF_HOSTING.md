@@ -189,6 +189,14 @@ When not set, the packages token management UI and documentation section are hid
 
 When enabled, the registration page is blocked, the "Create account" link is hidden from the login page, and the API returns 403 on sign-up attempts. Useful when you want to restrict access to invited users only.
 
+#### Private shop addresses
+
+| Variable | Default | Description |
+|---|---|---|
+| `ALLOW_PRIVATE_SHOP_URLS` | `false` | Set to `true` to allow shop URLs that resolve to loopback, private or other non-public addresses |
+
+By default Shopmon only connects to shops on public addresses, the same rule it applies to webhooks and SSO providers. Turn this on if you monitor shops on an internal network (for example `http://shop.internal` or a Docker service name). Leave it off when people you don't fully trust can add shops, because it lets shop URLs reach services inside your network.
+
 ### Background Job Queue
 
 Background jobs run on PostgreSQL by default — no extra infrastructure needed. If you already operate a message broker, or want the queue off your database, switch the transport to AMQP (RabbitMQ or LavinMQ).

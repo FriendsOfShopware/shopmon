@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/friendsofshopware/shopmon/api/internal/access"
 	"github.com/friendsofshopware/shopmon/api/internal/apirouter"
 	"github.com/friendsofshopware/shopmon/api/internal/audit"
 	auditpostgres "github.com/friendsofshopware/shopmon/api/internal/audit/postgres"
@@ -55,6 +56,7 @@ import (
 	adminread "github.com/friendsofshopware/shopmon/api/internal/readmodel/admin"
 	advisoryread "github.com/friendsofshopware/shopmon/api/internal/readmodel/advisory"
 	environmentread "github.com/friendsofshopware/shopmon/api/internal/readmodel/environment"
+	"github.com/friendsofshopware/shopmon/api/internal/shopware"
 	"github.com/friendsofshopware/shopmon/api/internal/shopwareaccount"
 	"github.com/friendsofshopware/shopmon/api/internal/suppression"
 	suppressionpostgres "github.com/friendsofshopware/shopmon/api/internal/suppression/postgres"
@@ -77,6 +79,9 @@ func init() {
 	httputil.SetTestTransportWrapper(func(base http.RoundTripper) http.RoundTripper {
 		return &guardedTransport{guard: guard, base: base}
 	})
+	// Shop mocks run on loopback httptest servers, which production blocks
+	// unless ALLOW_PRIVATE_SHOP_URLS is set.
+	shopware.AllowPrivateNetworks(true)
 }
 
 type outgoingHTTPGuard struct {
@@ -556,7 +561,7 @@ func (e *TestEnv) SeedUser(t *testing.T, id, name, email, role string) string {
 	_, err = e.Pool.Exec(ctx, `
 		INSERT INTO session (id, expires_at, token, created_at, updated_at, user_id)
 		VALUES ($1, $2, $3, $4, $4, $5)
-	`, fmt.Sprintf("session-%s", id), now.Add(24*time.Hour), token, now, id)
+	`, fmt.Sprintf("session-%s", id), now.Add(24*time.Hour), access.HashSessionToken(token), now, id)
 	if err != nil {
 		t.Fatalf("failed to seed session: %v", err)
 	}

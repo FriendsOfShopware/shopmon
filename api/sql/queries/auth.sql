@@ -16,6 +16,17 @@ UPDATE "user" SET email_verified = true, updated_at = NOW() WHERE id = $1;
 -- name: UpdateUserPassword :exec
 UPDATE account SET password = $1, updated_at = NOW() WHERE user_id = $2 AND provider_id = 'credential';
 
+-- name: UpdateUserPasswordAndEndOtherSessions :exec
+-- Changes the credential password and signs out every other session of the
+-- user, keeping only the session that made the change.
+WITH changed_account AS (
+    UPDATE account SET password = sqlc.arg(password), updated_at = NOW()
+    WHERE account.user_id = sqlc.arg(user_id)::text AND account.provider_id = 'credential'
+    RETURNING account.user_id
+)
+DELETE FROM session
+WHERE session.user_id IN (SELECT user_id FROM changed_account) AND session.id <> sqlc.arg(keep_session_id)::text;
+
 -- name: UpdateUserProfile :exec
 UPDATE "user" SET name = $1, image = $2, updated_at = NOW() WHERE id = $3;
 

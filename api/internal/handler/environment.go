@@ -173,6 +173,8 @@ func (h *Handler) UpdateEnvironment(ctx context.Context, input *updateEnvironmen
 		return nil, huma.Error400BadRequest("target shop not found")
 	case errors.Is(err, monitoring.ErrShopOrganizationMismatch):
 		return nil, huma.Error403Forbidden("target shop belongs to a different organization")
+	case errors.Is(err, monitoring.ErrClientSecretRequired):
+		return nil, huma.Error400BadRequest("Enter the client secret again to change the shop URL or client ID")
 	case errors.Is(err, monitoring.ErrInvalidTaskGrace):
 		return nil, huma.Error400BadRequest("taskGraceMinutes must not be negative")
 	case errors.Is(err, monitoring.ErrConnectionFailed):

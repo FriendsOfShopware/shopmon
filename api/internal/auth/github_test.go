@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/friendsofshopware/shopmon/api/internal/access"
 	"github.com/friendsofshopware/shopmon/api/internal/auth"
 	"github.com/friendsofshopware/shopmon/api/internal/config"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
@@ -421,12 +422,12 @@ func TestGithubLink_BoundToInitiatingSession(t *testing.T) {
 				want = http.StatusForbidden
 			case "different session":
 				_, err := env.Pool.Exec(t.Context(), `INSERT INTO session (id, token, user_id, expires_at, created_at, updated_at)
-					VALUES ('second-session', 'second-token', 'local-user', NOW() + INTERVAL '1 day', NOW(), NOW())`)
+					VALUES ('second-session', $1, 'local-user', NOW() + INTERVAL '1 day', NOW(), NOW())`, access.HashSessionToken("second-token"))
 				require.NoError(t, err)
 				callbackToken = "second-token"
 				want = http.StatusForbidden
 			case "revoked session":
-				require.NoError(t, env.Queries.DeleteSession(t.Context(), token))
+				require.NoError(t, env.Queries.DeleteSession(t.Context(), access.HashSessionToken(token)))
 				want = http.StatusUnauthorized
 			case "already linked":
 				want = http.StatusConflict

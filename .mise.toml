@@ -16,6 +16,9 @@ APP_SECRET = "RU8f0yb6JpnyGnzBgovqAYNTaEULP1h1"
 # Frontend
 FRONTEND_URL = "http://localhost:3000"
 
+# Allow the local Docker demo shop (private address) as a shop URL
+ALLOW_PRIVATE_SHOP_URLS = "true"
+
 # SMTP (Mailpit in dev)
 SMTP_HOST = "localhost"
 SMTP_PORT = "1025"

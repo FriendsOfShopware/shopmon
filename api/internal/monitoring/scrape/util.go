@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
-	"github.com/friendsofshopware/shopmon/api/internal/httputil"
+	"github.com/friendsofshopware/shopmon/api/internal/shopware"
 )
 
 // existingExtension is the unified prior state of an extension (store-known or
@@ -171,14 +171,7 @@ func isScheduledTaskOverdue(task shopwareScheduledTask, grace time.Duration) boo
 
 // getFavicon fetches the shop URL and parses the HTML for a favicon link.
 func getFavicon(ctx context.Context, shopURL string) *string {
-	httpClient := httputil.NewHTTPClient(httputil.WithTimeout(10*time.Second), func(c *http.Client) {
-		c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return fmt.Errorf("too many redirects")
-			}
-			return nil
-		}
-	})
+	httpClient := shopware.NewHTTPClient(10 * time.Second)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, shopURL, nil)
 	if err != nil {

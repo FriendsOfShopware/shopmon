@@ -1189,6 +1189,29 @@ func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPassword
 	return err
 }
 
+const updateUserPasswordAndEndOtherSessions = `-- name: UpdateUserPasswordAndEndOtherSessions :exec
+WITH changed_account AS (
+    UPDATE account SET password = $2, updated_at = NOW()
+    WHERE account.user_id = $3::text AND account.provider_id = 'credential'
+    RETURNING account.user_id
+)
+DELETE FROM session
+WHERE session.user_id IN (SELECT user_id FROM changed_account) AND session.id <> $1::text
+`
+
+type UpdateUserPasswordAndEndOtherSessionsParams struct {
+	KeepSessionID string  `json:"keep_session_id"`
+	Password      *string `json:"password"`
+	UserID        string  `json:"user_id"`
+}
+
+// Changes the credential password and signs out every other session of the
+// user, keeping only the session that made the change.
+func (q *Queries) UpdateUserPasswordAndEndOtherSessions(ctx context.Context, arg UpdateUserPasswordAndEndOtherSessionsParams) error {
+	_, err := q.db.Exec(ctx, updateUserPasswordAndEndOtherSessions, arg.KeepSessionID, arg.Password, arg.UserID)
+	return err
+}
+
 const updateUserProfile = `-- name: UpdateUserProfile :exec
 UPDATE "user" SET name = $1, image = $2, updated_at = NOW() WHERE id = $3
 `

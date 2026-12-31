@@ -23,7 +23,9 @@
               </FormItem>
             </FormField>
 
-            <FormField v-slot="{ componentField }" name="organizationId">
+            <!-- The organization switcher in the sidebar already picks the
+                 organization; only ask when no active organization is known. -->
+            <FormField v-if="!activeOrganization" v-slot="{ componentField }" name="organizationId">
               <FormItem>
                 <FormLabel>{{ $t("settings.organization") }}</FormLabel>
                 <Select v-bind="componentField">
@@ -203,11 +205,12 @@ import {
 import PluginConnectionModal from "@/components/modal/PluginConnectionModal.vue";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
-import { z } from "zod";
-import { onMounted, ref, watch } from "vue";
+import * as z from "zod/mini";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { parsePluginData } from "@/helpers/pluginData";
+import { useSession } from "@/composables/useSession";
 
 const { t } = useI18n();
 const { error } = useAlert();
@@ -216,6 +219,12 @@ const route = useRoute();
 
 const organizations = ref<Organization[]>([]);
 const isLoadingOrgs = ref(true);
+const { activeOrganizationId } = useSession();
+
+// The organization selected in the sidebar, if the user is a member of it.
+const activeOrganization = computed(
+  () => organizations.value.find((org) => org.id === activeOrganizationId.value) ?? null,
+);
 
 const showPluginModal = ref(false);
 const pluginBase64 = ref("");
@@ -245,17 +254,30 @@ const isValidUrl = (url: string) => {
 
 const validationSchema = toTypedSchema(
   z.object({
-    name: z.string().min(1, t("validation.shopNameRequired")),
-    description: z.string().optional(),
-    gitUrl: z.string().url(t("validation.urlInvalid")).optional().or(z.literal("")),
-    organizationId: z.string().min(1, t("validation.orgRequired")),
-    environmentName: z.string().min(1, t("validation.environmentNameRequired")),
-    environmentUrl: z
-      .string()
-      .min(1, t("validation.environmentUrlRequired"))
-      .refine((val) => isValidUrl(val), t("validation.environmentUrlInvalid")),
-    clientId: z.string().min(1, t("validation.clientIdRequired")),
-    clientSecret: z.string().min(1, t("validation.clientSecretRequired")),
+    name: z
+      .string({ error: t("validation.shopNameRequired") })
+      .check(z.minLength(1, t("validation.shopNameRequired"))),
+    description: z.optional(z.string()),
+    gitUrl: z.union([
+      z.optional(z.string().check(z.url(t("validation.urlInvalid")))),
+      z.literal(""),
+    ]),
+    organizationId: z
+      .string({ error: t("validation.orgRequired") })
+      .check(z.minLength(1, t("validation.orgRequired"))),
+    environmentName: z
+      .string({ error: t("validation.environmentNameRequired") })
+      .check(z.minLength(1, t("validation.environmentNameRequired"))),
+    environmentUrl: z.string({ error: t("validation.environmentUrlRequired") }).check(
+      z.minLength(1, t("validation.environmentUrlRequired")),
+      z.refine((val) => isValidUrl(val), t("validation.environmentUrlInvalid")),
+    ),
+    clientId: z
+      .string({ error: t("validation.clientIdRequired") })
+      .check(z.minLength(1, t("validation.clientIdRequired"))),
+    clientSecret: z
+      .string({ error: t("validation.clientSecretRequired") })
+      .check(z.minLength(1, t("validation.clientSecretRequired"))),
   }),
 );
 
@@ -273,11 +295,16 @@ const { handleSubmit, isSubmitting, setFieldValue } = useForm({
   },
 });
 
-watch(organizations, (orgs) => {
-  if (orgs.length > 0) {
-    setFieldValue("organizationId", orgs[0].id);
-  }
-});
+watch(
+  [organizations, activeOrganization],
+  ([orgs, active]) => {
+    const org = active ?? orgs[0];
+    if (org) {
+      setFieldValue("organizationId", org.id);
+    }
+  },
+  { immediate: true },
+);
 
 const onSubmit = handleSubmit(async (values) => {
   try {

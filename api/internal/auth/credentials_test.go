@@ -636,3 +636,45 @@ func TestSendVerificationEmail_DoesNotRevealAccountStatus(t *testing.T) {
 	_, sent := env.Mail.Last()
 	assert.False(t, sent)
 }
+
+func TestChangePassword_EndsOtherSessions(t *testing.T) {
+	env := testutil.Setup(t)
+	token := signUp(t, env, "change@example.com", "password123!", "User")
+	otherToken := signIn(t, env, "change@example.com", "password123!")
+	other := signUp(t, env, "bystander@example.com", "password123!", "Bystander")
+
+	resp := authRequest(t, http.MethodPost, env.Server.URL+"/api/auth/change-password", token,
+		map[string]string{"currentPassword": "password123!", "newPassword": "newpassword1!"})
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// The session that changed the password stays signed in.
+	resp = authRequest(t, http.MethodGet, env.Server.URL+"/api/auth/session", token, nil)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	// Every other session of that user is signed out.
+	resp = authRequest(t, http.MethodGet, env.Server.URL+"/api/auth/session", otherToken, nil)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	// Other users are untouched.
+	resp = authRequest(t, http.MethodGet, env.Server.URL+"/api/auth/session", other, nil)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	assert.NotEmpty(t, signIn(t, env, "change@example.com", "newpassword1!"))
+}
+
+func TestChangePassword_WrongPasswordKeepsSessions(t *testing.T) {
+	env := testutil.Setup(t)
+	token := signUp(t, env, "keep@example.com", "password123!", "User")
+	otherToken := signIn(t, env, "keep@example.com", "password123!")
+
+	resp := authRequest(t, http.MethodPost, env.Server.URL+"/api/auth/change-password", token,
+		map[string]string{"currentPassword": "wrong-password", "newPassword": "newpassword1!"})
+	_ = resp.Body.Close()
+	assert.NotEqual(t, http.StatusOK, resp.StatusCode)
+
+	resp = authRequest(t, http.MethodGet, env.Server.URL+"/api/auth/session", otherToken, nil)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+}

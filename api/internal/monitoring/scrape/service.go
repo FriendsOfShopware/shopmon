@@ -434,6 +434,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 			CacheAdapter: cacheInfo.CacheAdapter,
 		},
 		Client:             client,
+		WebClient:          shopware.NewHTTPClient(15 * time.Second),
 		Ignores:            ignores,
 		TaskGrace:          taskGrace(env),
 		Missing:            missing,

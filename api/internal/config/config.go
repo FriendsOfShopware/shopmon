@@ -70,6 +70,11 @@ type Config struct {
 
 	DisableRegistration bool `env:"DISABLE_REGISTRATION"`
 
+	// AllowPrivateShopURLs lets shop requests reach loopback, private and other
+	// non-public addresses. Leave it off for hosted installs; turn it on to
+	// monitor shops on an internal network or a local Docker shop.
+	AllowPrivateShopURLs bool `env:"ALLOW_PRIVATE_SHOP_URLS"`
+
 	// DeploymentScrapeDelay is how long to wait after a CLI deployment is
 	// recorded before re-scraping the environment, giving post-deploy tasks
 	// (theme compile, indexing, cache warming) time to settle.

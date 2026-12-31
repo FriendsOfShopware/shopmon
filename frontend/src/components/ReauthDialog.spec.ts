@@ -2,7 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createI18n } from "vue-i18n";
 
-import en from "@/locales/en.json";
+import { fullMessages } from "@/test-locales";
 
 const mockPush = vi.hoisted(() => vi.fn());
 vi.mock("vue-router", async (importOriginal) => ({
@@ -53,7 +53,7 @@ import { flagReauthResponse, isReauthResponse, useReauth } from "@/composables/u
 import { useReturnUrl } from "@/composables/useReturnUrl";
 import { clearSession, fetchSession } from "@/composables/useSession";
 
-const i18n = createI18n({ legacy: false, locale: "en", messages: { en } });
+const i18n = createI18n({ legacy: false, locale: "en", messages: { en: fullMessages("en") } });
 
 function reauthResponse() {
   return new Response(null, { status: 403, headers: { "X-Shopmon-Reauth-Required": "1" } });

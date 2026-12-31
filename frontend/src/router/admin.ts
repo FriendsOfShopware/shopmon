@@ -1,11 +1,11 @@
-import AdminLayout from "@/layouts/AdminLayout.vue";
+const AdminLayout = () => import("@/layouts/AdminLayout.vue");
 import type { RouteRecordRaw } from "vue-router";
 
 const adminRoutes: RouteRecordRaw[] = [
   {
     path: "/admin",
     component: AdminLayout,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, i18nSections: ["admin"] },
     children: [
       {
         path: "",

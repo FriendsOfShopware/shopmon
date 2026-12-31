@@ -68,7 +68,7 @@ import { toTypedSchema } from "@/helpers/toTypedSchema";
 import { useForm } from "vee-validate";
 import { watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { z } from "zod";
+import * as z from "zod/mini";
 
 const { t } = useI18n();
 
@@ -80,7 +80,9 @@ const emit = defineEmits<{
 
 const schema = toTypedSchema(
   z.object({
-    email: z.string().email(t("validation.emailInvalid")).min(1, t("validation.emailRequired")),
+    email: z
+      .string({ error: t("validation.emailRequired") })
+      .check(z.email(t("validation.emailInvalid")), z.minLength(1, t("validation.emailRequired"))),
     role: z.enum(["member", "admin"], { message: t("validation.roleInvalid") }),
   }),
 );

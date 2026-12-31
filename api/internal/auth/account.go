@@ -203,7 +203,7 @@ func (h *AuthHandler) ChangePassword(ctx context.Context, input *changePasswordI
 	}
 
 	if err := h.accounts.ChangePassword(ctx, identity.ChangePasswordCommand{
-		UserID: principal.User.ID, CurrentPassword: input.Body.CurrentPassword, NewPassword: input.Body.NewPassword,
+		UserID: principal.User.ID, SessionID: principal.Session.ID, CurrentPassword: input.Body.CurrentPassword, NewPassword: input.Body.NewPassword,
 	}); err != nil {
 		return nil, h.identityAccountError(ctx, "change password", err)
 	}
