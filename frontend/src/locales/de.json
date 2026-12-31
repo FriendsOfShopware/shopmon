@@ -697,8 +697,6 @@
     "errorDeleteAccount": "Beim Löschen Ihres Kontos ist ein Fehler aufgetreten.",
     "accountDeleted": "Ihr Konto wurde erfolgreich gelöscht.",
     "passkeyNameRequired": "Bitte geben Sie einen Namen für das Passkey-Gerät an.",
-    "passkeyReauthRequired": "Zu Ihrer Sicherheit ist zum Hinzufügen eines Passkeys eine aktuelle Anmeldung nötig. Bitte melden Sie sich erneut an und fügen Sie den Passkey dann hinzu.",
-    "signInAgain": "Erneut anmelden",
     "passwordRequiredForDelete": "Bitte geben Sie Ihr aktuelles Passwort ein, um Ihr Konto zu löschen.",
     "unlinkedProvider": "Verknüpfung mit {providerId} erfolgreich aufgehoben",
     "errorUnlinkAccount": "Verknüpfung des Kontos konnte nicht aufgehoben werden",
@@ -1741,5 +1739,10 @@
     "loadingPreferences": "Ereigniseinstellungen werden geladen…",
     "failedLoadPreferences": "Ereigniseinstellungen konnten nicht geladen werden.",
     "failedPreferences": "Ereigniseinstellungen konnten nicht gespeichert werden. Bitte erneut versuchen."
+  },
+  "reauth": {
+    "title": "Erneut anmelden, um fortzufahren",
+    "description": "Zu Ihrer Sicherheit erfordert diese Aktion eine aktuelle Anmeldung. Bitte melden Sie sich erneut an und wiederholen Sie dann die Aktion.",
+    "signInAgain": "Erneut anmelden"
   }
 }

@@ -1,4 +1,5 @@
 import { client } from "../api/generated/client.gen";
+import { flagReauthResponse } from "../composables/useReauth";
 
 const TOKEN_KEY = "shopmon_token";
 // Saved while an admin is impersonating so stop-impersonating can restore the
@@ -71,6 +72,10 @@ client.interceptors.request.use((request) => {
   }
   return request;
 });
+
+// Sensitive actions need a recent sign-in. One shared dialog asks for it, so
+// every page handles that answer the same way.
+client.interceptors.response.use(flagReauthResponse);
 
 export { client };
 export * from "../api/generated";
