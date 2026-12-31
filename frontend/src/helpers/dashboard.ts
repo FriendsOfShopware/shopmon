@@ -10,12 +10,7 @@ export const DEFAULT_DASHBOARD_ID = "default";
 // Every widget with the width it gets when added, in the standard order.
 const WIDGETS: Record<WidgetType, WidgetWidth> = {
   status: "full",
-  extensionUpdates: "full",
-  attention: "half",
-  advisories: "half",
-  statusHistory: "twoThirds",
-  shopwareVersions: "third",
-  phpVersions: "third",
+  tasks: "full",
   recentChanges: "full",
   shops: "full",
 };
@@ -25,12 +20,7 @@ export const WIDGET_WIDTHS: WidgetWidth[] = ["third", "half", "twoThirds", "full
 
 export const WIDGET_TITLES: Record<WidgetType, string> = {
   status: "dashboard.shopStatus",
-  extensionUpdates: "dashboard.extensionUpdates",
-  attention: "dashboard.needsAttention",
-  advisories: "dashboard.securityAdvisories",
-  statusHistory: "dashboard.statusHistory",
-  shopwareVersions: "dashboard.shopwareVersions",
-  phpVersions: "dashboard.phpVersions",
+  tasks: "dashboard.toDo",
   recentChanges: "dashboard.lastChanges",
   shops: "dashboard.shops",
 };
@@ -48,7 +38,7 @@ export function newWidget(type: WidgetType): DashboardWidget {
 }
 
 export function defaultWidgets(): DashboardWidget[] {
-  return WIDGET_TYPES.filter((type) => type !== "phpVersions").map(newWidget);
+  return WIDGET_TYPES.map(newWidget);
 }
 
 export function defaultDashboard(): Dashboard {

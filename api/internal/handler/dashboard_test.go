@@ -56,7 +56,7 @@ func TestDashboards(t *testing.T) {
 	require.Len(t, list.Dashboards, 1)
 	assert.Equal(t, "default", list.Dashboards[0].Id)
 	assert.True(t, list.Dashboards[0].AllShops)
-	assert.Len(t, list.Dashboards[0].Widgets, 8)
+	assert.Len(t, list.Dashboards[0].Widgets, 4)
 
 	widgets := []api.DashboardWidget{{Type: "shops", Width: "full"}, {Type: "status", Width: "half"}}
 	valid := api.SaveDashboardRequest{Name: " Customer ", ShopIds: []int{shopA}, Widgets: widgets}
@@ -98,10 +98,10 @@ func TestDashboards(t *testing.T) {
 		t.Helper()
 		var data api.AccountDashboard
 		require.Equal(t, 200, dashboardRequest(t, env, token, "GET", "/account/dashboard?dashboardId="+id, nil, &data))
-		if len(data.Attention) == 0 {
+		if len(data.Tasks) == 0 {
 			return nil
 		}
-		return data.Attention[0].EnvironmentIds
+		return data.Tasks[0].EnvironmentIds
 	}
 	assert.Equal(t, []int{envA, envB}, environments(member, ""))
 	assert.Equal(t, []int{envA}, environments(member, created.Id))
@@ -160,5 +160,5 @@ func TestDefaultDashboard(t *testing.T) {
 	require.Equal(t, 204, dashboardRequest(t, env, owner, "DELETE", dashboardsPath+"/default", nil, nil))
 	var list api.DashboardList
 	require.Equal(t, 200, dashboardRequest(t, env, owner, "GET", dashboardsPath, nil, &list))
-	assert.Len(t, list.Dashboards[0].Widgets, 8)
+	assert.Len(t, list.Dashboards[0].Widgets, 4)
 }

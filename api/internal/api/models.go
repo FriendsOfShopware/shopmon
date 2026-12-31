@@ -390,56 +390,49 @@ type AccountChangelog struct {
 	OldShopwareVersion *string         `json:"oldShopwareVersion"`
 }
 
-// AccountDashboard holds the dashboard widgets that need data across shops.
-// Everything but ExtensionUpdates looks at each shop's default environment.
+// AccountDashboard is the list of what needs doing across shops. Everything but
+// the extension updates looks at each shop's default environment.
 type AccountDashboard struct {
-	Attention  []DashboardAttentionItem `json:"attention"`
-	Advisories []DashboardAdvisory      `json:"advisories"`
-
-	// AttentionTotal Number of open problems, which can exceed the returned list.
-	AttentionTotal int `json:"attentionTotal"`
-
-	// AdvisoriesTotal Number of open advisories, which can exceed the returned list.
-	AdvisoriesTotal int `json:"advisoriesTotal"`
-
-	// ExtensionUpdates Number of extensions with an update in any environment.
-	ExtensionUpdates int `json:"extensionUpdates"`
-
-	// StatusHistory One entry per UTC day, oldest first, ending today.
-	StatusHistory []DashboardStatusDay `json:"statusHistory"`
+	// Tasks Most urgent first.
+	Tasks []DashboardTask `json:"tasks"`
 }
 
-// DashboardAttentionItem is one problem and the environments that have it.
-type DashboardAttentionItem struct {
-	Kind           string         `json:"kind" enum:"check,tasks,accounts" doc:"tasks and accounts group all overdue tasks and all account findings"`
-	CheckId        string         `json:"checkId"`
-	Level          string         `json:"level" enum:"red,yellow"`
-	Message        string         `json:"message"`
-	MessageKey     *string        `json:"messageKey"`
-	Params         map[string]any `json:"params"`
-	EnvironmentIds []int          `json:"environmentIds"`
+// DashboardTask is one thing to do and the environments it applies to.
+type DashboardTask struct {
+	Kind    string `json:"kind" enum:"outage,connection,shopwareUpdate,securityPluginInstall,securityPluginUpdate,packageUpdate,check,tasks,accounts,extensionUpdates"`
+	Urgency string `json:"urgency" enum:"today,soon,later"`
+
+	// Subject What to update: a Shopware line such as "6.7", or a Composer package.
+	Subject string `json:"subject"`
+
+	// TargetVersion Lowest version that resolves every advisory of this task. Null when none is known.
+	TargetVersion  *string             `json:"targetVersion"`
+	Advisories     []DashboardAdvisory `json:"advisories"`
+	EnvironmentIds []int               `json:"environmentIds"`
+
+	// Count Number of extensions, for extensionUpdates.
+	Count int `json:"count"`
+
+	// Since Start of the longest open outage.
+	Since *time.Time `json:"since"`
+
+	// The failing check, for kind check.
+	CheckId    string         `json:"checkId"`
+	Message    string         `json:"message"`
+	MessageKey *string        `json:"messageKey"`
+	Params     map[string]any `json:"params"`
 }
 
-// DashboardAdvisory is an open security advisory and the environments it affects.
+// DashboardAdvisory is a security advisory that a task resolves.
 type DashboardAdvisory struct {
-	Id             string  `json:"id"`
-	Title          string  `json:"title"`
-	Cve            *string `json:"cve"`
-	Severity       *string `json:"severity"`
-	EnvironmentIds []int   `json:"environmentIds"`
-}
-
-// DashboardStatusDay counts environments by their worst status on that day.
-type DashboardStatusDay struct {
-	Date   string `json:"date" format:"date"`
-	Green  int    `json:"green"`
-	Yellow int    `json:"yellow"`
-	Red    int    `json:"red"`
+	Id       string `json:"id"`
+	Title    string `json:"title"`
+	Severity string `json:"severity" doc:"Empty when unknown"`
 }
 
 // DashboardWidget is one block of a dashboard; the list order is the layout.
 type DashboardWidget struct {
-	Type  string `json:"type" enum:"status,extensionUpdates,attention,advisories,statusHistory,shopwareVersions,phpVersions,recentChanges,shops"`
+	Type  string `json:"type" enum:"status,tasks,recentChanges,shops"`
 	Width string `json:"width" enum:"third,half,twoThirds,full"`
 }
 

@@ -106,16 +106,6 @@
             :filterable="hasShopList"
             @select="filterShops"
           />
-          <DashboardVersions
-            v-else-if="widget.type === 'shopwareVersions'"
-            :title="$t('dashboard.shopwareVersions')"
-            :versions="shopwareVersions"
-          />
-          <DashboardVersions
-            v-else-if="widget.type === 'phpVersions'"
-            :title="$t('dashboard.phpVersions')"
-            :versions="phpVersions"
-          />
           <DashboardChanges v-else-if="widget.type === 'recentChanges'" :changelogs="changelogs" />
           <section v-else-if="widget.type === 'shops'" ref="shopsSection" class="scroll-mt-16">
             <DashboardShops
@@ -124,45 +114,11 @@
               :env-count="envCount"
             />
           </section>
-          <template v-else-if="dashboard">
-            <RouterLink
-              v-if="widget.type === 'extensionUpdates'"
-              :to="{ name: 'account.extension.list' }"
-              class="flex items-center gap-3 rounded-xl border px-4 py-3 text-sm transition-colors"
-              :class="
-                dashboard.extensionUpdates > 0
-                  ? 'border-warning/20 bg-warning/5 hover:bg-warning/10'
-                  : 'bg-card hover:bg-accent'
-              "
-            >
-              <icon-fa6-solid:arrow-up
-                v-if="dashboard.extensionUpdates > 0"
-                class="size-3.5 shrink-0 text-warning"
-              />
-              <StatusIcon v-else status="green" class="shrink-0" />
-              <span class="min-w-0 flex-1 font-medium">{{
-                dashboard.extensionUpdates > 0
-                  ? $t("dashboard.extensionUpdatesAvailable", { count: dashboard.extensionUpdates })
-                  : $t("dashboard.allExtensionsUpToDate")
-              }}</span>
-              <icon-fa6-solid:chevron-right class="size-3 shrink-0 text-muted-foreground" />
-            </RouterLink>
-            <DashboardAttention
-              v-else-if="widget.type === 'attention'"
-              :items="dashboard.attention"
-              :total="dashboard.attentionTotal"
-              :environments-by-id="environmentsById"
-            />
-            <DashboardAdvisories
-              v-else-if="widget.type === 'advisories'"
-              :items="dashboard.advisories"
-              :total="dashboard.advisoriesTotal"
-            />
-            <DashboardStatusHistory
-              v-else-if="widget.type === 'statusHistory'"
-              :days="dashboard.statusHistory"
-            />
-          </template>
+          <DashboardTasks
+            v-else-if="dashboard"
+            :tasks="dashboard.tasks"
+            :environments-by-id="environmentsById"
+          />
           <Skeleton v-else class="h-56 rounded-xl" />
         </div>
       </div>
@@ -257,16 +213,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import StatusIcon from "@/components/StatusIcon.vue";
 import EmptyState from "@/components/EmptyState.vue";
-import DashboardAdvisories from "@/components/dashboard/DashboardAdvisories.vue";
-import DashboardAttention from "@/components/dashboard/DashboardAttention.vue";
 import DashboardChanges from "@/components/dashboard/DashboardChanges.vue";
 import DashboardEditor from "@/components/dashboard/DashboardEditor.vue";
 import DashboardShops from "@/components/dashboard/DashboardShops.vue";
 import DashboardStatusCounts from "@/components/dashboard/DashboardStatusCounts.vue";
-import DashboardStatusHistory from "@/components/dashboard/DashboardStatusHistory.vue";
-import DashboardVersions from "@/components/dashboard/DashboardVersions.vue";
+import DashboardTasks from "@/components/dashboard/DashboardTasks.vue";
 import IconFolder from "~icons/fa6-solid/folder";
 
 const route = useRoute();
@@ -374,28 +326,15 @@ void fetchAccountShops();
 const { environments } = useAccountEnvironments();
 const { byId: environmentsById, defaultEnv, envCount } = useEnvironmentLookup(environments);
 
-// The shops of the current dashboard and their environments
+// The shops of the current dashboard
 const shopIds = computed(() =>
   !current.value || current.value.allShops ? null : new Set(current.value.shopIds),
 );
 const dashboardShops = computed(() =>
   (shops.value ?? []).filter((shop) => !shopIds.value || shopIds.value.has(shop.id)),
 );
-const dashboardEnvironments = computed(() =>
-  environments.value.filter(
-    (env) => !shopIds.value || (env.shopId != null && shopIds.value.has(env.shopId)),
-  ),
-);
 const sortedShops = computed(() =>
   [...(shops.value ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
-);
-
-// Versions are counted per environment, for accuracy
-const shopwareVersions = computed(() =>
-  dashboardEnvironments.value.map((env) => env.shopwareVersion).filter(Boolean),
-);
-const phpVersions = computed(() =>
-  dashboardEnvironments.value.flatMap((env) => (env.phpVersion ? [env.phpVersion] : [])),
 );
 
 // Status counts based on default environments; they double as filters for the
@@ -432,15 +371,9 @@ const confirmingRemoval = ref(false);
 const widgets = computed(() => draft.value?.widgets ?? current.value?.widgets ?? []);
 const hasShopList = computed(() => widgets.value.some((widget) => widget.type === "shops"));
 const visibleWidgets = computed(() =>
-  widgets.value.filter((widget) => {
-    // An extension row without updates only takes up space, unless it is
-    // being arranged.
-    if (widget.type === "extensionUpdates" && !draft.value) {
-      return !!dashboard.value && dashboard.value.extensionUpdates > 0;
-    }
-    const needsData = ["extensionUpdates", "attention", "advisories", "statusHistory"];
-    return !dashboardFailed.value || !!dashboard.value || !needsData.includes(widget.type);
-  }),
+  dashboardFailed.value && !dashboard.value
+    ? widgets.value.filter((widget) => widget.type !== "tasks")
+    : widgets.value,
 );
 const shopsChanged = computed(() => {
   if (!draft.value || !current.value) return false;

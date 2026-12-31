@@ -36,10 +36,7 @@ var (
 var managerRoles = []organization.Role{organization.RoleOwner, organization.RoleAdmin}
 
 var (
-	widgetTypes = []string{
-		"status", "extensionUpdates", "attention", "advisories", "statusHistory",
-		"shopwareVersions", "phpVersions", "recentChanges", "shops",
-	}
+	widgetTypes  = []string{"status", "tasks", "recentChanges", "shops"}
 	widgetWidths = []string{"third", "half", "twoThirds", "full"}
 )
 
@@ -89,11 +86,7 @@ func NewService(repository Repository, authorizer Authorizer) *Service {
 func DefaultWidgets() []Widget {
 	return []Widget{
 		{Type: "status", Width: "full"},
-		{Type: "extensionUpdates", Width: "full"},
-		{Type: "attention", Width: "half"},
-		{Type: "advisories", Width: "half"},
-		{Type: "statusHistory", Width: "twoThirds"},
-		{Type: "shopwareVersions", Width: "third"},
+		{Type: "tasks", Width: "full"},
 		{Type: "recentChanges", Width: "full"},
 		{Type: "shops", Width: "full"},
 	}

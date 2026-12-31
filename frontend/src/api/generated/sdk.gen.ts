@@ -28,7 +28,7 @@ export const getAccountChangelogs = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
- * Get problems, advisories and status history across the organization's shops
+ * List what needs doing across the organization's shops
  */
 export const getAccountDashboard = <ThrowOnError extends boolean = false>(options?: Options<GetAccountDashboardData, ThrowOnError>): RequestResult<GetAccountDashboardResponses, GetAccountDashboardErrors, ThrowOnError> => (options?.client ?? client).get<GetAccountDashboardResponses, GetAccountDashboardErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

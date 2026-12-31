@@ -18,12 +18,7 @@ export type AccountChangelog = {
 };
 
 export type AccountDashboard = {
-    advisories: Array<DashboardAdvisory>;
-    advisoriesTotal: number;
-    attention: Array<DashboardAttentionItem>;
-    attentionTotal: number;
-    extensionUpdates: number;
-    statusHistory: Array<DashboardStatusDay>;
+    tasks: Array<DashboardTask>;
 };
 
 export type AccountEnvironment = {
@@ -842,26 +837,12 @@ export type Dashboard = {
 };
 
 export type DashboardAdvisory = {
-    cve: string | null;
-    environmentIds: Array<number>;
     id: string;
-    severity: string | null;
-    title: string;
-};
-
-export type DashboardAttentionItem = {
-    checkId: string;
-    environmentIds: Array<number>;
     /**
-     * tasks and accounts group all overdue tasks and all account findings
+     * Empty when unknown
      */
-    kind: 'check' | 'tasks' | 'accounts';
-    level: 'red' | 'yellow';
-    message: string;
-    messageKey: string | null;
-    params: {
-        [key: string]: unknown;
-    };
+    severity: string;
+    title: string;
 };
 
 export type DashboardList = {
@@ -869,15 +850,25 @@ export type DashboardList = {
     dashboards: Array<Dashboard>;
 };
 
-export type DashboardStatusDay = {
-    date: string;
-    green: number;
-    red: number;
-    yellow: number;
+export type DashboardTask = {
+    advisories: Array<DashboardAdvisory>;
+    checkId: string;
+    count: number;
+    environmentIds: Array<number>;
+    kind: 'outage' | 'connection' | 'shopwareUpdate' | 'securityPluginInstall' | 'securityPluginUpdate' | 'packageUpdate' | 'check' | 'tasks' | 'accounts' | 'extensionUpdates';
+    message: string;
+    messageKey: string | null;
+    params: {
+        [key: string]: unknown;
+    };
+    since: string | null;
+    subject: string;
+    targetVersion: string | null;
+    urgency: 'today' | 'soon' | 'later';
 };
 
 export type DashboardWidget = {
-    type: 'status' | 'extensionUpdates' | 'attention' | 'advisories' | 'statusHistory' | 'shopwareVersions' | 'phpVersions' | 'recentChanges' | 'shops';
+    type: 'status' | 'tasks' | 'recentChanges' | 'shops';
     width: 'third' | 'half' | 'twoThirds' | 'full';
 };
 
