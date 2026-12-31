@@ -133,8 +133,10 @@ func (r *AccountRepository) UpdateName(ctx context.Context, userID, name string)
 	return nil
 }
 
-func (r *AccountRepository) UpdatePassword(ctx context.Context, userID, passwordHash string) error {
-	if err := r.queries.UpdateUserPassword(ctx, queries.UpdateUserPasswordParams{Password: &passwordHash, UserID: userID}); err != nil {
+func (r *AccountRepository) UpdatePassword(ctx context.Context, userID, keepSessionID, passwordHash string) error {
+	if err := r.queries.UpdateUserPasswordAndEndOtherSessions(ctx, queries.UpdateUserPasswordAndEndOtherSessionsParams{
+		Password: &passwordHash, UserID: userID, KeepSessionID: keepSessionID,
+	}); err != nil {
 		return fmt.Errorf("execute user password update: %w", err)
 	}
 	return nil
