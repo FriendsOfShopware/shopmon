@@ -173,7 +173,10 @@ CREATE TABLE "environment" (
   -- Opt-out for account monitoring. Default on: an unnoticed new admin is
   -- exactly the risk that feature exists for.
   "account_monitoring_enabled" boolean NOT NULL DEFAULT true,
-  "created_at" timestamp NOT NULL
+  "created_at" timestamp NOT NULL,
+  -- Storefront domains configured in the shop (Shopware sales channel
+  -- domains), refreshed by each scrape. Sitespeed URLs may use their sites.
+  "sales_channel_domains" jsonb NOT NULL DEFAULT '[]'::jsonb
 );
 
 -- Now add the FK from deployment.environment_id -> environment.id

@@ -87,8 +87,14 @@ func (s *Service) scrapeEnvironment(ctx context.Context, env queries.GetEnvironm
 	}
 	// URLs saved before the same-domain rule are skipped rather than sent the
 	// environment token.
+	var storefrontDomains []string
+	if len(env.SalesChannelDomains) > 0 {
+		if err := json.Unmarshal(env.SalesChannelDomains, &storefrontDomains); err != nil {
+			log.Warn("ignoring unreadable storefront domains", "error", err)
+		}
+	}
 	urls = slices.DeleteFunc(urls, func(u string) bool {
-		if SameSite(u, env.Url) {
+		if OnShop(u, env.Url, storefrontDomains) {
 			return false
 		}
 		log.Warn("skipping sitespeed URL outside the shop's domain")

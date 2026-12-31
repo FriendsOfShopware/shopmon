@@ -139,8 +139,8 @@ func TestSameSite(t *testing.T) {
 	assert.True(t, SameSite("http://10.0.0.5/p", "http://10.0.0.5"))
 	assert.False(t, SameSite("http://10.0.0.6/", "http://10.0.0.5"))
 
-	require.NoError(t, RestrictToShop([]string{"https://shop.de/a"}, shop))
-	err := RestrictToShop([]string{"https://shop.de/a", "https://attacker.example.com"}, shop)
+	require.NoError(t, RestrictToShop([]string{"https://shop.de/a"}, shop, nil))
+	err := RestrictToShop([]string{"https://shop.de/a", "https://attacker.example.com"}, shop, nil)
 	require.ErrorIs(t, err, ErrURLOutsideShop)
 	assert.Contains(t, err.Error(), "entry 2")
 }
@@ -162,4 +162,33 @@ func TestSitespeedSkipsStoredURLsOutsideTheShop(t *testing.T) {
 	require.NoError(t, NewService(repo, &config.Config{SitespeedEndpoint: upstream.URL, SitespeedAPIKey: "secret"}).Scrape(context.Background(), 1))
 
 	assert.Equal(t, []string{"https://example.com/a"}, sent)
+}
+
+func TestRestrictToShopAllowsStorefrontDomains(t *testing.T) {
+	domains := []string{"https://www.shop.at", "https://shop.ch/fr"}
+
+	require.NoError(t, RestrictToShop([]string{"https://shop.de/", "https://www.shop.at/sale", "https://shop.ch/de"}, "https://shop.de", domains))
+	require.ErrorIs(t, RestrictToShop([]string{"https://shop.fr/"}, "https://shop.de", domains), ErrURLOutsideShop)
+}
+
+func TestSitespeedKeepsStoredURLsOnStorefrontDomains(t *testing.T) {
+	var sent []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			URLs []string `json:"urls"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		sent = body.URLs
+		_, _ = w.Write([]byte(`{"ttfb":1}`))
+	}))
+	defer upstream.Close()
+	repo := &repositoryStub{environments: []queries.GetEnvironmentsWithSitespeedEnabledRow{{
+		ID: 1, Url: "https://example.com",
+		SitespeedUrls:       json.RawMessage(`["https://example.at/a","https://attacker.example.net/b"]`),
+		SalesChannelDomains: json.RawMessage(`["https://www.example.at"]`),
+	}}}
+
+	require.NoError(t, NewService(repo, &config.Config{SitespeedEndpoint: upstream.URL, SitespeedAPIKey: "secret"}).Scrape(context.Background(), 1))
+
+	assert.Equal(t, []string{"https://example.at/a"}, sent)
 }

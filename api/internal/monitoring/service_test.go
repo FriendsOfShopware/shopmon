@@ -436,3 +436,14 @@ func TestUpdateSitespeedSettingsKeepsURLsOnTheShopDomain(t *testing.T) {
 	require.NoError(t, service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.de/a", "https://www.shop.de/b"}))
 	assert.Equal(t, []string{"https://shop.de/a", "https://www.shop.de/b"}, repository.sitespeedURLs)
 }
+
+func TestUpdateSitespeedSettingsAllowsStorefrontDomains(t *testing.T) {
+	repository := &stubRepository{environment: Environment{
+		ID: 20, OrganizationID: "org-1", URL: "https://www.shop.de",
+		SalesChannelDomains: []string{"https://www.shop.at"},
+	}}
+	service := NewService(repository, &stubAuthorizer{member: true}, &stubEnvironmentGateway{}, &stubJobDispatcher{}, nil)
+
+	require.NoError(t, service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.de/", "https://shop.at/sale"}))
+	require.ErrorIs(t, service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.fr/"}), sitespeed.ErrURLOutsideShop)
+}

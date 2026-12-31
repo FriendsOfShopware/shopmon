@@ -65,6 +65,9 @@ type Environment struct {
 	// TaskGraceMinutes is how many minutes a scheduled task may run past
 	// its next execution time before the health check flags it as overdue.
 	TaskGraceMinutes int32
+	// SalesChannelDomains are the storefront URLs configured in the shop, as
+	// read by the last successful scrape.
+	SalesChannelDomains []string
 }
 
 type CreateEnvironmentRecord struct {
@@ -528,7 +531,7 @@ func (s *Service) UpdateSitespeedSettings(ctx context.Context, userID string, en
 	if err != nil {
 		return err
 	}
-	if err := sitespeed.RestrictToShop(normalized, environment.URL); err != nil {
+	if err := sitespeed.RestrictToShop(normalized, environment.URL, environment.SalesChannelDomains); err != nil {
 		return err
 	}
 	urls = normalized

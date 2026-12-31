@@ -27,7 +27,7 @@ func NormalizeURLs(values []string) ([]string, error) {
 }
 
 // ErrURLOutsideShop reports a sitespeed URL that is not on the shop's domain.
-var ErrURLOutsideShop = errors.New("sitespeed URLs must be on the same domain as the shop URL")
+var ErrURLOutsideShop = errors.New("sitespeed URLs must be on the shop URL's domain or one of the shop's storefront domains")
 
 // SameSite reports whether rawURL is on the same registrable domain as
 // shopURL (for example www.shop.de and shop.de). Sitespeed requests carry the
@@ -61,10 +61,25 @@ func siteOf(host string) string {
 	return site
 }
 
-// RestrictToShop rejects any URL that is not on the shop's domain.
-func RestrictToShop(urls []string, shopURL string) error {
+// OnShop reports whether rawURL is on the site of the shop URL or of one of
+// the storefront domains configured in the shop.
+func OnShop(rawURL, shopURL string, storefrontDomains []string) bool {
+	if SameSite(rawURL, shopURL) {
+		return true
+	}
+	for _, domain := range storefrontDomains {
+		if SameSite(rawURL, domain) {
+			return true
+		}
+	}
+	return false
+}
+
+// RestrictToShop rejects any URL that is not on the site of the shop URL or of
+// one of the shop's storefront domains.
+func RestrictToShop(urls []string, shopURL string, storefrontDomains []string) error {
 	for i, value := range urls {
-		if !SameSite(value, shopURL) {
+		if !OnShop(value, shopURL, storefrontDomains) {
 			return fmt.Errorf("%w (entry %d)", ErrURLOutsideShop, i+1)
 		}
 	}
