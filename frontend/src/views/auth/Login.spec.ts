@@ -38,11 +38,16 @@ vi.mock("@/composables/useSession", () => ({
 }));
 
 // Mock useAlert composable
+const mockAlertError = vi.hoisted(() => vi.fn());
 vi.mock("@/composables/useAlert", () => ({
   useAlert: () => ({
-    error: vi.fn(),
+    error: mockAlertError,
     success: vi.fn(),
   }),
+}));
+
+vi.mock("@simplewebauthn/browser", () => ({
+  startAuthentication: vi.fn(),
 }));
 
 // Mock useReturnUrl composable
@@ -54,7 +59,13 @@ vi.mock("@/composables/useReturnUrl", () => ({
   }),
 }));
 
-import { sendVerificationEmail, signInEmail } from "@/api/generated";
+import {
+  passkeyLogin,
+  passkeyLoginOptions,
+  sendVerificationEmail,
+  signInEmail,
+} from "@/api/generated";
+import { startAuthentication } from "@simplewebauthn/browser";
 
 describe("Login", () => {
   beforeEach(() => {
@@ -191,5 +202,59 @@ describe("Login", () => {
   it("displays divider between login methods", () => {
     const wrapper = mountComponent();
     expect(wrapper.text()).toContain("Or");
+  });
+
+  describe("passkey sign-in", () => {
+    const passkeyHint =
+      "Passkey sign-in was cancelled or not allowed. If you use a security key, make sure it has a PIN set up, then try again.";
+
+    function mockLoginOptions() {
+      vi.mocked(passkeyLoginOptions).mockResolvedValue({
+        data: { options: { publicKey: { challenge: "c" } }, challengeKey: "key" },
+        error: undefined,
+      } as never);
+    }
+
+    async function clickPasskey() {
+      const wrapper = mountComponent();
+      const button = wrapper.findAll("button").find((b) => b.text().includes("Passkey"));
+      await button!.trigger("click");
+      await flushPromises();
+      return wrapper;
+    }
+
+    it("explains a missing PIN when the browser refuses the passkey", async () => {
+      mockLoginOptions();
+      const refused = new Error("The operation either timed out or was not allowed.");
+      refused.name = "NotAllowedError";
+      vi.mocked(startAuthentication).mockRejectedValue(refused);
+
+      await clickPasskey();
+
+      expect(mockAlertError).toHaveBeenCalledWith(passkeyHint);
+      expect(passkeyLogin).not.toHaveBeenCalled();
+    });
+
+    it("explains a missing PIN when the server refuses the passkey", async () => {
+      mockLoginOptions();
+      vi.mocked(startAuthentication).mockResolvedValue({ id: "cred" } as never);
+      vi.mocked(passkeyLogin).mockResolvedValue({
+        data: undefined,
+        error: { message: "authentication failed" },
+      } as never);
+
+      await clickPasskey();
+
+      expect(mockAlertError).toHaveBeenCalledWith(passkeyHint);
+    });
+
+    it("shows other browser errors unchanged", async () => {
+      mockLoginOptions();
+      vi.mocked(startAuthentication).mockRejectedValue(new Error("Something else"));
+
+      await clickPasskey();
+
+      expect(mockAlertError).toHaveBeenCalledWith("Something else");
+    });
   });
 });
