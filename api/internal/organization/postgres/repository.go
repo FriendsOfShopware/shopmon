@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/friendsofshopware/shopmon/api/internal/access"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
 	"github.com/friendsofshopware/shopmon/api/internal/organization"
 	"github.com/jackc/pgx/v5"
@@ -42,7 +43,7 @@ func (r *Repository) CreateWithOwner(ctx context.Context, record organization.Or
 		}
 		if err := txq.SetActiveOrganization(ctx, queries.SetActiveOrganizationParams{
 			ActiveOrganizationID: &record.ID,
-			Token:                sessionToken,
+			Token:                access.HashSessionToken(sessionToken),
 		}); err != nil {
 			return fmt.Errorf("activate organization: %w", err)
 		}
@@ -288,7 +289,7 @@ func (r *Repository) DeleteInvitation(ctx context.Context, invitationID string) 
 func (r *Repository) SetActiveOrganization(ctx context.Context, sessionToken, organizationID string) error {
 	if err := r.queries.SetActiveOrganization(ctx, queries.SetActiveOrganizationParams{
 		ActiveOrganizationID: &organizationID,
-		Token:                sessionToken,
+		Token:                access.HashSessionToken(sessionToken),
 	}); err != nil {
 		return fmt.Errorf("execute active organization update: %w", err)
 	}

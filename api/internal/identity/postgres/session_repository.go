@@ -23,7 +23,7 @@ func NewSessionRepository(q *queries.Queries) *SessionRepository {
 }
 
 func (r *SessionRepository) FindByToken(ctx context.Context, token string) (identity.SessionRecord, error) {
-	row, err := r.queries.GetSessionByToken(ctx, token)
+	row, err := r.queries.GetSessionByToken(ctx, access.HashSessionToken(token))
 	if err != nil {
 		return identity.SessionRecord{}, fmt.Errorf("get session by token: %w", err)
 	}

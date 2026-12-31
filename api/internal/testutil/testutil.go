@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/friendsofshopware/shopmon/api/internal/access"
 	"github.com/friendsofshopware/shopmon/api/internal/apirouter"
 	"github.com/friendsofshopware/shopmon/api/internal/audit"
 	auditpostgres "github.com/friendsofshopware/shopmon/api/internal/audit/postgres"
@@ -560,7 +561,7 @@ func (e *TestEnv) SeedUser(t *testing.T, id, name, email, role string) string {
 	_, err = e.Pool.Exec(ctx, `
 		INSERT INTO session (id, expires_at, token, created_at, updated_at, user_id)
 		VALUES ($1, $2, $3, $4, $4, $5)
-	`, fmt.Sprintf("session-%s", id), now.Add(24*time.Hour), token, now, id)
+	`, fmt.Sprintf("session-%s", id), now.Add(24*time.Hour), access.HashSessionToken(token), now, id)
 	if err != nil {
 		t.Fatalf("failed to seed session: %v", err)
 	}
