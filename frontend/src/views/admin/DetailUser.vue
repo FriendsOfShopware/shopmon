@@ -302,6 +302,7 @@ import {
   type AdminUserDetail,
 } from "@/api/generated";
 import { formatDate, formatDateTime } from "@/helpers/formatter";
+import { isReauthResponse } from "@/composables/useReauth";
 import { useSession } from "@/composables/useSession";
 
 import PageHeader from "@/components/PageHeader.vue";
@@ -390,9 +391,14 @@ async function impersonateUser() {
   actionLoading.value = true;
   error.value = "";
   try {
-    const { data, error: respError } = await adminImpersonate({
+    const {
+      data,
+      error: respError,
+      response,
+    } = await adminImpersonate({
       path: { userId: user.value.id },
     });
+    if (isReauthResponse(response)) return;
     if (respError) {
       error.value =
         (respError as unknown as { message?: string })?.message ??

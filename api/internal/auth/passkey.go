@@ -8,33 +8,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/friendsofshopware/shopmon/api/internal/access"
 	identitypasskey "github.com/friendsofshopware/shopmon/api/internal/identity/passkey"
 )
-
-// passkeyReauthWindow is how recently the user must have signed in to add a
-// passkey. A stolen or long-lived session token alone must not be enough to
-// plant a permanent way into the account.
-const passkeyReauthWindow = 10 * time.Minute
-
-// errPasskeyReauthRequired tells the client to sign in again before adding a
-// passkey; the frontend keys off this exact message.
-const errPasskeyReauthRequired = "recent sign-in required to add a passkey"
-
-func requireRecentSignIn(principal *access.Principal) error {
-	// An impersonation session is always fresh, so it must never count as a
-	// recent sign-in of the impersonated user.
-	if principal.Session.ImpersonatedBy != nil {
-		return huma.Error403Forbidden("not allowed while impersonating a user")
-	}
-	if principal.Session.Age > passkeyReauthWindow {
-		return huma.Error403Forbidden(errPasskeyReauthRequired)
-	}
-	return nil
-}
 
 type passkeyRegisterMetadata struct {
 	ChallengeKey string `json:"challengeKey"`

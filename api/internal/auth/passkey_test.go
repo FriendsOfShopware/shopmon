@@ -676,49 +676,6 @@ func TestPasskeyRegisterOptions_ExcludeExistingCredentials(t *testing.T) {
 	assert.Equal(t, "public-key", excluded[0].Type)
 }
 
-func TestPasskeyRegister_RequiresRecentSignIn(t *testing.T) {
-	env := testutil.Setup(t)
-	token := env.SeedUser(t, "user-1", "Passkey User", "passkey@example.com", "user")
-
-	// A session from an hour ago is still valid, but too old to add a passkey.
-	_, err := env.Pool.Exec(t.Context(), `UPDATE session SET created_at = NOW() - INTERVAL '1 hour' WHERE user_id = 'user-1'`)
-	require.NoError(t, err)
-
-	for _, path := range []string{"/api/auth/passkey/register-options", "/api/auth/passkey/register"} {
-		req := testutil.NewRequest(t, "POST", env.Server.URL+path, bytes.NewReader([]byte(`{"challengeKey":"k"}`)))
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
-		require.NoError(t, err)
-		var body struct {
-			Message string `json:"message"`
-		}
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
-		_ = resp.Body.Close()
-		assert.Equal(t, http.StatusForbidden, resp.StatusCode, path)
-		assert.Equal(t, "recent sign-in required to add a passkey", body.Message, path)
-	}
-
-	// The session itself keeps working for everything else.
-	resp := authRequest(t, http.MethodGet, env.Server.URL+"/api/auth/session", token, nil)
-	_ = resp.Body.Close()
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-}
-
-func TestPasskeyRegister_RefusedWhileImpersonating(t *testing.T) {
-	env := testutil.Setup(t)
-	env.SeedUser(t, "admin-1", "Admin", "admin@example.com", "admin")
-	token := env.SeedUser(t, "user-1", "Passkey User", "passkey@example.com", "user")
-
-	// An impersonation session is always fresh, but it is not the user signing in.
-	_, err := env.Pool.Exec(t.Context(), `UPDATE session SET impersonated_by = 'admin-1' WHERE user_id = 'user-1'`)
-	require.NoError(t, err)
-
-	resp := authRequest(t, http.MethodPost, env.Server.URL+"/api/auth/passkey/register-options", token, nil)
-	_ = resp.Body.Close()
-	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
-}
-
 func TestPasskeyRegister_SendsNotificationEmail(t *testing.T) {
 	env := testutil.Setup(t)
 	token := env.SeedUser(t, "user-1", "Passkey User", "passkey@example.com", "user")

@@ -76,6 +76,7 @@
 
 <script setup lang="ts">
 import { useAlert } from "@/composables/useAlert";
+import { isReauthResponse } from "@/composables/useReauth";
 import { useSession } from "@/composables/useSession";
 import {
   deleteOrganization as apiDeleteOrganization,
@@ -167,9 +168,10 @@ const onSubmit = handleSubmit(async (values) => {
 async function deleteOrganization() {
   if (!organization.value) return;
   try {
-    const { error: respError } = await apiDeleteOrganization({
+    const { error: respError, response } = await apiDeleteOrganization({
       path: { organizationId: organization.value.id },
     });
+    if (isReauthResponse(response)) return;
     if (respError) {
       error((respError as { message?: string }).message ?? t("organization.failedDeleteOrg"));
       return;
