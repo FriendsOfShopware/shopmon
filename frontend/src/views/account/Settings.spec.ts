@@ -227,6 +227,18 @@ describe("Settings", () => {
   );
 
   describe("adding a passkey", () => {
+    it("links the dialog to its description for screen readers", async () => {
+      const wrapper = mountComponent();
+      await flushPromises();
+      (wrapper.vm as any).showPasskeyCreationModal = true;
+      await flushPromises();
+
+      const dialog = document.querySelector('[role="dialog"]');
+      const description = document.getElementById(dialog?.getAttribute("aria-describedby") ?? "");
+      expect(description?.textContent).toBe("Please give a name to your new Passkey Device.");
+      wrapper.unmount();
+    });
+
     it("leaves the sign-in prompt to the shared dialog when the session is too old", async () => {
       vi.mocked(passkeyRegisterOptions).mockResolvedValue({
         data: undefined,
