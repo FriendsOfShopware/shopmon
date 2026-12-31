@@ -83,7 +83,7 @@ func (h *AuthHandler) DeleteOrganization(ctx context.Context, input *organizatio
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRecentSignIn(principal); err != nil {
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 
@@ -197,7 +197,7 @@ func (h *AuthHandler) SetMemberRole(ctx context.Context, input *setMemberRoleInp
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRecentSignIn(principal); err != nil {
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 

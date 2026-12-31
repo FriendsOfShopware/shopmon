@@ -150,6 +150,8 @@ func (h *Handler) DeleteShop(ctx context.Context, input *deleteShopInput) (*noCo
 	}
 	err = h.monitoring.DeleteShop(ctx, user.ID, input.OrgID, int32(input.ShopID))
 	switch {
+	case errors.Is(err, monitoring.ErrManagerRequired):
+		return nil, huma.Error403Forbidden(errManagerRequired)
 	case errors.Is(err, monitoring.ErrNotAuthorized):
 		return nil, huma.Error403Forbidden("not a member of this organization")
 	case errors.Is(err, monitoring.ErrShopNotFound):

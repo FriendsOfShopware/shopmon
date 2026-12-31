@@ -273,7 +273,7 @@ UPDATE environment SET active_deployment_id = $1 WHERE id = $2;
 SELECT id, url, client_id, client_secret, environment_token FROM environment WHERE id = $1;
 
 -- name: GetEnvironmentsWithSitespeedEnabled :many
-SELECT e.id, e.url, e.sitespeed_urls, e.active_deployment_id, e.environment_token FROM environment e WHERE e.sitespeed_enabled = true;
+SELECT e.id, e.url, e.sitespeed_urls, e.sales_channel_domains, e.active_deployment_id, e.environment_token FROM environment e WHERE e.sitespeed_enabled = true;
 
 -- name: InsertEnvironmentSitespeed :exec
 INSERT INTO environment_sitespeed (environment_id, deployment_id, created_at, ttfb, fully_loaded, largest_contentful_paint, first_contentful_paint, cumulative_layout_shift, transfer_size)
@@ -306,3 +306,6 @@ UPDATE environment SET account_monitoring_enabled = $1 WHERE id = $2;
 -- Read inside the same transaction as a toggle, so the decision whether this is
 -- a real transition cannot be made on a stale value.
 SELECT account_monitoring_enabled FROM environment WHERE id = $1 FOR UPDATE;
+
+-- name: UpdateEnvironmentSalesChannelDomains :exec
+UPDATE environment SET sales_channel_domains = $2 WHERE id = $1;

@@ -54,6 +54,13 @@ vi.mock("vue-router", () => ({
   },
 }));
 
+const { canManage } = vi.hoisted(() => ({ canManage: { value: true } }));
+
+vi.mock("@/composables/useCanManageOrganization", async () => {
+  const { ref } = await import("vue");
+  return { useCanManageOrganization: () => ref(canManage.value) };
+});
+
 vi.mock("@/api/generated", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/generated")>()),
   getAccountShops: vi.fn(),
@@ -97,6 +104,7 @@ import {
 
 describe("EditEnvironment", () => {
   beforeEach(() => {
+    canManage.value = true;
     vi.clearAllMocks();
     vi.mocked(getAccountShops).mockResolvedValue({
       data: mockShops,

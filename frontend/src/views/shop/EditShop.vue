@@ -206,7 +206,7 @@
       />
 
       <!-- Danger zone -->
-      <Card class="border-destructive/30">
+      <Card v-if="canManage" class="border-destructive/30">
         <CardHeader class="px-4 pb-3 sm:px-6">
           <CardTitle as="h2" class="flex items-center gap-2 text-base text-destructive">
             <icon-fa6-solid:triangle-exclamation class="size-4" />
@@ -260,6 +260,7 @@ import ApiKeysCard from "@/components/shop/ApiKeysCard.vue";
 import PackagesTokensCard from "@/components/shop/PackagesTokensCard.vue";
 import NotificationDestinations from "@/components/NotificationDestinations.vue";
 import DeleteConfirmationModal from "@/components/modal/DeleteConfirmationModal.vue";
+import { useCanManageOrganization } from "@/composables/useCanManageOrganization";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -296,6 +297,7 @@ const isSavingShop = ref(false);
 const isDeletingShop = ref(false);
 
 const showDeleteShopModal = ref(false);
+const canManage = useCanManageOrganization(() => shop.value?.organizationId);
 
 const canDeleteShop = computed(() => environmentsInShopCount.value === 0);
 

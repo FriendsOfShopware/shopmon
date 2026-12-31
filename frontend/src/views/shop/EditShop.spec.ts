@@ -36,6 +36,13 @@ vi.mock("vue-router", () => ({
   },
 }));
 
+const { canManage } = vi.hoisted(() => ({ canManage: { value: true } }));
+
+vi.mock("@/composables/useCanManageOrganization", async () => {
+  const { ref } = await import("vue");
+  return { useCanManageOrganization: () => ref(canManage.value) };
+});
+
 vi.mock("@/api/generated", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/generated")>()),
   getAccountShops: vi.fn(),
@@ -74,6 +81,7 @@ import { getAccountShops, updateShop } from "@/api/generated";
 describe("EditShop", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    canManage.value = true;
     vi.mocked(getAccountShops).mockResolvedValue({
       data: [mockShop],
       error: undefined,
@@ -155,6 +163,16 @@ describe("EditShop", () => {
     it("has delete shop button", () => {
       const btn = wrapper.findAll("button").find((b) => b.text().includes("Delete shop"));
       expect(btn).toBeTruthy();
+    });
+
+    it("hides deleting and API key changes from members", async () => {
+      canManage.value = false;
+      const memberView = mountComponent();
+      await flushPromises();
+      expect(memberView.text()).not.toContain("Danger Zone");
+      expect(memberView.findAll("button").some((b) => b.text().includes("Create API Key"))).toBe(
+        false,
+      );
     });
 
     it("has Back to Shops link", () => {

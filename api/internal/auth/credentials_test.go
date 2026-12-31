@@ -678,3 +678,48 @@ func TestChangePassword_WrongPasswordKeepsSessions(t *testing.T) {
 	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
+
+func TestResetPassword_InvalidatesOtherResetLinks(t *testing.T) {
+	env := testutil.Setup(t)
+
+	body, _ := json.Marshal(map[string]string{
+		"email": "reset2@example.com", "password": "oldpassword1!", "name": "Reset User",
+	})
+	resp, err := testutil.Post(t, env.Server.URL+"/api/auth/sign-up/email", "application/json", bytes.NewReader(body))
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	verifyEmail(t, env, "reset2@example.com")
+
+	for range 2 {
+		body, _ = json.Marshal(map[string]string{"email": "reset2@example.com"})
+		resp, err = testutil.Post(t, env.Server.URL+"/api/auth/forget-password", "application/json", bytes.NewReader(body))
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+	}
+
+	rows, err := env.Pool.Query(t.Context(),
+		`SELECT v.value FROM verification v
+		 JOIN "user" u ON u.id = v.identifier
+		 WHERE u.email = 'reset2@example.com'`)
+	require.NoError(t, err)
+	var tokens []string
+	for rows.Next() {
+		var token string
+		require.NoError(t, rows.Scan(&token))
+		tokens = append(tokens, token)
+	}
+	rows.Close()
+	require.Len(t, tokens, 2)
+
+	body, _ = json.Marshal(map[string]string{"token": tokens[0], "newPassword": "newpassword1!"})
+	resp, err = testutil.Post(t, env.Server.URL+"/api/auth/reset-password", "application/json", bytes.NewReader(body))
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	body, _ = json.Marshal(map[string]string{"token": tokens[1], "newPassword": "otherpassword1!"})
+	resp, err = testutil.Post(t, env.Server.URL+"/api/auth/reset-password", "application/json", bytes.NewReader(body))
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}

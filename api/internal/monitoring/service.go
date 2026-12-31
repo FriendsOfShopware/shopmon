@@ -15,6 +15,9 @@ import (
 )
 
 var (
+	// ErrManagerRequired marks an action that only organization owners
+	// and admins may take.
+	ErrManagerRequired            = errors.New("organization owner or admin required")
 	ErrNotAuthorized              = errors.New("not authorized for organization")
 	ErrShopNotFound               = errors.New("shop not found")
 	ErrEnvironmentNotFound        = errors.New("environment not found")
@@ -65,6 +68,9 @@ type Environment struct {
 	// TaskGraceMinutes is how many minutes a scheduled task may run past
 	// its next execution time before the health check flags it as overdue.
 	TaskGraceMinutes int32
+	// SalesChannelDomains are the storefront URLs configured in the shop, as
+	// read by the last successful scrape.
+	SalesChannelDomains []string
 }
 
 type CreateEnvironmentRecord struct {
@@ -117,6 +123,8 @@ type Repository interface {
 
 type MembershipAuthorizer interface {
 	IsMember(ctx context.Context, userID, organizationID string) (bool, error)
+	// CanManage reports whether the user is an owner or admin.
+	CanManage(ctx context.Context, userID, organizationID string) (bool, error)
 }
 
 type ConnectionCredentials struct {
@@ -142,6 +150,10 @@ type EnvironmentGateway interface {
 	EncryptSecret(secret string) (string, error)
 	ClearCache(ctx context.Context, credentials StoredCredentials) error
 	RescheduleTask(ctx context.Context, credentials StoredCredentials, taskID string, nextExecution time.Time) error
+	// LogFiles and LogEntries return ErrLogsUnsupported, ErrLogFileNotFound or
+	// a *LogPrivilegeError when the shop cannot answer.
+	LogFiles(ctx context.Context, credentials StoredCredentials) ([]string, error)
+	LogEntries(ctx context.Context, credentials StoredCredentials, file string, offset, limit int) (LogPage, error)
 }
 
 type JobDispatcher interface {
@@ -360,6 +372,9 @@ func (s *Service) DeleteShop(ctx context.Context, userID, organizationID string,
 	if err := s.authorize(ctx, userID, organizationID); err != nil {
 		return err
 	}
+	if err := s.requireManager(ctx, userID, organizationID); err != nil {
+		return err
+	}
 	shop, err := s.repository.FindShop(ctx, shopID)
 	if err != nil {
 		return err
@@ -421,6 +436,11 @@ func (s *Service) UpdateEnvironment(ctx context.Context, cmd UpdateEnvironmentCo
 	if targetChanged && (cmd.ClientSecret == nil || *cmd.ClientSecret == "") {
 		return ErrClientSecretRequired
 	}
+	if targetChanged || (cmd.ClientSecret != nil && *cmd.ClientSecret != "") {
+		if err := s.requireManager(ctx, cmd.UserID, environment.OrganizationID); err != nil {
+			return err
+		}
+	}
 	if cmd.URL != nil {
 		environment.URL = *cmd.URL
 	}
@@ -459,7 +479,11 @@ func (s *Service) UpdateEnvironment(ctx context.Context, cmd UpdateEnvironmentCo
 }
 
 func (s *Service) DeleteEnvironment(ctx context.Context, userID string, environmentID int32) error {
-	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {
+	environment, err := s.authorizedEnvironment(ctx, userID, environmentID)
+	if err != nil {
+		return err
+	}
+	if err := s.requireManager(ctx, userID, environment.OrganizationID); err != nil {
 		return err
 	}
 
@@ -520,11 +544,15 @@ func (s *Service) RescheduleTask(ctx context.Context, userID string, environment
 }
 
 func (s *Service) UpdateSitespeedSettings(ctx context.Context, userID string, environmentID int32, enabled bool, urls []string) error {
-	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {
+	environment, err := s.authorizedEnvironment(ctx, userID, environmentID)
+	if err != nil {
 		return err
 	}
 	normalized, err := sitespeed.NormalizeURLs(urls)
 	if err != nil {
+		return err
+	}
+	if err := sitespeed.RestrictToShop(normalized, environment.URL, environment.SalesChannelDomains); err != nil {
 		return err
 	}
 	urls = normalized
@@ -594,4 +622,15 @@ func storedCredentials(environment Environment) StoredCredentials {
 		EncryptedClientSecret: environment.EncryptedClientSecret,
 		EnvironmentToken:      environment.EnvironmentToken,
 	}
+}
+
+func (s *Service) requireManager(ctx context.Context, userID, organizationID string) error {
+	allowed, err := s.authorizer.CanManage(ctx, userID, organizationID)
+	if err != nil {
+		return fmt.Errorf("authorize organization management: %w", err)
+	}
+	if !allowed {
+		return ErrManagerRequired
+	}
+	return nil
 }

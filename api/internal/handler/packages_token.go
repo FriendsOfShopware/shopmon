@@ -125,6 +125,9 @@ func (h *Handler) CreatePackagesToken(ctx context.Context, input *createPackages
 	if err != nil {
 		return nil, err
 	}
+	if err := requireRecentSignIn(ctx); err != nil {
+		return nil, err
+	}
 
 	if err := h.packages.Create(ctx, packagesmirror.CreateCommand{
 		UserID:         user.ID,
@@ -180,6 +183,8 @@ func (h *Handler) writePackagesError(ctx context.Context, operation string, err 
 	switch {
 	case errors.Is(err, packagesmirror.ErrNotConfigured):
 		return huma.Error404NotFound("packages API not configured")
+	case errors.Is(err, packagesmirror.ErrManagerRequired):
+		return huma.Error403Forbidden(errManagerRequired)
 	case errors.Is(err, packagesmirror.ErrNotAuthorized):
 		return huma.Error403Forbidden("not a member of this organization")
 	case errors.Is(err, packagesmirror.ErrShopNotFound):

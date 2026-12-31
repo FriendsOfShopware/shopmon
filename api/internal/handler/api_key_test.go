@@ -150,3 +150,44 @@ func TestGetApiKeys_NotMember(t *testing.T) {
 
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
 }
+
+func TestCreateApiKey_RequiresOwnerOrAdmin(t *testing.T) {
+	env := testutil.Setup(t)
+	env.SeedUser(t, "owner-1", "Owner", "owner@example.com", "user")
+	memberToken := env.SeedUser(t, "member-1", "Member", "member@example.com", "user")
+	env.SeedOrganization(t, "org-1", "Test Org", "test-org", "owner-1")
+	env.SeedMember(t, "org-1", "member-1", "member")
+	shopID := env.SeedShop(t, "org-1", "Test Shop")
+
+	body, _ := json.Marshal(api.CreateApiKeyRequest{Name: "Key", Scopes: []string{"deployments"}})
+	req := testutil.NewRequest(t, "POST", fmt.Sprintf("%s/api/organizations/org-1/shops/%d/api-keys", env.Server.URL, shopID), bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+memberToken)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+}
+
+func TestCreateApiKey_RequiresRecentSignIn(t *testing.T) {
+	env := testutil.Setup(t)
+	token := env.SeedUser(t, "user-1", "Test User", "test@example.com", "user")
+	env.SeedOrganization(t, "org-1", "Test Org", "test-org", "user-1")
+	shopID := env.SeedShop(t, "org-1", "Test Shop")
+	_, err := env.Pool.Exec(t.Context(), `UPDATE session SET created_at = NOW() - INTERVAL '1 hour' WHERE user_id = 'user-1'`)
+	require.NoError(t, err)
+
+	body, _ := json.Marshal(api.CreateApiKeyRequest{Name: "Key", Scopes: []string{"deployments"}})
+	req := testutil.NewRequest(t, "POST", fmt.Sprintf("%s/api/organizations/org-1/shops/%d/api-keys", env.Server.URL, shopID), bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+	assert.Equal(t, "1", resp.Header.Get("X-Shopmon-Reauth-Required"))
+}

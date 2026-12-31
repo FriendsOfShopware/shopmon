@@ -17,6 +17,15 @@ export type AccountChangelog = {
     oldShopwareVersion: string | null;
 };
 
+export type AccountDashboard = {
+    advisories: Array<DashboardAdvisory>;
+    advisoriesTotal: number;
+    attention: Array<DashboardAttentionItem>;
+    attentionTotal: number;
+    extensionUpdates: number;
+    statusHistory: Array<DashboardStatusDay>;
+};
+
 export type AccountEnvironment = {
     databaseVersion?: string;
     favicon: string | null;
@@ -814,6 +823,36 @@ export type CurrentSessionResponse = {
     userId: string;
 };
 
+export type DashboardAdvisory = {
+    cve: string | null;
+    environmentIds: Array<number>;
+    id: string;
+    severity: string | null;
+    title: string;
+};
+
+export type DashboardAttentionItem = {
+    checkId: string;
+    environmentIds: Array<number>;
+    /**
+     * tasks and accounts group all overdue tasks and all account findings
+     */
+    kind: 'check' | 'tasks' | 'accounts';
+    level: 'red' | 'yellow';
+    message: string;
+    messageKey: string | null;
+    params: {
+        [key: string]: unknown;
+    };
+};
+
+export type DashboardStatusDay = {
+    date: string;
+    green: number;
+    red: number;
+    yellow: number;
+};
+
 export type DeletePasskeyRequest = {
     id: string;
 };
@@ -929,6 +968,28 @@ export type EnvironmentExtension = {
     ratingAverage?: number;
     storeLink?: string;
     version: string;
+};
+
+export type EnvironmentLogEntries = {
+    entries: Array<EnvironmentLogEntry>;
+    hasMore: boolean;
+    nextOffset: number;
+};
+
+export type EnvironmentLogEntry = {
+    channel?: string;
+    context?: string;
+    date?: string;
+    extra?: string;
+    level?: string;
+    message: string;
+    truncated: boolean;
+};
+
+export type EnvironmentLogFiles = {
+    files: Array<string>;
+    missingPrivileges: Array<string>;
+    status: 'available' | 'unsupported' | 'missing_privilege';
 };
 
 export type EnvironmentScrapeIssue = {
@@ -1521,6 +1582,35 @@ export type GetAccountChangelogsResponses = {
 };
 
 export type GetAccountChangelogsResponse = GetAccountChangelogsResponses[keyof GetAccountChangelogsResponses];
+
+export type GetAccountDashboardData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/account/dashboard';
+};
+
+export type GetAccountDashboardErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+};
+
+export type GetAccountDashboardError = GetAccountDashboardErrors[keyof GetAccountDashboardErrors];
+
+export type GetAccountDashboardResponses = {
+    /**
+     * OK
+     */
+    200: AccountDashboard;
+};
+
+export type GetAccountDashboardResponse = GetAccountDashboardResponses[keyof GetAccountDashboardResponses];
 
 export type GetAccountEnvironmentsData = {
     body?: never;
@@ -4964,6 +5054,123 @@ export type GetDeploymentResponses = {
 };
 
 export type GetDeploymentResponse = GetDeploymentResponses[keyof GetDeploymentResponses];
+
+export type GetEnvironmentLogFilesData = {
+    body?: never;
+    path: {
+        /**
+         * Environment ID
+         */
+        environmentId: number;
+    };
+    query?: never;
+    url: '/environments/{environmentId}/logs';
+};
+
+export type GetEnvironmentLogFilesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorResponse;
+};
+
+export type GetEnvironmentLogFilesError = GetEnvironmentLogFilesErrors[keyof GetEnvironmentLogFilesErrors];
+
+export type GetEnvironmentLogFilesResponses = {
+    /**
+     * OK
+     */
+    200: EnvironmentLogFiles;
+};
+
+export type GetEnvironmentLogFilesResponse = GetEnvironmentLogFilesResponses[keyof GetEnvironmentLogFilesResponses];
+
+export type GetEnvironmentLogEntriesData = {
+    body?: never;
+    path: {
+        /**
+         * Environment ID
+         */
+        environmentId: number;
+    };
+    query: {
+        /**
+         * Log file name as returned by the file list
+         */
+        file: string;
+        /**
+         * Number of newest lines to skip
+         */
+        offset?: number;
+        /**
+         * Number of lines, at most 200
+         */
+        limit?: number;
+    };
+    url: '/environments/{environmentId}/logs/entries';
+};
+
+export type GetEnvironmentLogEntriesErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorResponse;
+};
+
+export type GetEnvironmentLogEntriesError = GetEnvironmentLogEntriesErrors[keyof GetEnvironmentLogEntriesErrors];
+
+export type GetEnvironmentLogEntriesResponses = {
+    /**
+     * OK
+     */
+    200: EnvironmentLogEntries;
+};
+
+export type GetEnvironmentLogEntriesResponse = GetEnvironmentLogEntriesResponses[keyof GetEnvironmentLogEntriesResponses];
 
 export type RefreshEnvironmentData = {
     body?: RefreshEnvironmentJsonBody;

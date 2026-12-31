@@ -56,3 +56,11 @@ func ParseTime(value *string, layout string) *time.Time {
 	}
 	return &parsed
 }
+
+// NonEmpty returns a pointer to s, or nil when s is empty.
+func NonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}

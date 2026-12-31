@@ -31,6 +31,9 @@ var sensitiveRequests = []sensitiveRequest{
 	{http.MethodPatch, "/api/auth/organizations/org-1/members/user-2", map[string]string{"role": "admin"}},
 	{http.MethodPatch, "/api/auth/admin/users/user-2/role", map[string]string{"role": "admin"}},
 	{http.MethodPost, "/api/auth/admin/users/user-2/impersonate", nil},
+	{http.MethodPost, "/api/auth/sso/register", map[string]string{"organizationId": "org-1", "domain": "example.com", "issuer": "https://idp.example.com", "clientId": "c", "clientSecret": "s", "authorizationEndpoint": "https://idp.example.com/auth", "tokenEndpoint": "https://idp.example.com/token", "jwksEndpoint": "https://idp.example.com/jwks"}},
+	{http.MethodPut, "/api/organizations/org-1/sso-providers/provider-1", map[string]string{"domain": "example.com", "issuer": "https://idp.example.com", "clientId": "c", "authorizationEndpoint": "https://idp.example.com/auth", "tokenEndpoint": "https://idp.example.com/token", "jwksEndpoint": "https://idp.example.com/jwks"}},
+	{http.MethodDelete, "/api/organizations/org-1/sso-providers/provider-1", nil},
 }
 
 func decodeMessage(t *testing.T, resp *http.Response) string {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/friendsofshopware/shopmon/api/internal/access"
+	"github.com/friendsofshopware/shopmon/api/internal/auth"
 	"github.com/friendsofshopware/shopmon/api/internal/catalog"
 	"github.com/friendsofshopware/shopmon/api/internal/deployment"
 	"github.com/friendsofshopware/shopmon/api/internal/httputil"
@@ -104,6 +105,20 @@ func (h *Handler) requireUser(ctx context.Context) (*access.User, error) {
 		return nil, huma.Error401Unauthorized("unauthorized")
 	}
 	return user, nil
+}
+
+// requireRecentSignIn guards sensitive actions with the same check, and the
+// same answer for the client, as the auth endpoints.
+// errManagerRequired is returned for shop actions that only organization
+// owners and admins may take.
+const errManagerRequired = "only organization owners and admins can do this"
+
+func requireRecentSignIn(ctx context.Context) error {
+	principal := access.PrincipalFromContext(ctx)
+	if principal == nil {
+		return huma.Error401Unauthorized("unauthorized")
+	}
+	return auth.RequireRecentSignIn(principal)
 }
 
 func (h *Handler) requireAdmin(ctx context.Context) (*access.User, error) {

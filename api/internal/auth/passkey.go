@@ -27,7 +27,7 @@ func (h *AuthHandler) PasskeyRegisterOptions(ctx context.Context, _ *struct{}) (
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRecentSignIn(principal); err != nil {
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 	options, err := h.passkeys.BeginRegistration(ctx, identitypasskey.User{
@@ -45,7 +45,7 @@ func (h *AuthHandler) PasskeyRegister(ctx context.Context, input *passkeyRegiste
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRecentSignIn(principal); err != nil {
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 	var metadata passkeyRegisterMetadata

@@ -1,325 +1,139 @@
 <template>
-  <div v-if="environment" class="space-y-6">
-    <!-- ═══════ TOP: Status bar + key metrics ═══════ -->
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <Card class="relative overflow-hidden">
-        <CardContent class="flex items-center gap-3 p-4">
-          <div :class="['flex size-10 shrink-0 items-center justify-center rounded-xl', statusBg]">
-            <StatusIcon :status="environment.status" />
-          </div>
-          <div class="min-w-0">
-            <div class="text-xs font-medium text-muted-foreground">{{ $t("common.status") }}</div>
-            <div class="truncate font-semibold capitalize">
-              {{
-                environment.status === "green"
-                  ? $t("common.healthy")
-                  : environment.status === "yellow"
-                    ? $t("common.warning")
-                    : $t("common.error")
-              }}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+  <div v-if="environment" class="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+    <div class="min-w-0 space-y-4 lg:col-span-2">
+      <!-- Everything open, in one list -->
+      <Card class="gap-0 overflow-hidden py-0">
+        <div class="flex items-center justify-between gap-4 border-b px-4 py-3">
+          <h2 class="font-semibold">{{ $t("shopDetail.needsAttention") }}</h2>
+          <span v-if="attentionItems.length" class="text-sm text-muted-foreground">{{
+            $t("shopDetail.openCount", { count: openCount })
+          }}</span>
+        </div>
 
-      <Card>
-        <CardContent class="flex items-center gap-3 p-4">
-          <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
-            <icon-fa6-solid:code-branch class="size-4 text-primary" />
-          </div>
+        <RouterLink
+          v-for="item in attentionItems"
+          :key="item.key"
+          :to="sectionRoute(item.section)"
+          class="flex items-center gap-3 border-b px-4 py-3 text-sm transition-colors last:border-0 hover:bg-accent"
+        >
+          <icon-fa6-solid:circle-arrow-up
+            v-if="item.level === 'info'"
+            class="size-4 shrink-0 text-info"
+          />
+          <StatusIcon v-else :status="item.level" class="shrink-0" />
           <div class="min-w-0 flex-1">
-            <div class="text-xs font-medium text-muted-foreground">
-              {{ $t("shopDetail.shopwareVersion") }}
-            </div>
-            <div class="flex items-center gap-2">
-              <span class="font-mono font-semibold">{{ environment.shopwareVersion }}</span>
-              <a
-                v-if="
-                  latestShopwareVersion && latestShopwareVersion !== environment.shopwareVersion
-                "
-                :href="
-                  'https://github.com/shopware/platform/releases/tag/v' + latestShopwareVersion
-                "
-                target="_blank"
-              >
-                <Badge variant="secondary" class="font-mono text-[10px]">{{
-                  latestShopwareVersion
-                }}</Badge>
-              </a>
+            <div class="font-medium wrap-break-word">{{ item.title }}</div>
+            <div v-if="item.description" class="truncate text-xs text-muted-foreground">
+              {{ item.description }}
             </div>
           </div>
-        </CardContent>
-      </Card>
+          <span class="shrink-0 text-xs text-muted-foreground max-sm:hidden">{{ item.area }}</span>
+          <icon-fa6-solid:chevron-right class="size-2.5 shrink-0 text-muted-foreground" />
+        </RouterLink>
 
-      <Card>
-        <CardContent class="flex items-center gap-3 p-4">
-          <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
-            <icon-fa6-solid:puzzle-piece class="size-4 text-primary" />
-          </div>
-          <div class="min-w-0">
-            <div class="text-xs font-medium text-muted-foreground">
-              {{ $t("shopDetail.extensions") }}
-            </div>
-            <div class="font-semibold tabular-nums">
-              {{ environment.extensions?.length ?? 0 }}
-              <span v-if="outdatedExtensions.length > 0" class="text-sm font-normal text-warning">{{
-                $t("shopDetail.outdatedCount", { count: outdatedExtensions.length })
-              }}</span>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent class="flex items-center gap-3 p-4">
-          <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
-            <icon-fa6-solid:clock class="size-4 text-primary" />
-          </div>
-          <div class="min-w-0">
-            <div class="text-xs font-medium text-muted-foreground">
-              {{ $t("shopDetail.lastCheckedAt") }}
-            </div>
-            <div class="truncate text-sm font-semibold tabular-nums">
-              {{ formatDateTime(environment.lastScrapedAt) }}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-
-    <!-- ═══════ MIDDLE: Bento grid — checks + extensions + tasks ═══════ -->
-    <div class="grid gap-4 lg:grid-cols-2">
-      <!-- Security checks -->
-      <CardSection :icon="IconShieldHalved" :title="$t('shopDetail.securityChecks')">
-        <template #action>
-          <Button as-child variant="ghost" size="sm" class="h-7 text-xs">
-            <RouterLink :to="checksRoute">
-              {{ $t("shopDetail.viewAllChecks") }}
-              <icon-fa6-solid:arrow-right class="ml-1 size-2.5" />
-            </RouterLink>
-          </Button>
-        </template>
-        <div
-          v-if="sortedCriticalChecks.length === 0"
-          class="flex items-center gap-2 rounded-lg bg-success/10 px-3 py-2.5 text-sm text-success"
+        <RouterLink
+          v-if="passedChecks > 0"
+          :to="sectionRoute('checks')"
+          class="flex items-center gap-2 bg-success/5 px-4 py-2.5 text-sm text-success hover:bg-success/10"
         >
-          <icon-fa6-solid:circle-check class="size-4 shrink-0" />
-          {{ $t("shopDetail.allChecksPassed") }}
-        </div>
-        <div v-else class="space-y-1.5">
-          <div
-            v-for="check in sortedCriticalChecks"
-            :key="check.id"
-            class="flex items-start gap-2.5 rounded-lg border px-3 py-2"
-          >
-            <StatusIcon :status="check.level" class="mt-0.5 shrink-0" />
-            <div class="min-w-0 flex-1 text-sm">
-              <span>{{ check.message }}</span>
-              <a
-                v-if="check.link"
-                :href="check.link"
-                target="_blank"
-                rel="noopener noreferrer"
-                :aria-label="$t('shopDetail.learnMore')"
-                class="ml-1 inline-flex items-center gap-0.5 text-primary hover:underline"
-              >
-                <icon-fa6-solid:arrow-up-right-from-square class="size-2.5" />
-              </a>
-            </div>
-          </div>
-        </div>
-      </CardSection>
-
-      <!-- Outdated extensions -->
-      <CardSection :icon="IconPlug" :title="$t('shopDetail.extensions')">
-        <template #action>
-          <Button as-child variant="ghost" size="sm" class="h-7 text-xs">
-            <RouterLink :to="extensionsRoute">
-              {{ $t("shopDetail.viewAllExtensions") }}
-              <icon-fa6-solid:arrow-right class="ml-1 size-2.5" />
-            </RouterLink>
-          </Button>
-        </template>
+          <icon-fa6-solid:circle-check class="size-3.5 shrink-0" />
+          {{ $t("shopDetail.checksPassed", { count: passedChecks }, passedChecks) }}
+        </RouterLink>
+        <!-- No results is not the same as no problems. -->
         <div
-          v-if="outdatedExtensions.length === 0"
-          class="flex items-center gap-2 rounded-lg bg-success/10 px-3 py-2.5 text-sm text-success"
+          v-else-if="!environment.checks?.length"
+          class="flex items-center gap-2 px-4 py-2.5 text-sm text-muted-foreground"
         >
-          <icon-fa6-solid:circle-check class="size-4 shrink-0" />
-          {{ $t("shopDetail.allExtensionsUpToDate") }}
+          <icon-fa6-solid:circle-info class="size-3.5 shrink-0" />
+          {{ $t("shopDetail.noCheckResults") }}
         </div>
-        <div v-else class="space-y-1.5">
-          <div
-            v-for="ext in outdatedExtensions"
-            :key="ext.name"
-            class="flex items-center gap-2.5 rounded-lg border px-3 py-2"
-          >
-            <icon-fa6-solid:arrow-up class="size-3.5 shrink-0 text-info" />
-            <div class="min-w-0 flex-1 text-sm">
-              <span class="font-medium">{{ ext.label }}</span>
-              <button
-                class="ml-1 cursor-pointer text-primary hover:underline"
-                @click="openExtensionChangelog(ext)"
-              >
-                {{ ext.version }} → {{ ext.latestVersion }}
-              </button>
-            </div>
-            <a
-              v-if="ext.storeLink"
-              :href="ext.storeLink"
-              target="_blank"
-              rel="noopener noreferrer"
-              :aria-label="$t('shopDetail.openInStore', { name: ext.label })"
-              class="shrink-0 text-muted-foreground hover:text-foreground"
-            >
-              <icon-fa6-solid:arrow-up-right-from-square class="size-3" />
-            </a>
-          </div>
-        </div>
-      </CardSection>
-
-      <!-- Overdue tasks -->
-      <CardSection :icon="IconListCheck" :title="$t('shopDetail.scheduledTasks')">
-        <template #action>
-          <Button as-child variant="ghost" size="sm" class="h-7 text-xs">
-            <RouterLink :to="tasksRoute">
-              {{ $t("shopDetail.viewAllScheduledTasks") }}
-              <icon-fa6-solid:arrow-right class="ml-1 size-2.5" />
-            </RouterLink>
-          </Button>
-        </template>
-        <div
-          v-if="overdueTasks.length === 0"
-          class="flex items-center gap-2 rounded-lg bg-success/10 px-3 py-2.5 text-sm text-success"
-        >
-          <icon-fa6-solid:circle-check class="size-4 shrink-0" />
-          {{ $t("shopDetail.noOverdueTasks") }}
-        </div>
-        <div v-else class="space-y-1.5">
-          <div
-            v-for="task in overdueTasks"
-            :key="task.id"
-            class="flex items-start gap-2.5 rounded-lg border px-3 py-2"
-          >
-            <icon-fa6-solid:clock class="mt-0.5 size-3.5 shrink-0 text-warning" />
-            <div class="min-w-0 text-sm">
-              <div class="font-medium">{{ task.name }}</div>
-              <div class="text-xs text-muted-foreground">
-                {{
-                  $t("shopDetail.overdueSince", {
-                    time: getOverdueTime(task.nextExecutionTime ?? ""),
-                  })
-                }}
-              </div>
-            </div>
-          </div>
-        </div>
-      </CardSection>
+      </Card>
 
       <!-- Recent changes -->
-      <CardSection :icon="IconClockRotateLeft" :title="$t('shopDetail.recentChanges')">
-        <template #action>
-          <Button as-child variant="ghost" size="sm" class="h-7 text-xs">
-            <RouterLink :to="changelogRoute">
-              {{ $t("shopDetail.viewAllChanges") }}
-              <icon-fa6-solid:arrow-right class="ml-1 size-2.5" />
-            </RouterLink>
-          </Button>
-        </template>
-        <div
-          v-if="recentChangelogs.length === 0"
-          class="flex items-center gap-2 rounded-lg bg-muted px-3 py-2.5 text-sm text-muted-foreground"
-        >
-          <icon-fa6-solid:circle-info class="size-4 shrink-0" />
+      <Card class="gap-0 overflow-hidden py-0">
+        <div class="flex items-center justify-between gap-4 border-b px-4 py-3">
+          <h2 class="font-semibold">{{ $t("shopDetail.recentChanges") }}</h2>
+          <RouterLink
+            :to="sectionRoute('changelog')"
+            class="text-sm text-primary hover:underline"
+            >{{ $t("shopDetail.viewAllChanges") }}</RouterLink
+          >
+        </div>
+        <div v-if="recentChangelogs.length === 0" class="px-4 py-3 text-sm text-muted-foreground">
           {{ $t("shopDetail.noRecentChanges") }}
         </div>
-        <div v-else class="space-y-1.5">
-          <div
-            v-for="changelog in recentChangelogs"
-            :key="changelog.id"
-            class="flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 transition-colors hover:bg-accent"
-            @click="openEnvironmentChangelog(changelog)"
-          >
-            <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{{
-              formatDate(changelog.date)
-            }}</span>
-            <Separator orientation="vertical" class="h-4" />
-            <span class="min-w-0 flex-1 truncate text-sm">{{ sumChanges(changelog) }}</span>
-            <icon-fa6-solid:chevron-right class="size-2.5 shrink-0 text-muted-foreground" />
-          </div>
-        </div>
-      </CardSection>
-
-      <!-- Account monitoring -->
-      <AccountMonitoringCard
-        :state="accountState"
-        :open-findings="openAccountFindings"
-        :to="accountsRoute"
-      />
+        <button
+          v-for="changelog in recentChangelogs"
+          :key="changelog.id"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-4 border-b px-4 py-2.5 text-left text-sm transition-colors last:border-0 hover:bg-accent"
+          @click="openEnvironmentChangelog(changelog)"
+        >
+          <span class="shrink-0 tabular-nums text-muted-foreground">{{
+            formatDate(changelog.date)
+          }}</span>
+          <span class="min-w-0 flex-1 truncate">{{ sumChanges(changelog) }}</span>
+          <icon-fa6-solid:chevron-right class="size-2.5 shrink-0 text-muted-foreground" />
+        </button>
+      </Card>
     </div>
 
-    <!-- ═══════ BOTTOM: Environment info ═══════ -->
-    <CardSection :icon="IconCircleInfo" :title="$t('shopDetail.shopInfo')">
-      <template #action>
-        <Button
-          v-if="latestShopwareVersion && latestShopwareVersion !== environment.shopwareVersion"
-          variant="outline"
-          size="sm"
-          class="h-7 text-xs"
-          @click="openUpdateWizard"
-        >
-          <icon-fa6-solid:rotate class="mr-1 size-2.5" />
-          {{ $t("shopDetail.compatibilityCheck") }}
-        </Button>
-      </template>
-      <dl class="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div v-for="item in infoItems" :key="item.label" class="min-w-0">
-          <dt class="text-xs font-medium text-muted-foreground">{{ item.label }}</dt>
-          <dd class="mt-0.5">
-            <span class="text-sm wrap-break-word">{{ item.value }}</span>
-          </dd>
-        </div>
-
-        <div class="sm:col-span-2 lg:col-span-3">
-          <dt class="flex items-center text-xs font-medium text-muted-foreground">
-            {{ $t("environment.bypassAuthHeader") }}
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <icon-fa6-solid:circle-info class="ml-0.5 inline size-3 text-info" />
-              </TooltipTrigger>
-              <TooltipContent class="max-w-xs">
-                {{ $t("environment.bypassAuthHeaderTooltip") }}
-              </TooltipContent>
-            </Tooltip>
-          </dt>
-          <dd class="mt-1 flex items-start gap-2">
-            <code class="min-w-0 flex-1 rounded bg-muted px-2 py-1 font-mono text-xs break-all">{{
-              environment.environmentToken
-            }}</code>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              class="size-7 shrink-0"
-              :title="$t('common.copyToken')"
-              @click="copyToken"
-            >
-              <icon-fa6-solid:copy class="size-3" />
-            </Button>
-          </dd>
+    <!-- Shop facts -->
+    <Card class="min-w-0 gap-0 overflow-hidden py-0">
+      <div class="border-b px-4 py-3">
+        <h2 class="font-semibold">{{ $t("shopDetail.details") }}</h2>
+      </div>
+      <dl class="space-y-2.5 px-4 py-3 text-sm">
+        <div v-for="item in infoItems" :key="item.label" class="flex justify-between gap-4">
+          <dt class="text-muted-foreground">{{ item.label }}</dt>
+          <dd class="min-w-0 text-right font-medium wrap-break-word">{{ item.value }}</dd>
         </div>
       </dl>
-    </CardSection>
+      <div class="flex items-center justify-between gap-2 border-t px-4 py-2.5 text-sm">
+        <span class="flex items-center gap-1 text-muted-foreground">
+          {{ $t("environment.bypassAuthHeader") }}
+          <Tooltip>
+            <TooltipTrigger :aria-label="$t('shopDetail.learnMore')">
+              <icon-fa6-solid:circle-info class="size-3 text-info" />
+            </TooltipTrigger>
+            <TooltipContent class="max-w-xs">
+              {{ $t("environment.bypassAuthHeaderTooltip") }}
+            </TooltipContent>
+          </Tooltip>
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          class="h-7 shrink-0 text-xs"
+          :aria-label="$t('common.copyToken')"
+          :disabled="!environment.environmentToken"
+          @click="copyToken"
+        >
+          <icon-fa6-solid:copy class="mr-1 size-3" />
+          {{ $t("common.copy") }}
+        </Button>
+      </div>
+      <div v-if="hasShopwareUpdate" class="space-y-2 border-t px-4 py-3 text-sm">
+        <a
+          :href="`https://github.com/shopware/platform/releases/tag/v${latestShopwareVersion}`"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex items-center gap-1.5 text-primary hover:underline"
+        >
+          {{ $t("shopDetail.shopwareUpdate", { version: latestShopwareVersion }) }}
+          <icon-fa6-solid:arrow-up-right-from-square class="size-2.5" />
+        </a>
+        <Button variant="outline" size="sm" class="w-full" @click="openUpdateWizard">
+          {{ $t("shopDetail.compatibilityCheck") }}
+        </Button>
+      </div>
+    </Card>
 
     <!-- Modals -->
     <EnvironmentChangelog
       :show="viewEnvironmentChangelogDialog"
       :changelog="dialogEnvironmentChangelog"
       @close="closeEnvironmentChangelog"
-    />
-    <ExtensionChangelog
-      :show="viewExtensionChangelogDialog"
-      :extension="dialogExtension"
-      @close="closeExtensionChangelog"
     />
     <ShopwareUpdateWizard
       :show="viewUpdateWizardDialog"
@@ -333,18 +147,24 @@
 </template>
 
 <script setup lang="ts">
-import { isNewerExtensionVersion } from "@/helpers/extensionVersion";
 import {
   checkExtensionCompatibility,
   getEnvironmentChangelogs,
   type AccountChangelog,
   type EnvironmentExtension as Extension,
 } from "@/api/generated";
+import {
+  accountFindingsLevel,
+  outdatedExtensions,
+  overdueTasks,
+  ungroupedChecks,
+  type AttentionLevel,
+} from "@/helpers/environmentAttention";
+import { translateCheckMessage } from "@/helpers/i18n";
 import { formatDate, formatDateTime } from "@/helpers/formatter";
 import { compareByCompatibilitySeverity } from "@/helpers/extensionCompatibility";
 import { useEnvironmentDetail } from "@/composables/useEnvironmentDetail";
 import { useEnvironmentChangelogModal } from "@/composables/useEnvironmentChangelogModal";
-import { useExtensionChangelogModal } from "@/composables/useExtensionChangelogModal";
 import EnvironmentChangelog from "@/components/modal/ShopChangelog.vue";
 import { ref, computed, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
@@ -354,20 +174,9 @@ import { uptimeSummary } from "@/helpers/uptime";
 import { useI18n } from "vue-i18n";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
+import { Card } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import StatusIcon from "@/components/StatusIcon.vue";
-import CardSection from "@/components/CardSection.vue";
-import AccountMonitoringCard from "@/components/accounts/AccountMonitoringCard.vue";
-
-import IconShieldHalved from "~icons/fa6-solid/shield-halved";
-import IconListCheck from "~icons/fa6-solid/list-check";
-import IconPuzzlePiece from "~icons/fa6-solid/puzzle-piece";
-import IconClockRotateLeft from "~icons/fa6-solid/clock-rotate-left";
-import IconPlug from "~icons/fa6-solid/plug";
-import IconCircleInfo from "~icons/fa6-solid/circle-info";
 
 type ExtensionWithCompatibility = Extension & {
   compatibility?: { name: string; label: string; type: string };
@@ -378,47 +187,123 @@ const { t } = useI18n();
 const { error, success } = useAlert();
 const { environment, shopwareVersions, latestShopwareVersion } = useEnvironmentDetail();
 
-// Route helpers
-const routeParams = computed(() => ({
-  environmentId: route.params.environmentId,
-}));
-const checksRoute = computed(() => ({
-  name: "account.environments.detail.checks",
-  params: routeParams.value,
-}));
-const extensionsRoute = computed(() => ({
-  name: "account.environments.detail.extensions",
-  params: routeParams.value,
-}));
-const tasksRoute = computed(() => ({
-  name: "account.environments.detail.tasks",
-  params: routeParams.value,
-}));
-const changelogRoute = computed(() => ({
-  name: "account.environments.detail.changelog",
-  params: routeParams.value,
-}));
-const accountsRoute = computed(() => ({
-  name: "account.environments.detail.accounts",
-  params: routeParams.value,
-}));
+type Section = "checks" | "extensions" | "tasks" | "accounts" | "changelog";
 
-const openAccountFindings = computed(() => environment.value?.openAccountFindings ?? 0);
-const accountState = computed(() => environment.value?.accountMonitoringState ?? "pending");
+function sectionRoute(section: Section) {
+  return {
+    name: `account.environments.detail.${section}`,
+    params: { environmentId: route.params.environmentId },
+  };
+}
 
-// Status styling
-const statusBg = computed(() => {
-  switch (environment.value?.status) {
-    case "green":
-      return "bg-success/15";
-    case "yellow":
-      return "bg-warning/15";
-    case "red":
-      return "bg-destructive/15";
-    default:
-      return "bg-muted";
+interface AttentionItem {
+  key: string;
+  level: AttentionLevel;
+  title: string;
+  description?: string;
+  area: string;
+  section: Section;
+}
+
+// A shop with many failing checks would push everything else off the page.
+const MAX_CHECKS = 6;
+
+const openEnvironmentChecks = computed(() =>
+  environment.value ? ungroupedChecks(environment.value) : [],
+);
+const hiddenChecks = computed(() => Math.max(0, openEnvironmentChecks.value.length - MAX_CHECKS));
+
+const attentionItems = computed<AttentionItem[]>(() => {
+  const env = environment.value;
+  if (!env) return [];
+
+  const items: AttentionItem[] = openEnvironmentChecks.value.slice(0, MAX_CHECKS).map((check) => ({
+    key: check.id,
+    level: check.level === "red" ? "red" : "yellow",
+    title: translateCheckMessage(check),
+    area: t("nav.checks"),
+    section: "checks",
+  }));
+
+  if (hiddenChecks.value > 0) {
+    items.push({
+      key: "more-checks",
+      level: openEnvironmentChecks.value[MAX_CHECKS]?.level === "red" ? "red" : "yellow",
+      title: t("shopDetail.moreChecks", { count: hiddenChecks.value }, hiddenChecks.value),
+      area: t("nav.checks"),
+      section: "checks",
+    });
   }
+
+  const accounts = { area: t("nav.accounts"), section: "accounts" as const };
+  // Open findings are stored, so they still need review whatever the last
+  // fetch did. A failed or missing read is reported alongside them.
+  if (env.openAccountFindings > 0) {
+    items.push({
+      key: "account-findings",
+      level: accountFindingsLevel(env),
+      title: t(
+        "accounts.pendingReview",
+        { count: env.openAccountFindings },
+        env.openAccountFindings,
+      ),
+      ...accounts,
+    });
+  }
+  const accountState = env.accountMonitoringState || "pending";
+  if (accountState !== "ok" && accountState !== "off") {
+    items.push({
+      key: "account-state",
+      level: "yellow",
+      title: t(`accounts.state.${accountState}`),
+      ...accounts,
+    });
+  }
+
+  const tasks = overdueTasks(env);
+  if (tasks.length > 0) {
+    items.push({
+      key: "overdue-tasks",
+      level: "yellow",
+      title: t("shopDetail.tasksOverdue", { count: tasks.length }, tasks.length),
+      description: tasks.map((task) => task.name).join(", "),
+      area: t("nav.scheduledTasks"),
+      section: "tasks",
+    });
+  }
+
+  const extensions = outdatedExtensions(env);
+  if (extensions.length > 0) {
+    items.push({
+      key: "outdated-extensions",
+      level: "info",
+      title: t("shopDetail.extensionUpdates", { count: extensions.length }, extensions.length),
+      description: extensions
+        .map((ext) => `${ext.label} ${ext.version} → ${ext.latestVersion}`)
+        .join(", "),
+      area: t("nav.extensions"),
+      section: "extensions",
+    });
+  }
+
+  const order: Record<AttentionLevel, number> = { red: 0, yellow: 1, info: 2 };
+  return items.sort((a, b) => order[a.level] - order[b.level]);
 });
+
+// The "more checks" row stands for several entries.
+const openCount = computed(
+  () => attentionItems.value.length + (hiddenChecks.value > 0 ? hiddenChecks.value - 1 : 0),
+);
+
+const passedChecks = computed(
+  () => environment.value?.checks?.filter((check) => check.level === "green").length ?? 0,
+);
+
+const hasShopwareUpdate = computed(
+  () =>
+    !!latestShopwareVersion.value &&
+    latestShopwareVersion.value !== environment.value?.shopwareVersion,
+);
 
 const uptimeSummaryText = computed(() => uptimeSummary(environment.value?.uptime, t));
 
@@ -441,13 +326,6 @@ const infoItems = computed(() => {
         : t("common.never"),
     },
     {
-      label: t("shopDetail.deploymentsCount"),
-      value:
-        environment.value.deploymentsCount > 0
-          ? t("deployments.count", { count: environment.value.deploymentsCount })
-          : t("common.never"),
-    },
-    {
       label: t("shopDetail.lastDeployment"),
       value: environment.value.lastDeploymentAt
         ? formatDateTime(environment.value.lastDeploymentAt)
@@ -459,8 +337,13 @@ const infoItems = computed(() => {
       label: t("shopDetail.httpCache"),
       value: environment.value.cache?.httpCache ? t("common.enabled") : t("common.disabled"),
     },
-    { label: t("common.organization"), value: environment.value.organizationName },
-    { label: t("common.project"), value: environment.value.shopName ?? "-" },
+    {
+      label: t("environment.accountMonitoring"),
+      value:
+        environment.value.accountMonitoringState === "off"
+          ? t("common.disabled")
+          : t("common.enabled"),
+    },
   ];
 });
 
@@ -473,51 +356,11 @@ async function copyToken() {
 
 // Changelogs
 const {
-  viewExtensionChangelogDialog,
-  dialogExtension,
-  openExtensionChangelog,
-  closeExtensionChangelog,
-} = useExtensionChangelogModal();
-const {
   viewEnvironmentChangelogDialog,
   dialogEnvironmentChangelog,
   openEnvironmentChangelog,
   closeEnvironmentChangelog,
 } = useEnvironmentChangelogModal();
-
-// Computed data
-const sortedCriticalChecks = computed(() => {
-  if (!environment.value?.checks) return [];
-  return environment.value.checks
-    .filter((c) => c.level !== "green" && !environment.value?.ignores?.includes(c.id))
-    .sort((a, b) => {
-      if (a.level === "red" && b.level !== "red") return -1;
-      if (a.level !== "red" && b.level === "red") return 1;
-      return 0;
-    })
-    .slice(0, 5);
-});
-
-const outdatedExtensions = computed(() => {
-  if (!environment.value?.extensions) return [];
-  return environment.value.extensions
-    .filter((ext) => ext.installed && isNewerExtensionVersion(ext.version, ext.latestVersion))
-    .slice(0, 5);
-});
-
-const overdueTasks = computed(() => {
-  if (!environment.value?.scheduledTasks) return [];
-  const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
-  return environment.value.scheduledTasks
-    .filter(
-      (task) =>
-        task.overdue &&
-        task.status !== "inactive" &&
-        task.nextExecutionTime &&
-        new Date(task.nextExecutionTime) < fifteenMinutesAgo,
-    )
-    .slice(0, 5);
-});
 
 // The changelog history is paginated on its own tab, so the overview fetches
 // just the handful of entries it previews. Only the newest request may write to
@@ -548,15 +391,6 @@ watch(
   },
   { immediate: true },
 );
-
-function getOverdueTime(nextExecutionTime: string): string {
-  const diffMs = Date.now() - new Date(nextExecutionTime).getTime();
-  const diffMinutes = Math.floor(diffMs / (1000 * 60));
-  if (diffMinutes < 60) return `${diffMinutes}m`;
-  const diffHours = Math.floor(diffMinutes / 60);
-  if (diffHours < 24) return `${diffHours}h`;
-  return `${Math.floor(diffHours / 24)}d`;
-}
 
 // Update wizard
 const viewUpdateWizardDialog = ref(false);

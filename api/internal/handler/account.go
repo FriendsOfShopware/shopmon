@@ -48,6 +48,10 @@ type getAccountShopsOutput struct {
 	Body []api.AccountShop
 }
 
+type getAccountDashboardOutput struct {
+	Body api.AccountDashboard
+}
+
 type getAccountChangelogsOutput struct {
 	Body []api.AccountChangelog
 }
@@ -153,6 +157,18 @@ func (h *Handler) GetAccountShops(ctx context.Context, _ *struct{}) (*getAccount
 		return nil, h.writeAccountReadError(ctx, "get account shops", err)
 	}
 	return &getAccountShopsOutput{Body: result}, nil
+}
+
+func (h *Handler) GetAccountDashboard(ctx context.Context, _ *struct{}) (*getAccountDashboardOutput, error) {
+	user, err := h.requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result, err := h.account.Dashboard(ctx, user.ID, activeOrganizationID(ctx))
+	if err != nil {
+		return nil, h.writeAccountReadError(ctx, "get account dashboard", err)
+	}
+	return &getAccountDashboardOutput{Body: result}, nil
 }
 
 func (h *Handler) GetAccountChangelogs(ctx context.Context, _ *struct{}) (*getAccountChangelogsOutput, error) {

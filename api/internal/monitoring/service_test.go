@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/sitespeed"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -152,8 +153,14 @@ func (r *stubRepository) SetAccountMonitoring(_ context.Context, environmentID i
 
 type stubAuthorizer struct {
 	member bool
-	err    error
-	calls  int
+	// plainMember makes a member without the owner or admin role.
+	plainMember bool
+	err         error
+	calls       int
+}
+
+func (a *stubAuthorizer) CanManage(context.Context, string, string) (bool, error) {
+	return a.member && !a.plainMember, a.err
 }
 
 func (a *stubAuthorizer) IsMember(context.Context, string, string) (bool, error) {
@@ -170,6 +177,7 @@ type stubEnvironmentGateway struct {
 	encryptErr      error
 	clearErr        error
 	rescheduleErr   error
+	logCalls        int
 }
 
 func (g *stubEnvironmentGateway) ValidateConnection(_ context.Context, credentials ConnectionCredentials) (ShopInfo, error) {
@@ -188,6 +196,16 @@ func (g *stubEnvironmentGateway) ClearCache(context.Context, StoredCredentials) 
 
 func (g *stubEnvironmentGateway) RescheduleTask(context.Context, StoredCredentials, string, time.Time) error {
 	return g.rescheduleErr
+}
+
+func (g *stubEnvironmentGateway) LogFiles(context.Context, StoredCredentials) ([]string, error) {
+	g.logCalls++
+	return []string{"prod.log"}, nil
+}
+
+func (g *stubEnvironmentGateway) LogEntries(context.Context, StoredCredentials, string, int, int) (LogPage, error) {
+	g.logCalls++
+	return LogPage{}, nil
 }
 
 type stubJobDispatcher struct {
@@ -418,8 +436,84 @@ func TestSitespeedURLValidationPrecedesPersistence(t *testing.T) {
 		require.Error(t, service.UpdateSitespeedSettings(t.Context(), "user", 1, true, []string{value}))
 		assert.Zero(t, repository.sitespeedCalls)
 	}
-	repository := &stubRepository{environment: Environment{ID: 1, OrganizationID: "org"}}
+	repository := &stubRepository{environment: Environment{ID: 1, OrganizationID: "org", URL: "https://example.com"}}
 	service := NewService(repository, &stubAuthorizer{member: true}, &stubEnvironmentGateway{}, &stubJobDispatcher{}, nil)
 	require.NoError(t, service.UpdateSitespeedSettings(t.Context(), "user", 1, true, []string{" https://example.com "}))
 	assert.Equal(t, []string{"https://example.com"}, repository.sitespeedURLs)
+}
+
+func TestUpdateSitespeedSettingsKeepsURLsOnTheShopDomain(t *testing.T) {
+	repository := &stubRepository{environment: Environment{ID: 20, OrganizationID: "org-1", URL: "https://www.shop.de"}}
+	service := NewService(repository, &stubAuthorizer{member: true}, &stubEnvironmentGateway{}, &stubJobDispatcher{}, nil)
+
+	err := service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.de/a", "https://attacker.example.com/"})
+	require.ErrorIs(t, err, sitespeed.ErrURLOutsideShop)
+	assert.Equal(t, 0, repository.sitespeedCalls)
+
+	require.NoError(t, service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.de/a", "https://www.shop.de/b"}))
+	assert.Equal(t, []string{"https://shop.de/a", "https://www.shop.de/b"}, repository.sitespeedURLs)
+}
+
+func TestUpdateSitespeedSettingsAllowsStorefrontDomains(t *testing.T) {
+	repository := &stubRepository{environment: Environment{
+		ID: 20, OrganizationID: "org-1", URL: "https://www.shop.de",
+		SalesChannelDomains: []string{"https://www.shop.at"},
+	}}
+	service := NewService(repository, &stubAuthorizer{member: true}, &stubEnvironmentGateway{}, &stubJobDispatcher{}, nil)
+
+	require.NoError(t, service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.de/", "https://shop.at/sale"}))
+	require.ErrorIs(t, service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.fr/"}), sitespeed.ErrURLOutsideShop)
+}
+
+func TestShopChangesThatNeedOwnerOrAdmin(t *testing.T) {
+	newURL := "https://new.example.com"
+	secret := "new-secret"
+	name := "Renamed"
+	newService := func() (*Service, *stubRepository, *stubEnvironmentGateway) {
+		repository := &stubRepository{
+			shop: Shop{ID: 10, OrganizationID: "org-1"},
+			environment: Environment{
+				ID: 20, OrganizationID: "org-1", ShopID: 10,
+				URL: "https://old.example.com", ClientID: "old-client", EncryptedClientSecret: "old-encrypted",
+			},
+		}
+		gateway := &stubEnvironmentGateway{encryptedSecret: "new-encrypted"}
+		return NewService(repository, &stubAuthorizer{member: true, plainMember: true}, gateway, &stubJobDispatcher{}, nil), repository, gateway
+	}
+
+	t.Run("delete shop", func(t *testing.T) {
+		service, repository, _ := newService()
+		require.ErrorIs(t, service.DeleteShop(t.Context(), "user-1", "org-1", 10), ErrManagerRequired)
+		assert.Equal(t, 0, repository.deleteShopCalls)
+	})
+	t.Run("delete environment", func(t *testing.T) {
+		service, repository, _ := newService()
+		require.ErrorIs(t, service.DeleteEnvironment(t.Context(), "user-1", 20), ErrManagerRequired)
+		assert.Equal(t, 0, repository.deleteEnvironmentCalls)
+	})
+	t.Run("read logs", func(t *testing.T) {
+		service, _, gateway := newService()
+		_, err := service.LogFiles(t.Context(), "user-1", 20)
+		require.ErrorIs(t, err, ErrManagerRequired)
+		_, err = service.LogEntries(t.Context(), "user-1", 20, "prod.log", 0, 10)
+		require.ErrorIs(t, err, ErrManagerRequired)
+		assert.Equal(t, 0, gateway.logCalls)
+	})
+	t.Run("change credentials", func(t *testing.T) {
+		service, repository, gateway := newService()
+		err := service.UpdateEnvironment(t.Context(), UpdateEnvironmentCommand{
+			UserID: "user-1", EnvironmentID: 20, ShopID: 10, URL: &newURL, ClientSecret: &secret,
+		})
+		require.ErrorIs(t, err, ErrManagerRequired)
+		assert.Equal(t, 0, repository.updateEnvironmentCalls)
+		assert.Equal(t, ConnectionCredentials{}, gateway.credentials, "no connection may be attempted")
+	})
+	t.Run("members can still rename", func(t *testing.T) {
+		service, repository, _ := newService()
+		err := service.UpdateEnvironment(t.Context(), UpdateEnvironmentCommand{
+			UserID: "user-1", EnvironmentID: 20, ShopID: 10, Name: &name,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 1, repository.updateEnvironmentCalls)
+	})
 }

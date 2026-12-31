@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"runtime/debug"
 	"strings"
@@ -332,18 +333,54 @@ func ValidateSSOEndpoint(rawURL string) error {
 	return ValidateHTTPSEndpoint(rawURL)
 }
 
+// nonPublicPrefixes are the IANA special-purpose ranges that are not
+// globally reachable, plus multicast and the reserved 240.0.0.0/4 block.
+var nonPublicPrefixes = func() []netip.Prefix {
+	ranges := []string{
+		// IPv4
+		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+		"169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
+		"192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
+		"203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+		// IPv6
+		"::/128", "::1/128", "64:ff9b:1::/48", "100::/64", "2001::/23",
+		"2001:db8::/32", "3fff::/20", "5f00::/16", "fc00::/7", "fe80::/10",
+		"fec0::/10", "ff00::/8",
+	}
+	prefixes := make([]netip.Prefix, len(ranges))
+	for i, r := range ranges {
+		prefixes[i] = netip.MustParsePrefix(r)
+	}
+	return prefixes
+}()
+
+var (
+	nat64Prefix = netip.MustParsePrefix("64:ff9b::/96")
+	sixToFour   = netip.MustParsePrefix("2002::/16")
+)
+
 // isPublicIP reports whether the IP is a globally routable public address.
+// IPv6 forms that carry an IPv4 address (mapped, NAT64, 6to4) are judged by
+// that IPv4 address.
 func isPublicIP(ip net.IP) bool {
-	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified() || ip.IsPrivate() {
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
 		return false
 	}
-	if ip4 := ip.To4(); ip4 != nil {
-		// 100.64.0.0/10 (carrier-grade NAT) not covered by IsPrivate on all Go versions.
-		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+	addr = addr.Unmap()
+	if addr.Is6() {
+		raw := addr.As16()
+		switch {
+		case nat64Prefix.Contains(addr):
+			addr = netip.AddrFrom4([4]byte(raw[12:16]))
+		case sixToFour.Contains(addr):
+			addr = netip.AddrFrom4([4]byte(raw[2:6]))
+		}
+	}
+	for _, prefix := range nonPublicPrefixes {
+		if prefix.Contains(addr) {
 			return false
 		}
-		// 169.254.0.0/16 cloud metadata is covered by IsLinkLocalUnicast.
 	}
 	return true
 }

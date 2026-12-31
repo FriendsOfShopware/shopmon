@@ -285,6 +285,7 @@
 <script setup lang="ts">
 import { requireMutation } from "@/helpers/apiError";
 import { useAlert } from "@/composables/useAlert";
+import { isReauthResponse } from "@/composables/useReauth";
 import { usePermissions } from "@/composables/usePermissions";
 import DeleteConfirmationModal from "@/components/modal/DeleteConfirmationModal.vue";
 import {
@@ -521,24 +522,27 @@ const onSubmitProvider = handleProviderSubmit(async (values) => {
   isSubmitting.value = true;
   try {
     if (isEditMode.value && editingProvider.value) {
+      const result = await updateSsoProvider({
+        path: { orgId: organization.value!.id, providerId: editingProvider.value.id },
+        body: {
+          domain: values.domain,
+          issuer: values.issuer,
+          clientId: values.clientId,
+          clientSecret: values.clientSecret ?? undefined,
+          authorizationEndpoint: values.authorizationEndpoint,
+          tokenEndpoint: values.tokenEndpoint,
+          jwksEndpoint: values.jwksEndpoint,
+        },
+      });
+      // The shared sign-in dialog opens on top; the form keeps its values.
+      if (isReauthResponse(result.response)) return;
       requireMutation(
-        await updateSsoProvider({
-          path: { orgId: organization.value!.id, providerId: editingProvider.value.id },
-          body: {
-            domain: values.domain,
-            issuer: values.issuer,
-            clientId: values.clientId,
-            clientSecret: values.clientSecret ?? undefined,
-            authorizationEndpoint: values.authorizationEndpoint,
-            tokenEndpoint: values.tokenEndpoint,
-            jwksEndpoint: values.jwksEndpoint,
-          },
-        }),
+        result,
         "Failed to save or delete SSO provider. Check your permissions and try again.",
       );
       alert.success(t("sso.providerUpdated"));
     } else {
-      const { error: ssoError } = await registerSsoProvider({
+      const { error: ssoError, response: ssoResponse } = await registerSsoProvider({
         body: {
           domain: values.domain,
           issuer: values.issuer,
@@ -550,6 +554,7 @@ const onSubmitProvider = handleProviderSubmit(async (values) => {
           jwksEndpoint: values.jwksEndpoint,
         },
       });
+      if (isReauthResponse(ssoResponse)) return;
       if (ssoError) {
         alert.error(
           (ssoError as { message?: string }).message ?? "Failed to register SSO provider",
@@ -596,10 +601,15 @@ async function deleteProvider() {
   if (!deletingProvider.value) return;
   isDeleting.value = true;
   try {
+    const result = await deleteSsoProvider({
+      path: { orgId: organization.value!.id, providerId: deletingProvider.value.id },
+    });
+    if (isReauthResponse(result.response)) {
+      showDeleteModal.value = false;
+      return;
+    }
     requireMutation(
-      await deleteSsoProvider({
-        path: { orgId: organization.value!.id, providerId: deletingProvider.value.id },
-      }),
+      result,
       "Failed to save or delete SSO provider. Check your permissions and try again.",
     );
     alert.success(t("sso.providerDeleted"));

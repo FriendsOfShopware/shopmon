@@ -57,6 +57,12 @@ func (r *Repository) FindEnvironment(ctx context.Context, environmentID int32) (
 			return monitoring.Environment{}, fmt.Errorf("decode environment ignores: %w", err)
 		}
 	}
+	var salesChannelDomains []string
+	if row.SalesChannelDomains != nil {
+		if err := json.Unmarshal(row.SalesChannelDomains, &salesChannelDomains); err != nil {
+			return monitoring.Environment{}, fmt.Errorf("decode environment sales channel domains: %w", err)
+		}
+	}
 
 	return monitoring.Environment{
 		ID:                    row.ID,
@@ -68,6 +74,7 @@ func (r *Repository) FindEnvironment(ctx context.Context, environmentID int32) (
 		EncryptedClientSecret: row.ClientSecret,
 		ShopwareVersion:       row.ShopwareVersion,
 		EnvironmentToken:      row.EnvironmentToken,
+		SalesChannelDomains:   salesChannelDomains,
 		Ignores:               ignores,
 
 		TaskGraceMinutes: row.TaskGraceMinutes,

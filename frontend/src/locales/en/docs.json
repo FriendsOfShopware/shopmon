@@ -37,6 +37,10 @@
         "title": "Queue Monitoring",
         "content": "<p>View the message queue sizes of your Shopware shop. This helps you identify if messages are piling up and workers aren't keeping up.</p>"
       },
+      "logs": {
+        "title": "Shop Logs",
+        "content": "<p>Read the log files of a shop on the <strong>Logs</strong> tab, filter them by level and open an entry to see its context and stack trace.</p>\n<ul><li>Requires the <a href=\"https://github.com/FriendsOfShopware/FroshTools\" target=\"_blank\">FroshTools</a> plugin and the <code>frosh_tools_logs:read</code> permission on the Shopmon integration</li><li>Only organization owners and admins can read logs, because they can contain personal data</li><li>Shopmon reads logs live from the shop and does not store them</li></ul>"
+      },
       "sitespeed": {
         "title": "Performance Monitoring",
         "content": "<p>Shopmon can perform daily automated page speed checks using <a href=\"https://www.sitespeed.io\" target=\"_blank\">sitespeed.io</a>.</p>\n<h4>What's Measured</h4>\n<ul><li><strong>TTFB</strong> — Time to First Byte</li><li><strong>Fully Loaded</strong> — Total page load time</li><li><strong>LCP</strong> — Largest Contentful Paint</li><li><strong>FCP</strong> — First Contentful Paint</li><li><strong>CLS</strong> — Cumulative Layout Shift</li><li><strong>Transfer Size</strong> — Total bytes transferred</li></ul>\n<p>Configure up to 5 URLs per shop. When linked with <a href=\"#deployments\">Deployments</a>, performance changes can be correlated with specific releases.</p>"

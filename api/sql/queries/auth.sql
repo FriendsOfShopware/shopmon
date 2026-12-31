@@ -181,6 +181,10 @@ DELETE FROM session WHERE id = $1 AND user_id = $2;
 -- name: ListUserAccounts :many
 SELECT id, provider_id, account_id, created_at FROM account WHERE user_id = $1;
 
+-- name: DeletePasswordResetVerifications :exec
+-- Password reset links use the bare user ID as identifier.
+DELETE FROM verification WHERE identifier = sqlc.arg(user_id)::text;
+
 -- name: DeleteAccountByProviderAndUser :exec
 DELETE FROM account WHERE provider_id = $1 AND user_id = $2;
 

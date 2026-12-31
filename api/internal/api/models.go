@@ -390,6 +390,53 @@ type AccountChangelog struct {
 	OldShopwareVersion *string         `json:"oldShopwareVersion"`
 }
 
+// AccountDashboard holds the dashboard widgets that need data across shops.
+// Everything but ExtensionUpdates looks at each shop's default environment.
+type AccountDashboard struct {
+	Attention  []DashboardAttentionItem `json:"attention"`
+	Advisories []DashboardAdvisory      `json:"advisories"`
+
+	// AttentionTotal Number of open problems, which can exceed the returned list.
+	AttentionTotal int `json:"attentionTotal"`
+
+	// AdvisoriesTotal Number of open advisories, which can exceed the returned list.
+	AdvisoriesTotal int `json:"advisoriesTotal"`
+
+	// ExtensionUpdates Number of extensions with an update in any environment.
+	ExtensionUpdates int `json:"extensionUpdates"`
+
+	// StatusHistory One entry per UTC day, oldest first, ending today.
+	StatusHistory []DashboardStatusDay `json:"statusHistory"`
+}
+
+// DashboardAttentionItem is one problem and the environments that have it.
+type DashboardAttentionItem struct {
+	Kind           string         `json:"kind" enum:"check,tasks,accounts" doc:"tasks and accounts group all overdue tasks and all account findings"`
+	CheckId        string         `json:"checkId"`
+	Level          string         `json:"level" enum:"red,yellow"`
+	Message        string         `json:"message"`
+	MessageKey     *string        `json:"messageKey"`
+	Params         map[string]any `json:"params"`
+	EnvironmentIds []int          `json:"environmentIds"`
+}
+
+// DashboardAdvisory is an open security advisory and the environments it affects.
+type DashboardAdvisory struct {
+	Id             string  `json:"id"`
+	Title          string  `json:"title"`
+	Cve            *string `json:"cve"`
+	Severity       *string `json:"severity"`
+	EnvironmentIds []int   `json:"environmentIds"`
+}
+
+// DashboardStatusDay counts environments by their worst status on that day.
+type DashboardStatusDay struct {
+	Date   string `json:"date" format:"date"`
+	Green  int    `json:"green"`
+	Yellow int    `json:"yellow"`
+	Red    int    `json:"red"`
+}
+
 // AccountEnvironment defines model for AccountEnvironment.
 type AccountEnvironment struct {
 	Favicon          *string    `json:"favicon"`
@@ -2166,3 +2213,42 @@ type CreatePackagesTokenJSONRequestBody = CreatePackagesTokenRequest
 
 // UpdateSsoProviderJSONRequestBody defines body for UpdateSsoProvider for application/json ContentType.
 type UpdateSsoProviderJSONRequestBody = UpdateSsoProviderRequest
+
+// EnvironmentLogFiles lists the log files of a shop. The files stay in the
+// shop; Shopmon reads them on request and stores nothing.
+type EnvironmentLogFiles struct {
+	// Status is "unsupported" when the shop has no active FroshTools with the
+	// log endpoint, and "missing_privilege" when the integration may not use it.
+	Status string `json:"status" enum:"available,unsupported,missing_privilege"`
+
+	// Files are the file names, most recently changed first.
+	Files []string `json:"files" nullable:"false"`
+
+	// MissingPrivileges are the Shopware privileges the integration needs.
+	MissingPrivileges []string `json:"missingPrivileges" nullable:"false"`
+}
+
+// EnvironmentLogEntry is one line of a shop log file. Date, channel and level
+// are absent for lines outside Monolog's format, such as stack trace lines.
+type EnvironmentLogEntry struct {
+	Date    *string `json:"date,omitempty"`
+	Channel *string `json:"channel,omitempty"`
+	Level   *string `json:"level,omitempty"`
+	Message string  `json:"message"`
+
+	// Context and Extra are the JSON values Monolog appends to a line.
+	Context *string `json:"context,omitempty"`
+	Extra   *string `json:"extra,omitempty"`
+
+	// Truncated is set when a very long line was cut.
+	Truncated bool `json:"truncated"`
+}
+
+// EnvironmentLogEntries is one page of a shop log file, newest line first.
+type EnvironmentLogEntries struct {
+	Entries []EnvironmentLogEntry `json:"entries" nullable:"false"`
+	HasMore bool                  `json:"hasMore"`
+
+	// NextOffset is the offset of the next, older page.
+	NextOffset int `json:"nextOffset"`
+}

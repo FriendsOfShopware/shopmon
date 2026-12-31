@@ -157,6 +157,7 @@ type Environment struct {
 	TaskGraceMinutes         int32            `json:"task_grace_minutes"`
 	AccountMonitoringEnabled bool             `json:"account_monitoring_enabled"`
 	CreatedAt                pgtype.Timestamp `json:"created_at"`
+	SalesChannelDomains      json.RawMessage  `json:"sales_channel_domains"`
 }
 
 type EnvironmentAccount struct {

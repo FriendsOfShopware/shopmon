@@ -16,6 +16,9 @@ import (
 )
 
 var (
+	// ErrManagerRequired marks an action that only organization owners
+	// and admins may take.
+	ErrManagerRequired          = errors.New("organization owner or admin required")
 	ErrNotAuthorized            = errors.New("not authorized for organization")
 	ErrShopNotFound             = errors.New("shop not found")
 	ErrShopOrganizationMismatch = errors.New("shop does not belong to organization")
@@ -110,6 +113,8 @@ type Repository interface {
 
 type MembershipAuthorizer interface {
 	IsMember(ctx context.Context, userID, organizationID string) (bool, error)
+	// CanManage reports whether the user is an owner or admin.
+	CanManage(ctx context.Context, userID, organizationID string) (bool, error)
 }
 
 type OutputStore interface {
@@ -226,6 +231,9 @@ func (s *Service) CreateAPIKey(ctx context.Context, cmd CreateAPIKeyCommand) (Cr
 	if err := s.authorizeShop(ctx, cmd.ShopCommand); err != nil {
 		return CreatedAPIKey{}, err
 	}
+	if err := s.requireManager(ctx, cmd.UserID, cmd.OrganizationID); err != nil {
+		return CreatedAPIKey{}, err
+	}
 	if strings.TrimSpace(cmd.Name) == "" {
 		return CreatedAPIKey{}, ErrAPIKeyNameRequired
 	}
@@ -249,6 +257,9 @@ func (s *Service) CreateAPIKey(ctx context.Context, cmd CreateAPIKeyCommand) (Cr
 
 func (s *Service) DeleteAPIKey(ctx context.Context, cmd ShopCommand, keyID string) error {
 	if err := s.authorizeShop(ctx, cmd); err != nil {
+		return err
+	}
+	if err := s.requireManager(ctx, cmd.UserID, cmd.OrganizationID); err != nil {
 		return err
 	}
 	if err := s.repository.DeleteAPIKey(ctx, cmd.ShopID, keyID); err != nil {
@@ -387,4 +398,15 @@ func containsScope(scopes []string, expected string) bool {
 func HashAPIKeyToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+func (s *Service) requireManager(ctx context.Context, userID, organizationID string) error {
+	allowed, err := s.authorizer.CanManage(ctx, userID, organizationID)
+	if err != nil {
+		return fmt.Errorf("authorize organization management: %w", err)
+	}
+	if !allowed {
+		return ErrManagerRequired
+	}
+	return nil
 }

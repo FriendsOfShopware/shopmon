@@ -167,6 +167,8 @@ func (h *Handler) UpdateEnvironment(ctx context.Context, input *updateEnvironmen
 	switch {
 	case errors.Is(err, monitoring.ErrEnvironmentNotFound):
 		return nil, huma.Error404NotFound("environment not found")
+	case errors.Is(err, monitoring.ErrManagerRequired):
+		return nil, huma.Error403Forbidden(errManagerRequired)
 	case errors.Is(err, monitoring.ErrNotAuthorized):
 		return nil, huma.Error403Forbidden("not a member of this organization")
 	case errors.Is(err, monitoring.ErrShopNotFound):
@@ -204,6 +206,8 @@ func (h *Handler) DeleteEnvironment(ctx context.Context, input *environmentIDInp
 	switch {
 	case errors.Is(err, monitoring.ErrEnvironmentNotFound):
 		return nil, huma.Error404NotFound("environment not found")
+	case errors.Is(err, monitoring.ErrManagerRequired):
+		return nil, huma.Error403Forbidden(errManagerRequired)
 	case errors.Is(err, monitoring.ErrNotAuthorized):
 		return nil, huma.Error403Forbidden("not a member of this organization")
 	case err != nil:
@@ -391,6 +395,9 @@ func (h *Handler) UpdateSitespeedSettings(ctx context.Context, input *updateSite
 		return nil, huma.Error403Forbidden("not a member of this organization")
 	case errors.Is(err, sitespeed.ErrInvalidURL):
 		return nil, huma.Error400BadRequest(sitespeed.ErrInvalidURL.Error())
+	case errors.Is(err, sitespeed.ErrURLOutsideShop):
+		// The message holds only the entry number and fixed guidance.
+		return nil, huma.Error400BadRequest(err.Error())
 	case err != nil:
 		slog.ErrorContext(ctx, "failed to update sitespeed settings", "environmentID", environmentID, "error", err)
 		return nil, huma.Error500InternalServerError("failed to update sitespeed settings")

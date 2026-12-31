@@ -246,7 +246,7 @@ func (q *Queries) GetEnvironmentAccountMonitoring(ctx context.Context, id int32)
 }
 
 const getEnvironmentByID = `-- name: GetEnvironmentByID :one
-SELECT e.id, e.organization_id, e.shop_id, e.name, e.status, e.url, e.favicon, e.client_id, e.client_secret, e.shopware_version, e.php_version, e.database_version, e.last_scraped_at, e.last_scraped_error, e.ignores, e.environment_image, e.last_changelog, e.active_deployment_id, e.connection_issue_count, e.sitespeed_enabled, e.sitespeed_urls, e.environment_token, e.task_grace_minutes, e.account_monitoring_enabled, e.created_at, o.name AS organization_name, s.name AS shop_name, s.description AS shop_description
+SELECT e.id, e.organization_id, e.shop_id, e.name, e.status, e.url, e.favicon, e.client_id, e.client_secret, e.shopware_version, e.php_version, e.database_version, e.last_scraped_at, e.last_scraped_error, e.ignores, e.environment_image, e.last_changelog, e.active_deployment_id, e.connection_issue_count, e.sitespeed_enabled, e.sitespeed_urls, e.environment_token, e.task_grace_minutes, e.account_monitoring_enabled, e.created_at, e.sales_channel_domains, o.name AS organization_name, s.name AS shop_name, s.description AS shop_description
 FROM environment e
 JOIN organization o ON o.id = e.organization_id
 LEFT JOIN shop s ON s.id = e.shop_id
@@ -279,6 +279,7 @@ type GetEnvironmentByIDRow struct {
 	TaskGraceMinutes         int32            `json:"task_grace_minutes"`
 	AccountMonitoringEnabled bool             `json:"account_monitoring_enabled"`
 	CreatedAt                pgtype.Timestamp `json:"created_at"`
+	SalesChannelDomains      json.RawMessage  `json:"sales_channel_domains"`
 	OrganizationName         string           `json:"organization_name"`
 	ShopName                 *string          `json:"shop_name"`
 	ShopDescription          *string          `json:"shop_description"`
@@ -313,6 +314,7 @@ func (q *Queries) GetEnvironmentByID(ctx context.Context, id int32) (GetEnvironm
 		&i.TaskGraceMinutes,
 		&i.AccountMonitoringEnabled,
 		&i.CreatedAt,
+		&i.SalesChannelDomains,
 		&i.OrganizationName,
 		&i.ShopName,
 		&i.ShopDescription,
@@ -860,15 +862,16 @@ func (q *Queries) GetEnvironmentStoreExtensions(ctx context.Context, arg GetEnvi
 }
 
 const getEnvironmentsWithSitespeedEnabled = `-- name: GetEnvironmentsWithSitespeedEnabled :many
-SELECT e.id, e.url, e.sitespeed_urls, e.active_deployment_id, e.environment_token FROM environment e WHERE e.sitespeed_enabled = true
+SELECT e.id, e.url, e.sitespeed_urls, e.sales_channel_domains, e.active_deployment_id, e.environment_token FROM environment e WHERE e.sitespeed_enabled = true
 `
 
 type GetEnvironmentsWithSitespeedEnabledRow struct {
-	ID                 int32           `json:"id"`
-	Url                string          `json:"url"`
-	SitespeedUrls      json.RawMessage `json:"sitespeed_urls"`
-	ActiveDeploymentID *int32          `json:"active_deployment_id"`
-	EnvironmentToken   string          `json:"environment_token"`
+	ID                  int32           `json:"id"`
+	Url                 string          `json:"url"`
+	SitespeedUrls       json.RawMessage `json:"sitespeed_urls"`
+	SalesChannelDomains json.RawMessage `json:"sales_channel_domains"`
+	ActiveDeploymentID  *int32          `json:"active_deployment_id"`
+	EnvironmentToken    string          `json:"environment_token"`
 }
 
 func (q *Queries) GetEnvironmentsWithSitespeedEnabled(ctx context.Context) ([]GetEnvironmentsWithSitespeedEnabledRow, error) {
@@ -884,6 +887,7 @@ func (q *Queries) GetEnvironmentsWithSitespeedEnabled(ctx context.Context) ([]Ge
 			&i.ID,
 			&i.Url,
 			&i.SitespeedUrls,
+			&i.SalesChannelDomains,
 			&i.ActiveDeploymentID,
 			&i.EnvironmentToken,
 		); err != nil {
@@ -1252,6 +1256,20 @@ type UpdateEnvironmentNameParams struct {
 
 func (q *Queries) UpdateEnvironmentName(ctx context.Context, arg UpdateEnvironmentNameParams) error {
 	_, err := q.db.Exec(ctx, updateEnvironmentName, arg.Name, arg.ID)
+	return err
+}
+
+const updateEnvironmentSalesChannelDomains = `-- name: UpdateEnvironmentSalesChannelDomains :exec
+UPDATE environment SET sales_channel_domains = $2 WHERE id = $1
+`
+
+type UpdateEnvironmentSalesChannelDomainsParams struct {
+	ID                  int32           `json:"id"`
+	SalesChannelDomains json.RawMessage `json:"sales_channel_domains"`
+}
+
+func (q *Queries) UpdateEnvironmentSalesChannelDomains(ctx context.Context, arg UpdateEnvironmentSalesChannelDomainsParams) error {
+	_, err := q.db.Exec(ctx, updateEnvironmentSalesChannelDomains, arg.ID, arg.SalesChannelDomains)
 	return err
 }
 
