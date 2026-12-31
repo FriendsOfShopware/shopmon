@@ -120,7 +120,7 @@ func (h *AuthHandler) UnlinkAccount(ctx context.Context, input *unlinkAccountInp
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRecentSignIn(principal); err != nil {
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 
@@ -152,7 +152,7 @@ func (h *AuthHandler) ChangeEmail(ctx context.Context, input *changeEmailInput) 
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRecentSignIn(principal); err != nil {
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 
@@ -198,7 +198,7 @@ func (h *AuthHandler) ChangePassword(ctx context.Context, input *changePasswordI
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRecentSignIn(principal); err != nil {
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 
@@ -218,7 +218,7 @@ func (h *AuthHandler) DeleteUser(ctx context.Context, _ *struct{}) (*statusOutpu
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRecentSignIn(principal); err != nil {
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 
@@ -233,7 +233,7 @@ func (h *AuthHandler) LinkSocial(ctx context.Context, input *socialSignInInput) 
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRecentSignIn(principal); err != nil {
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 	return h.beginGithubOAuth(ctx, input, principal.User.ID, principal.Session.ID)
@@ -272,7 +272,7 @@ func (h *AuthHandler) DeletePasskey(ctx context.Context, input *deletePasskeyInp
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRecentSignIn(principal); err != nil {
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 
@@ -374,6 +374,9 @@ type registerSSOProviderInput struct {
 func (h *AuthHandler) RegisterSSOProvider(ctx context.Context, input *registerSSOProviderInput) (*statusOutput, error) {
 	principal, err := h.requireAuth(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 

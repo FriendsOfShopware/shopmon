@@ -22,10 +22,10 @@ const (
 	errNotWhileImpersonate = "not allowed while impersonating a user"
 )
 
-// requireRecentSignIn guards sensitive actions. It refuses sessions older than
+// RequireRecentSignIn guards sensitive actions. It refuses sessions older than
 // reauthWindow, and refuses impersonation sessions outright, because an admin
 // acting as a user must not take over that user's account.
-func requireRecentSignIn(principal *access.Principal) error {
+func RequireRecentSignIn(principal *access.Principal) error {
 	if principal.Session.ImpersonatedBy != nil {
 		return huma.Error403Forbidden(errNotWhileImpersonate)
 	}

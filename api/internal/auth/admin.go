@@ -202,7 +202,7 @@ func (h *AuthHandler) AdminSetUserRole(ctx context.Context, input *adminSetUserR
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRecentSignIn(principal); err != nil {
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 
@@ -256,7 +256,7 @@ func (h *AuthHandler) AdminImpersonate(ctx context.Context, input *adminUserIDIn
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRecentSignIn(principal); err != nil {
+	if err := RequireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 	r := requestFromContext(ctx)
