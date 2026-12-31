@@ -80,7 +80,11 @@ func OnShop(rawURL, shopURL string, storefrontDomains []string) bool {
 func RestrictToShop(urls []string, shopURL string, storefrontDomains []string) error {
 	for i, value := range urls {
 		if !OnShop(value, shopURL, storefrontDomains) {
-			return fmt.Errorf("%w (entry %d)", ErrURLOutsideShop, i+1)
+			hint := "Add the domain to a sales channel in Shopware; Shopmon picks it up on the next scrape."
+			if len(storefrontDomains) == 0 {
+				hint = "Shopmon has not read any storefront domains from this shop yet. Add the domain to a sales channel in Shopware and grant the integration the sales_channel_domain:read permission; Shopmon picks it up on the next scrape."
+			}
+			return fmt.Errorf("%w (entry %d). %s", ErrURLOutsideShop, i+1, hint)
 		}
 	}
 	return nil

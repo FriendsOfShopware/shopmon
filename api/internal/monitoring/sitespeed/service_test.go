@@ -168,7 +168,16 @@ func TestRestrictToShopAllowsStorefrontDomains(t *testing.T) {
 	domains := []string{"https://www.shop.at", "https://shop.ch/fr"}
 
 	require.NoError(t, RestrictToShop([]string{"https://shop.de/", "https://www.shop.at/sale", "https://shop.ch/de"}, "https://shop.de", domains))
-	require.ErrorIs(t, RestrictToShop([]string{"https://shop.fr/"}, "https://shop.de", domains), ErrURLOutsideShop)
+	err := RestrictToShop([]string{"https://shop.fr/"}, "https://shop.de", domains)
+	require.ErrorIs(t, err, ErrURLOutsideShop)
+	assert.Contains(t, err.Error(), "Add the domain to a sales channel")
+	assert.NotContains(t, err.Error(), "sales_channel_domain:read")
+
+	// Without any stored domains the message also points at the permission.
+	err = RestrictToShop([]string{"https://shop.fr/"}, "https://shop.de", nil)
+	require.ErrorIs(t, err, ErrURLOutsideShop)
+	assert.Contains(t, err.Error(), "sales_channel_domain:read")
+	assert.NotContains(t, err.Error(), "shop.fr")
 }
 
 func TestSitespeedKeepsStoredURLsOnStorefrontDomains(t *testing.T) {

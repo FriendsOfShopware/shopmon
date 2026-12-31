@@ -160,7 +160,7 @@ func (s *AccountService) UpdateName(ctx context.Context, userID, name string) er
 }
 
 type ChangePasswordCommand struct {
-	UserID          string
+	UserID string
 	// SessionID is the session making the change; it stays signed in.
 	SessionID       string
 	CurrentPassword string
