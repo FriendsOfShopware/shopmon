@@ -21,6 +21,7 @@ type Session struct {
 	ID                   string    `json:"id"`
 	UserID               string    `json:"userId"`
 	ExpiresAt            time.Time `json:"expiresAt"`
+	CreatedAt            time.Time `json:"createdAt"`
 	ActiveOrganizationID *string   `json:"activeOrganizationId"`
 	ImpersonatedBy       *string   `json:"impersonatedBy"`
 }

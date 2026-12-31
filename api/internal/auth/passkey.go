@@ -8,10 +8,28 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/friendsofshopware/shopmon/api/internal/access"
 	identitypasskey "github.com/friendsofshopware/shopmon/api/internal/identity/passkey"
 )
+
+// passkeyReauthWindow is how recently the user must have signed in to add a
+// passkey. A stolen or long-lived session token alone must not be enough to
+// plant a permanent way into the account.
+const passkeyReauthWindow = 10 * time.Minute
+
+// errPasskeyReauthRequired tells the client to sign in again before adding a
+// passkey; the frontend keys off this exact message.
+const errPasskeyReauthRequired = "recent sign-in required to add a passkey"
+
+func requireRecentSignIn(principal *access.Principal) error {
+	if time.Since(principal.Session.CreatedAt) > passkeyReauthWindow {
+		return huma.Error403Forbidden(errPasskeyReauthRequired)
+	}
+	return nil
+}
 
 type passkeyRegisterMetadata struct {
 	ChallengeKey string `json:"challengeKey"`
@@ -27,6 +45,9 @@ func (h *AuthHandler) PasskeyRegisterOptions(ctx context.Context, _ *struct{}) (
 	if err != nil {
 		return nil, err
 	}
+	if err := requireRecentSignIn(principal); err != nil {
+		return nil, err
+	}
 	options, err := h.passkeys.BeginRegistration(ctx, identitypasskey.User{
 		ID: principal.User.ID, Name: principal.User.Name, Email: principal.User.Email,
 	})
@@ -40,6 +61,9 @@ func (h *AuthHandler) PasskeyRegisterOptions(ctx context.Context, _ *struct{}) (
 func (h *AuthHandler) PasskeyRegister(ctx context.Context, input *passkeyRegisterInput) (*passkeyRegisterOutput, error) {
 	principal, err := h.requireAuth(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 	var metadata passkeyRegisterMetadata

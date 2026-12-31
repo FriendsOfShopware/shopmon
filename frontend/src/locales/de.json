@@ -696,6 +696,8 @@
     "errorDeleteAccount": "Beim Löschen Ihres Kontos ist ein Fehler aufgetreten.",
     "accountDeleted": "Ihr Konto wurde erfolgreich gelöscht.",
     "passkeyNameRequired": "Bitte geben Sie einen Namen für das Passkey-Gerät an.",
+    "passkeyReauthRequired": "Zu Ihrer Sicherheit ist zum Hinzufügen eines Passkeys eine aktuelle Anmeldung nötig. Bitte melden Sie sich erneut an und fügen Sie den Passkey dann hinzu.",
+    "signInAgain": "Erneut anmelden",
     "passwordRequiredForDelete": "Bitte geben Sie Ihr aktuelles Passwort ein, um Ihr Konto zu löschen.",
     "unlinkedProvider": "Verknüpfung mit {providerId} erfolgreich aufgehoben",
     "errorUnlinkAccount": "Verknüpfung des Kontos konnte nicht aufgehoben werden",

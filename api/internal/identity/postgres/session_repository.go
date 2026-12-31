@@ -50,6 +50,7 @@ func (r *SessionRepository) FindByToken(ctx context.Context, token string) (iden
 				ID:                   row.ID,
 				UserID:               row.UserID,
 				ExpiresAt:            row.ExpiresAt.Time,
+				CreatedAt:            row.CreatedAt.Time,
 				ActiveOrganizationID: row.ActiveOrganizationID,
 				ImpersonatedBy:       row.ImpersonatedBy,
 			},

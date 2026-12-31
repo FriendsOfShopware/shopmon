@@ -24,7 +24,7 @@ func (q *Queries) GetEnvironmentOrganizationID(ctx context.Context, id int32) (s
 }
 
 const getSessionByToken = `-- name: GetSessionByToken :one
-SELECT s.id, s.expires_at, s.token, s.user_id, s.active_organization_id, s.impersonated_by,
+SELECT s.id, s.expires_at, s.token, s.user_id, s.active_organization_id, s.impersonated_by, s.created_at,
        u.id as user_id, u.name as user_name, u.email as user_email, u.role as user_role, u.notifications as user_notifications, u.image as user_image, u.banned as user_banned, u.ban_expires as user_ban_expires
 FROM session s
 JOIN "user" u ON u.id = s.user_id
@@ -38,6 +38,7 @@ type GetSessionByTokenRow struct {
 	UserID               string           `json:"user_id"`
 	ActiveOrganizationID *string          `json:"active_organization_id"`
 	ImpersonatedBy       *string          `json:"impersonated_by"`
+	CreatedAt            pgtype.Timestamp `json:"created_at"`
 	UserID_2             string           `json:"user_id_2"`
 	UserName             string           `json:"user_name"`
 	UserEmail            string           `json:"user_email"`
@@ -58,6 +59,7 @@ func (q *Queries) GetSessionByToken(ctx context.Context, token string) (GetSessi
 		&i.UserID,
 		&i.ActiveOrganizationID,
 		&i.ImpersonatedBy,
+		&i.CreatedAt,
 		&i.UserID_2,
 		&i.UserName,
 		&i.UserEmail,

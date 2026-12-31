@@ -191,3 +191,17 @@ func TestBuildOrgInviteEmailExplainsSignup(t *testing.T) {
 	assert.Contains(t, email.Text, "No Shopmon account yet?")
 	assert.Contains(t, email.HTML, "https://app.example.com/accept/1")
 }
+
+func TestBuildPasskeyAddedEmailEscapesPasskeyName(t *testing.T) {
+	rec := mailertest.NewRecordingTransport("")
+	svc, err := NewServiceWithTransport(rec, "sender@example.com", "", "https://app.example.test")
+	require.NoError(t, err)
+
+	// Whoever adds the passkey names it, so the name must not inject markup or links.
+	email := svc.BuildPasskeyAddedEmail("Alice", "<b>YubiKey</b> [Secure account](https://evil.example)", "https://app.example.test/app/settings")
+	assert.Equal(t, "A new passkey was added to your account", email.Subject)
+	assert.Contains(t, email.HTML, "https://app.example.test/app/settings")
+	assert.NotContains(t, email.HTML, "<b>YubiKey</b>")
+	assert.NotContains(t, email.HTML, "evil.example")
+	assert.Contains(t, email.Text, "named bYubiKeyb Secure accounthttpsevilexample was just added")
+}

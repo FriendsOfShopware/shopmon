@@ -35,6 +35,7 @@ type Sender interface {
 
 	BuildConfirmationEmail(name, verifyURL string) Email
 	BuildPasswordResetEmail(name, resetURL string) Email
+	BuildPasskeyAddedEmail(name, passkeyName, settingsURL string) Email
 	BuildOrgInviteEmail(inviterName, orgName, acceptURL, rejectURL string) Email
 	BuildStatusChangeEmail(userName, envName, newStatus, alertMessage string) Email
 	BuildConnectionFailedEmail(userName, envName, alertMessage string) Email

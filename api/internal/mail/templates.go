@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"html"
 	"log/slog"
+	"strings"
+	"unicode"
 
 	"github.com/matcornic/hermes"
 	"github.com/russross/blackfriday/v2"
@@ -78,6 +80,52 @@ func (s *Service) BuildPasswordResetEmail(name, resetURL string) Email {
 			},
 		},
 	})
+}
+
+// BuildPasskeyAddedEmail tells a user that a passkey was added to their
+// account, so an unexpected one can be removed quickly.
+func (s *Service) BuildPasskeyAddedEmail(name, passkeyName, settingsURL string) Email {
+	return s.generate("A new passkey was added to your account", hermes.Email{
+		Body: hermes.Body{
+			Name:      name,
+			Signature: "Best regards,",
+			Intros: []string{
+				fmt.Sprintf("A new passkey named %s was just added to your Shopmon account. It can now be used to sign in.", plainPasskeyName(passkeyName)),
+			},
+			Actions: []hermes.Action{
+				{
+					Button: hermes.Button{
+						Color: "#2563eb",
+						Text:  "Review passkeys",
+						Link:  settingsURL,
+					},
+				},
+			},
+			Outros: []string{
+				"If you added it yourself, there is nothing to do. If you did not, remove it in your account settings and change your password.",
+			},
+		},
+	})
+}
+
+// plainPasskeyName keeps only letters, digits, spaces and hyphens, which cannot
+// form Markdown, HTML or a domain name that mail clients turn into a link.
+// Whoever adds a passkey picks its name, and the email goes to the account
+// owner, so the name must not be able to inject a link or formatting.
+func plainPasskeyName(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ' || r == '-' {
+			b.WriteRune(r)
+		}
+		if b.Len() >= 64 {
+			break
+		}
+	}
+	if cleaned := strings.TrimSpace(b.String()); cleaned != "" {
+		return cleaned
+	}
+	return "Passkey"
 }
 
 // BuildOrgInviteEmail returns the organization invitation email.
