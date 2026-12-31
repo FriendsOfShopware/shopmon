@@ -91,7 +91,7 @@ import { Input } from "@/components/ui/input";
 import DeleteConfirmationModal from "@/components/modal/DeleteConfirmationModal.vue";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRouter } from "vue-router";
@@ -111,7 +111,9 @@ const canDeleteOrganization = ref(false);
 
 const validationSchema = toTypedSchema(
   z.object({
-    name: z.string().min(1, t("validation.orgNameRequired")),
+    name: z
+      .string({ error: t("validation.orgNameRequired") })
+      .check(z.minLength(1, t("validation.orgNameRequired"))),
   }),
 );
 

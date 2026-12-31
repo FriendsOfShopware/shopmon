@@ -96,9 +96,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { getEcosystemStats, type AdminGrowth, type ShopwareVersionCount } from "@/api/generated";
 import { onMounted, onUnmounted, ref, nextTick, computed } from "vue";
-import { Chart, registerables } from "chart.js";
-
-Chart.register(...registerables);
+import { Chart } from "@/helpers/chart";
 
 type GrowthData = AdminGrowth;
 type VersionData = ShopwareVersionCount[];

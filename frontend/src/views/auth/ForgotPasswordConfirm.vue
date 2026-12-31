@@ -47,7 +47,7 @@
 import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
 
@@ -62,11 +62,13 @@ const passwordType = ref("password");
 
 const schema = z.object({
   password: z
-    .string()
-    .min(1, t("validation.passwordRequired"))
-    .min(8, t("validation.passwordMinLength"))
-    .regex(/^(?=.*[0-9])/, t("validation.passwordNumber"))
-    .regex(/^(?=.*[!@#$%^&*])/, t("validation.passwordSpecial")),
+    .string({ error: t("validation.passwordRequired") })
+    .check(
+      z.minLength(1, t("validation.passwordRequired")),
+      z.minLength(8, t("validation.passwordMinLength")),
+      z.regex(/^(?=.*[0-9])/, t("validation.passwordNumber")),
+      z.regex(/^(?=.*[!@#$%^&*])/, t("validation.passwordSpecial")),
+    ),
 });
 
 const { handleSubmit, isSubmitting } = useForm({

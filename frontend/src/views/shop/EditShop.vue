@@ -273,7 +273,7 @@ import IconShop from "~icons/fa6-solid/store";
 import IconEarthAmericas from "~icons/fa6-solid/earth-americas";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { ref, computed, watch, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -301,9 +301,14 @@ const canDeleteShop = computed(() => environmentsInShopCount.value === 0);
 
 const shopValidationSchema = toTypedSchema(
   z.object({
-    name: z.string().min(1, t("validation.shopNameRequired")),
-    description: z.string().optional(),
-    gitUrl: z.string().url(t("validation.urlInvalid")).optional().or(z.literal("")),
+    name: z
+      .string({ error: t("validation.shopNameRequired") })
+      .check(z.minLength(1, t("validation.shopNameRequired"))),
+    description: z.optional(z.string()),
+    gitUrl: z.union([
+      z.optional(z.string().check(z.url(t("validation.urlInvalid")))),
+      z.literal(""),
+    ]),
   }),
 );
 

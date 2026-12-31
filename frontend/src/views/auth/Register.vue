@@ -65,7 +65,7 @@
 
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
 
@@ -86,14 +86,20 @@ const alert = useAlert();
 const invitationId =
   typeof route.query.invitation === "string" ? route.query.invitation : undefined;
 const schema = z.object({
-  displayName: z.string().min(1, t("validation.displayNameRequired")),
-  email: z.string().min(1, t("validation.emailRequired")),
+  displayName: z
+    .string({ error: t("validation.displayNameRequired") })
+    .check(z.minLength(1, t("validation.displayNameRequired"))),
+  email: z
+    .string({ error: t("validation.emailRequired") })
+    .check(z.minLength(1, t("validation.emailRequired"))),
   password: z
-    .string()
-    .min(1, t("validation.passwordRequired"))
-    .min(8, t("validation.passwordMinLength"))
-    .regex(/^(?=.*[0-9])/, t("validation.passwordNumber"))
-    .regex(/^(?=.*[!@#$%^&*])/, t("validation.passwordSpecial")),
+    .string({ error: t("validation.passwordRequired") })
+    .check(
+      z.minLength(1, t("validation.passwordRequired")),
+      z.minLength(8, t("validation.passwordMinLength")),
+      z.regex(/^(?=.*[0-9])/, t("validation.passwordNumber")),
+      z.regex(/^(?=.*[!@#$%^&*])/, t("validation.passwordSpecial")),
+    ),
 });
 
 const { handleSubmit, isSubmitting } = useForm({

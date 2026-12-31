@@ -45,7 +45,7 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/comp
 import { Input } from "@/components/ui/input";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
@@ -67,7 +67,9 @@ const isCreating = ref(false);
 
 const validationSchema = toTypedSchema(
   z.object({
-    packagesToken: z.string().min(1, t("validation.tokenRequired")),
+    packagesToken: z
+      .string({ error: t("validation.tokenRequired") })
+      .check(z.minLength(1, t("validation.tokenRequired"))),
   }),
 );
 

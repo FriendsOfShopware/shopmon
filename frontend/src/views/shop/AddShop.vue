@@ -203,7 +203,7 @@ import {
 import PluginConnectionModal from "@/components/modal/PluginConnectionModal.vue";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -245,17 +245,30 @@ const isValidUrl = (url: string) => {
 
 const validationSchema = toTypedSchema(
   z.object({
-    name: z.string().min(1, t("validation.shopNameRequired")),
-    description: z.string().optional(),
-    gitUrl: z.string().url(t("validation.urlInvalid")).optional().or(z.literal("")),
-    organizationId: z.string().min(1, t("validation.orgRequired")),
-    environmentName: z.string().min(1, t("validation.environmentNameRequired")),
-    environmentUrl: z
-      .string()
-      .min(1, t("validation.environmentUrlRequired"))
-      .refine((val) => isValidUrl(val), t("validation.environmentUrlInvalid")),
-    clientId: z.string().min(1, t("validation.clientIdRequired")),
-    clientSecret: z.string().min(1, t("validation.clientSecretRequired")),
+    name: z
+      .string({ error: t("validation.shopNameRequired") })
+      .check(z.minLength(1, t("validation.shopNameRequired"))),
+    description: z.optional(z.string()),
+    gitUrl: z.union([
+      z.optional(z.string().check(z.url(t("validation.urlInvalid")))),
+      z.literal(""),
+    ]),
+    organizationId: z
+      .string({ error: t("validation.orgRequired") })
+      .check(z.minLength(1, t("validation.orgRequired"))),
+    environmentName: z
+      .string({ error: t("validation.environmentNameRequired") })
+      .check(z.minLength(1, t("validation.environmentNameRequired"))),
+    environmentUrl: z.string({ error: t("validation.environmentUrlRequired") }).check(
+      z.minLength(1, t("validation.environmentUrlRequired")),
+      z.refine((val) => isValidUrl(val), t("validation.environmentUrlInvalid")),
+    ),
+    clientId: z
+      .string({ error: t("validation.clientIdRequired") })
+      .check(z.minLength(1, t("validation.clientIdRequired"))),
+    clientSecret: z
+      .string({ error: t("validation.clientSecretRequired") })
+      .check(z.minLength(1, t("validation.clientSecretRequired"))),
   }),
 );
 

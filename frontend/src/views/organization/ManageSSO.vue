@@ -275,7 +275,7 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/comp
 import { Input } from "@/components/ui/input";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { useI18n } from "vue-i18n";
 import { computed, onMounted, ref } from "vue";
 import { useSession } from "@/composables/useSession";
@@ -330,30 +330,43 @@ const canManageOrganization = usePermissions(
 const providerValidationSchema = toTypedSchema(
   z.object({
     domain: z
-      .string()
-      .min(1, t("validation.domainRequired"))
-      .regex(
-        /^[a-zA-Z0-9][a-zA-Z0-9-]{0,61}[a-zA-Z0-9]?\.[a-zA-Z]{2,}$/,
-        t("validation.domainInvalid"),
+      .string({ error: t("validation.domainRequired") })
+      .check(
+        z.minLength(1, t("validation.domainRequired")),
+        z.regex(
+          /^[a-zA-Z0-9][a-zA-Z0-9-]{0,61}[a-zA-Z0-9]?\.[a-zA-Z]{2,}$/,
+          t("validation.domainInvalid"),
+        ),
       ),
-    issuer: z.string().url(t("validation.urlRequired")).min(1, t("validation.issuerUrlRequired")),
-    clientId: z.string().min(1, t("validation.clientIdRequired")),
+    issuer: z
+      .string({ error: t("validation.issuerUrlRequired") })
+      .check(z.url(t("validation.urlRequired")), z.minLength(1, t("validation.issuerUrlRequired"))),
+    clientId: z
+      .string({ error: t("validation.clientIdRequired") })
+      .check(z.minLength(1, t("validation.clientIdRequired"))),
     clientSecret: z
-      .string()
-      .optional()
-      .refine((v) => isEditMode.value || !!v, { message: t("validation.clientSecretRequired") }),
+      .optional(z.string())
+      .check(
+        z.refine((v) => isEditMode.value || !!v, { message: t("validation.clientSecretRequired") }),
+      ),
     authorizationEndpoint: z
-      .string()
-      .url(t("validation.urlRequired"))
-      .min(1, t("validation.authEndpointRequired")),
+      .string({ error: t("validation.authEndpointRequired") })
+      .check(
+        z.url(t("validation.urlRequired")),
+        z.minLength(1, t("validation.authEndpointRequired")),
+      ),
     tokenEndpoint: z
-      .string()
-      .url(t("validation.urlRequired"))
-      .min(1, t("validation.tokenEndpointRequired")),
+      .string({ error: t("validation.tokenEndpointRequired") })
+      .check(
+        z.url(t("validation.urlRequired")),
+        z.minLength(1, t("validation.tokenEndpointRequired")),
+      ),
     jwksEndpoint: z
-      .string()
-      .url(t("validation.urlRequired"))
-      .min(1, t("validation.jwksEndpointRequired")),
+      .string({ error: t("validation.jwksEndpointRequired") })
+      .check(
+        z.url(t("validation.urlRequired")),
+        z.minLength(1, t("validation.jwksEndpointRequired")),
+      ),
   }),
 );
 

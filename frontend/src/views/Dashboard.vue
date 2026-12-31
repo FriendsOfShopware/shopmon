@@ -254,7 +254,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
-import { sumChanges } from "@/helpers/changelog";
+import { sumChanges } from "@/helpers/changelogSummary";
 import { formatDate } from "@/helpers/formatter";
 import { hasUpdate } from "@/composables/useAccountExtensions";
 import {
