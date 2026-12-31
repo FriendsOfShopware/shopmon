@@ -572,6 +572,16 @@ func (q *Queries) DeletePasskey(ctx context.Context, arg DeletePasskeyParams) er
 	return err
 }
 
+const deletePasswordResetVerifications = `-- name: DeletePasswordResetVerifications :exec
+DELETE FROM verification WHERE identifier = $1::text
+`
+
+// Password reset links use the bare user ID as identifier.
+func (q *Queries) DeletePasswordResetVerifications(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deletePasswordResetVerifications, userID)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM session WHERE token = $1
 `
