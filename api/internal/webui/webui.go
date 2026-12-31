@@ -59,6 +59,7 @@ func Handler() (http.Handler, bool) {
 
 func NewHandler(dist fs.FS) http.Handler {
 	files := http.FileServerFS(dist)
+	csp := contentSecurityPolicy(dist)
 
 	return compress(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "" {
@@ -79,6 +80,9 @@ func NewHandler(dist fs.FS) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		w.Header().Set("Content-Security-Policy", csp)
+		// Browsers ignore this header on plain HTTP, so it is safe to always send.
+		w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 
 		assetPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if assetPath == "." || assetPath == "" {

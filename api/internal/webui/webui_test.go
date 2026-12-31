@@ -92,3 +92,43 @@ func TestNewHandlerDoesNotHijackAPIOrMissingAssets(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, rec.Code, requestPath)
 	}
 }
+
+func TestNewHandlerSetsContentSecurityPolicy(t *testing.T) {
+	inline := `try{console.log("x")}catch(e){}`
+	dist := fstest.MapFS{
+		"index.html":         {Data: []byte(`<html><head><script>` + inline + `</script><script type="module" src="/assets/app.js"></script></head></html>`)},
+		"privacy/index.html": {Data: []byte(`<html><script>` + inline + `</script></html>`)},
+		"assets/app.js":      {Data: []byte("console.log('ok')")},
+	}
+	handler := NewHandler(dist)
+
+	for _, target := range []string{"/", "/app/dashboard", "/assets/app.js"} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		csp := rec.Header().Get("Content-Security-Policy")
+		assert.Contains(t, csp, "script-src 'self' 'sha256-", target)
+		assert.Contains(t, csp, "object-src 'none'", target)
+		assert.Contains(t, csp, "frame-ancestors 'self'", target)
+		assert.NotContains(t, csp, "'unsafe-eval'", target)
+		assert.NotEmpty(t, rec.Header().Get("Strict-Transport-Security"), target)
+	}
+}
+
+func TestInlineScriptHashes(t *testing.T) {
+	dist := fstest.MapFS{
+		"index.html":   {Data: []byte(`<script>alert(1)</script><script src="/a.js"></script><SCRIPT type="text/javascript">alert(1)</SCRIPT>`)},
+		"a/index.html": {Data: []byte(`<script>alert(2)</script>`)},
+		"assets/x.js":  {Data: []byte(`<script>not html</script>`)},
+	}
+
+	hashes := inlineScriptHashes(dist)
+
+	// sha256("alert(1)") and sha256("alert(2)"), deduplicated; .js files and
+	// scripts with src are ignored.
+	assert.Equal(t, []string{
+		"'sha256-4axlHpxgDbFzJObpXPFZgZhULrEGgJiud3OwxN9unHg='",
+		"'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='",
+	}, hashes)
+}
