@@ -193,6 +193,9 @@ func (s *Service) FinishRegistration(ctx context.Context, request *http.Request,
 	}
 	stored.Name = &name
 	if err := s.repository.Create(ctx, stored); err != nil {
+		if errors.Is(err, ErrDuplicate) {
+			return Registered{}, ErrDuplicate
+		}
 		return Registered{}, fmt.Errorf("create passkey: %w", err)
 	}
 	return Registered{ID: stored.ID, Name: name}, nil
