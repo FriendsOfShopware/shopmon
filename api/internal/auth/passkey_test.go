@@ -479,3 +479,163 @@ func TestPasskeyFinishOpenAPIUsesJSON(t *testing.T) {
 		assert.False(t, hasOctet, "%s must not be advertised as a binary upload", path)
 	}
 }
+
+func TestPasskeyRegisterOptions_Hardened(t *testing.T) {
+	env := testutil.Setup(t)
+	token := env.SeedUser(t, "user-1", "Test User", "test@example.com", "user")
+
+	req := testutil.NewRequest(t, "POST", env.Server.URL+"/api/auth/passkey/register-options", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	var result struct {
+		Options struct {
+			PublicKey struct {
+				PubKeyCredParams []struct {
+					Alg int `json:"alg"`
+				} `json:"pubKeyCredParams"`
+				AuthenticatorSelection struct {
+					ResidentKey      string `json:"residentKey"`
+					UserVerification string `json:"userVerification"`
+				} `json:"authenticatorSelection"`
+			} `json:"publicKey"`
+		} `json:"options"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
+	publicKey := result.Options.PublicKey
+	algorithms := make([]int, 0, len(publicKey.PubKeyCredParams))
+	for _, param := range publicKey.PubKeyCredParams {
+		algorithms = append(algorithms, param.Alg)
+	}
+	require.GreaterOrEqual(t, len(algorithms), 3)
+	assert.Equal(t, []int{-49, -48}, algorithms[:2], "ML-DSA must be offered first")
+	assert.Contains(t, algorithms, -7, "ES256 must stay available")
+	assert.Equal(t, "required", publicKey.AuthenticatorSelection.ResidentKey)
+	assert.Equal(t, "required", publicKey.AuthenticatorSelection.UserVerification)
+}
+
+func TestPasskeyLoginOptions_RequireUserVerification(t *testing.T) {
+	env := testutil.Setup(t)
+
+	resp, err := testutil.Post(t, env.Server.URL+"/api/auth/passkey/login-options", "application/json", nil)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	var result struct {
+		Options struct {
+			PublicKey struct {
+				UserVerification string `json:"userVerification"`
+			} `json:"publicKey"`
+		} `json:"options"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
+	assert.Equal(t, "required", result.Options.PublicKey.UserVerification)
+}
+
+var passkeyTestRP = virtualwebauthn.RelyingParty{Name: "Shopmon", ID: "localhost", Origin: "http://localhost:3000"}
+
+func registerTestPasskey(t *testing.T, serverURL, token string, authenticator virtualwebauthn.Authenticator, credential virtualwebauthn.Credential) *http.Response {
+	t.Helper()
+	req := testutil.NewRequest(t, "POST", serverURL+"/api/auth/passkey/register-options", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	var options struct {
+		Options      json.RawMessage `json:"options"`
+		ChallengeKey string          `json:"challengeKey"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&options))
+	_ = resp.Body.Close()
+
+	attOpts, err := virtualwebauthn.ParseAttestationOptions(string(options.Options))
+	require.NoError(t, err)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal([]byte(virtualwebauthn.CreateAttestationResponse(passkeyTestRP, authenticator, credential, *attOpts)), &body))
+	body["challengeKey"] = options.ChallengeKey
+	encoded, _ := json.Marshal(body)
+
+	req = testutil.NewRequest(t, "POST", serverURL+"/api/auth/passkey/register", bytes.NewReader(encoded))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	return resp
+}
+
+func loginTestPasskey(t *testing.T, serverURL string, authenticator virtualwebauthn.Authenticator, credential virtualwebauthn.Credential) *http.Response {
+	t.Helper()
+	resp, err := testutil.Post(t, serverURL+"/api/auth/passkey/login-options", "application/json", nil)
+	require.NoError(t, err)
+	var options struct {
+		Options      json.RawMessage `json:"options"`
+		ChallengeKey string          `json:"challengeKey"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&options))
+	_ = resp.Body.Close()
+
+	assOpts, err := virtualwebauthn.ParseAssertionOptions(string(options.Options))
+	require.NoError(t, err)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal([]byte(virtualwebauthn.CreateAssertionResponse(passkeyTestRP, authenticator, credential, *assOpts)), &body))
+	body["challengeKey"] = options.ChallengeKey
+	encoded, _ := json.Marshal(body)
+
+	resp, err = testutil.Post(t, serverURL+"/api/auth/passkey/login", "application/json", bytes.NewReader(encoded))
+	require.NoError(t, err)
+	return resp
+}
+
+func TestPasskeyLogin_RejectsMissingUserVerification(t *testing.T) {
+	env := testutil.Setup(t)
+	token := env.SeedUser(t, "user-1", "Passkey User", "passkey@example.com", "user")
+	authenticator := virtualwebauthn.NewAuthenticator()
+	credential := virtualwebauthn.NewCredential(virtualwebauthn.KeyTypeEC2)
+
+	resp := registerTestPasskey(t, env.Server.URL, token, authenticator, credential)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	authenticator.Options.UserHandle = []byte("user-1")
+	authenticator.Options.UserNotVerified = true
+	authenticator.AddCredential(credential)
+	resp = loginTestPasskey(t, env.Server.URL, authenticator, credential)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+}
+
+func TestPasskeyRegister_RejectsMissingUserVerification(t *testing.T) {
+	env := testutil.Setup(t)
+	token := env.SeedUser(t, "user-1", "Passkey User", "passkey@example.com", "user")
+	authenticator := virtualwebauthn.NewAuthenticator()
+	authenticator.Options.UserNotVerified = true
+
+	resp := registerTestPasskey(t, env.Server.URL, token, authenticator, virtualwebauthn.NewCredential(virtualwebauthn.KeyTypeEC2))
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}
+
+func TestPasskeyRegister_RejectsDuplicateCredentialID(t *testing.T) {
+	env := testutil.Setup(t)
+	token := env.SeedUser(t, "user-1", "Passkey User", "passkey@example.com", "user")
+	otherToken := env.SeedUser(t, "user-2", "Other User", "other@example.com", "user")
+	authenticator := virtualwebauthn.NewAuthenticator()
+	credential := virtualwebauthn.NewCredential(virtualwebauthn.KeyTypeEC2)
+
+	resp := registerTestPasskey(t, env.Server.URL, token, authenticator, credential)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// The same credential ID, presented again with a different key, must not
+	// be stored a second time for any account.
+	duplicate := virtualwebauthn.NewCredential(virtualwebauthn.KeyTypeEC2)
+	duplicate.ID = credential.ID
+	resp = registerTestPasskey(t, env.Server.URL, otherToken, authenticator, duplicate)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	var count int
+	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM passkey`).Scan(&count))
+	assert.Equal(t, 1, count)
+}

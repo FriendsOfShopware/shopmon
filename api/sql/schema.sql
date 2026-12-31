@@ -449,7 +449,7 @@ CREATE TABLE "audit_log" (
   "created_at" timestamp NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_passkey_credential_id ON passkey(credential_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_passkey_credential_id ON passkey(credential_id);
 CREATE INDEX IF NOT EXISTS idx_verification_value ON verification(value);
 CREATE INDEX IF NOT EXISTS idx_sso_provider_domain ON sso_provider(domain);
 CREATE INDEX IF NOT EXISTS idx_account_provider_user ON account(provider_id, user_id);

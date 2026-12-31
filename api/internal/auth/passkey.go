@@ -54,7 +54,13 @@ func (h *AuthHandler) PasskeyRegister(ctx context.Context, input *passkeyRegiste
 	}, metadata.ChallengeKey, metadata.Name)
 	if err != nil {
 		slog.ErrorContext(ctx, "passkey registration failed", "userID", principal.User.ID, "error", err)
-		return nil, huma.Error400BadRequest("registration failed: " + err.Error())
+		switch {
+		case errors.Is(err, identitypasskey.ErrChallenge):
+			return nil, huma.Error400BadRequest(identitypasskey.ErrChallenge.Error())
+		case errors.Is(err, identitypasskey.ErrDuplicate):
+			return nil, huma.Error400BadRequest(identitypasskey.ErrDuplicate.Error())
+		}
+		return nil, huma.Error400BadRequest("registration failed")
 	}
 	return &passkeyRegisterOutput{Body: passkeyRegisterResponse{ID: registered.ID, Name: registered.Name}}, nil
 }
