@@ -372,6 +372,7 @@ func RunAll(ctx context.Context, input Input) Result {
 		checkFroshTools,
 		checkHTTPS,
 		checkWebInstaller,
+		checkAIBots,
 	}
 
 	wg.Add(len(checkers))

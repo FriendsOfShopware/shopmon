@@ -164,6 +164,42 @@ type TestEnv struct {
 	Mail *mailertest.RecordingTransport
 	// Destinations captures notification posts in place of real delivery.
 	Destinations *DestinationRecorder
+	// DNS answers TXT lookups (SSO domain verification) in place of real DNS.
+	DNS *FakeTXTResolver
+}
+
+// FakeTXTResolver serves DNS TXT records from memory. Names without records
+// return an error, like a missing DNS name would.
+type FakeTXTResolver struct {
+	mu      sync.Mutex
+	records map[string][]string
+}
+
+func NewFakeTXTResolver() *FakeTXTResolver {
+	return &FakeTXTResolver{records: make(map[string][]string)}
+}
+
+// SetTXT replaces the TXT records published at name.
+func (r *FakeTXTResolver) SetTXT(name string, values ...string) {
+	r.mu.Lock()
+	r.records[name] = values
+	r.mu.Unlock()
+}
+
+func (r *FakeTXTResolver) LookupTXT(_ context.Context, name string) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	values, ok := r.records[name]
+	if !ok {
+		return nil, fmt.Errorf("lookup %s: no such host", name)
+	}
+	return append([]string(nil), values...), nil
+}
+
+func (r *FakeTXTResolver) Reset() {
+	r.mu.Lock()
+	clear(r.records)
+	r.mu.Unlock()
 }
 
 // DestinationRecorder records notification posts. Set Err to simulate delivery
@@ -292,6 +328,7 @@ type reusableHarness struct {
 	mail         *swappableMailTransport
 	destinations *swappableDestinationPoster
 	state        *memStateStore
+	dns          *FakeTXTResolver
 	credentials  *identity.CredentialService
 	resetLimit   func()
 }
@@ -322,6 +359,7 @@ func buildHarness(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) (
 	mailTransport := &swappableMailTransport{current: mailertest.NewRecordingTransport("")}
 	destPoster := &swappableDestinationPoster{current: &DestinationRecorder{}}
 	stateStore := newMemStateStore()
+	dnsResolver := NewFakeTXTResolver()
 
 	mailSender, err := mail.NewServiceWithTransport(mailTransport, "noreply@shopmon.test", "", cfg.FrontendURL)
 	if err != nil {
@@ -364,7 +402,7 @@ func buildHarness(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) (
 	jobDispatcher := jobs.NewDispatcher(bus)
 	ssoRepository := ssopostgres.NewRepository(q)
 	ssoGateway := ssooidc.NewGateway(15 * time.Second)
-	ssoService := organizationsso.NewService(ssoRepository, organizationAuthorizer, ssoGateway)
+	ssoService := organizationsso.NewService(ssoRepository, organizationAuthorizer, ssoGateway, dnsResolver)
 	identityAccountRepository := identitypostgres.NewAccountRepository(q)
 	identityAccountService := identity.NewAccountService(identityAccountRepository).WithPasswordHashCost(bcrypt.MinCost)
 	identityAdminRepository := identitypostgres.NewAdminRepository(pool, q)
@@ -456,6 +494,7 @@ func buildHarness(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) (
 		mail:         mailTransport,
 		destinations: destPoster,
 		state:        stateStore,
+		dns:          dnsResolver,
 		credentials:  credentialService,
 		resetLimit:   resetLimit,
 	}, nil
@@ -501,6 +540,7 @@ func Setup(t *testing.T, cfgFn ...func(*config.Config)) *TestEnv {
 		defaultHarness.mail.set(mailRecorder)
 		defaultHarness.destinations.set(destRecorder)
 		defaultHarness.state.Reset()
+		defaultHarness.dns.Reset()
 		defaultHarness.credentials.ResetLockout()
 		defaultHarness.resetLimit()
 
@@ -513,6 +553,7 @@ func Setup(t *testing.T, cfgFn ...func(*config.Config)) *TestEnv {
 			Cfg:          &cfgCopy,
 			Mail:         mailRecorder,
 			Destinations: destRecorder,
+			DNS:          defaultHarness.dns,
 		}
 	}
 
@@ -540,6 +581,7 @@ func Setup(t *testing.T, cfgFn ...func(*config.Config)) *TestEnv {
 		Cfg:          cfg,
 		Mail:         mailRecorder,
 		Destinations: destRecorder,
+		DNS:          h.dns,
 	}
 }
 

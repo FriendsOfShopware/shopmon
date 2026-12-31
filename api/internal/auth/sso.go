@@ -15,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/friendsofshopware/shopmon/api/internal/httputil"
 	"github.com/friendsofshopware/shopmon/api/internal/identity"
+	organizationsso "github.com/friendsofshopware/shopmon/api/internal/organization/sso"
 )
 
 // isTrue interprets an OIDC claim value (which may be a bool or a string) as a
@@ -45,13 +46,12 @@ func (h *AuthHandler) SignInSSO(ctx context.Context, input *ssoSignInInput) (*ur
 	}
 
 	// Extract domain from email
-	parts := strings.SplitN(req.Email, "@", 2)
-	if len(parts) != 2 {
+	domain := organizationsso.EmailDomain(req.Email)
+	if domain == "" || !strings.Contains(req.Email, "@") {
 		return nil, huma.Error400BadRequest("invalid email format")
 	}
-	domain := strings.ToLower(parts[1])
 
-	// Look up SSO provider by domain
+	// Look up the SSO provider that verified this domain
 	provider, err := h.sso.FindByDomain(ctx, domain)
 	if err != nil {
 		return nil, huma.Error404NotFound("no SSO provider configured for this domain")
@@ -119,6 +119,13 @@ func (h *AuthHandler) SsoCallback(ctx context.Context, input *ssoCallbackInput) 
 	provider, err := h.sso.FindByID(ctx, providerId)
 	if err != nil {
 		return nil, huma.Error404NotFound("SSO provider not found")
+	}
+	// The state was issued while the provider was verified, but its domain may
+	// have changed (and lost verification) since. Never sign in through an
+	// unverified provider.
+	if !provider.DomainVerified() {
+		slog.WarnContext(ctx, "SSO callback for provider with unverified domain", "provider", providerId)
+		return nil, huma.Error403Forbidden("SSO provider domain is not verified")
 	}
 	cfg := provider.Configuration
 
@@ -256,6 +263,14 @@ func (h *AuthHandler) SsoCallback(ctx context.Context, input *ssoCallbackInput) 
 
 	if email == "" {
 		return nil, huma.Error400BadRequest("SSO provider did not return an email")
+	}
+
+	// An organization's identity provider may only vouch for addresses in the
+	// domain it proved. Otherwise any IdP could mint an account for any email
+	// and, for example, accept invitations addressed to it.
+	if organizationsso.EmailDomain(email) != provider.Domain {
+		slog.WarnContext(ctx, "SSO provider returned email outside its verified domain", "provider", providerId)
+		return nil, huma.Error403Forbidden("SSO provider returned an email outside its verified domain")
 	}
 
 	// We treat SSO emails as verified identities and must not trust an

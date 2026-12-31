@@ -107,6 +107,10 @@
       "exposed": "Der Shopware Web-Installer ({file}) ist in deinem Shop noch erreichbar. Jeder kann ihn öffnen und eine Installation oder ein Update starten. Lösche die Datei aus dem public-Verzeichnis.",
       "notFound": "Der Shopware Web-Installer ist nicht erreichbar."
     },
+    "aibots": {
+      "blocked": "Dein Shop weist KI-Crawler und -Assistenten ab: {bots}. Browser bekommen die Seite, also blockiert vermutlich dein Hoster oder deine Firewall diese User-Agents. Der Shop kann dann nicht in KI-Suchen oder Einkaufsantworten erscheinen. Bitte deinen Hoster, diese Bots zuzulassen, oder ignoriere diese Prüfung, wenn die Sperre gewollt ist.",
+      "allowed": "KI-Crawler und -Assistenten erreichen deinen Shop."
+    },
     "security": {
       "advisory": "{title}",
       "advisoryShopmon": "Shopmon-Meldung: {title} ({id})",
@@ -914,7 +918,7 @@
     "noProvidersHint": "Fügen Sie einen SSO-Anbieter hinzu, um Single Sign-On für Ihre Organisation zu aktivieren.",
     "editProvider": "SSO-Anbieter bearbeiten",
     "addProviderTitle": "SSO-Anbieter hinzufügen",
-    "domainHelp": "Benutzer mit E-Mail-Adressen dieser Domain verwenden diesen SSO-Anbieter",
+    "domainHelp": "Benutzer mit E-Mail-Adressen dieser Domain verwenden diesen SSO-Anbieter. Die Domain muss per DNS verifiziert werden, bevor die Anmeldung funktioniert.",
     "issuerUrl": "Aussteller-URL",
     "discover": "Erkennen",
     "issuerHelp": "Die Aussteller-URL Ihres Identitätsanbieters",
@@ -940,7 +944,16 @@
     "providerUpdated": "SSO-Anbieter erfolgreich aktualisiert",
     "providerAdded": "SSO-Anbieter erfolgreich hinzugefügt",
     "providerDeleted": "SSO-Anbieter erfolgreich gelöscht",
-    "failedDiscover": "OpenID-Konfiguration konnte nicht ermittelt werden"
+    "failedDiscover": "OpenID-Konfiguration konnte nicht ermittelt werden",
+    "domainVerified": "Verifiziert",
+    "domainUnverified": "Domain nicht verifiziert",
+    "verifyDomainHelp": "Die Anmeldung über diesen Anbieter bleibt deaktiviert, bis Sie nachweisen, dass Sie diese Domain kontrollieren. Legen Sie diesen TXT-Eintrag in Ihrem DNS an und klicken Sie dann auf „Domain verifizieren“.",
+    "txtRecordName": "Name des TXT-Eintrags",
+    "txtRecordValue": "Wert des TXT-Eintrags",
+    "verifyDomain": "Domain verifizieren",
+    "domainVerifiedSuccess": "Domain verifiziert. Benutzer dieser Domain können sich jetzt per SSO anmelden.",
+    "domainVerifyFailed": "Domain-Verifizierung fehlgeschlagen",
+    "callbackAfterSave": "Die Callback-URL wird nach dem Speichern des Anbieters angezeigt. Tragen Sie sie bei Ihrem Identitätsanbieter ein und verifizieren Sie danach Ihre Domain."
   },
   "shopDetail": {
     "shopInfo": "Umgebungs-Informationen",

@@ -433,17 +433,18 @@ func (q *Queries) CreatePasskey(ctx context.Context, arg CreatePasskeyParams) er
 }
 
 const createSSOProvider = `-- name: CreateSSOProvider :exec
-INSERT INTO sso_provider (id, issuer, oidc_config, provider_id, organization_id, domain)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO sso_provider (id, issuer, oidc_config, provider_id, organization_id, domain, domain_verification_token)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type CreateSSOProviderParams struct {
-	ID             string  `json:"id"`
-	Issuer         string  `json:"issuer"`
-	OidcConfig     *string `json:"oidc_config"`
-	ProviderID     string  `json:"provider_id"`
-	OrganizationID *string `json:"organization_id"`
-	Domain         string  `json:"domain"`
+	ID                      string  `json:"id"`
+	Issuer                  string  `json:"issuer"`
+	OidcConfig              *string `json:"oidc_config"`
+	ProviderID              string  `json:"provider_id"`
+	OrganizationID          *string `json:"organization_id"`
+	Domain                  string  `json:"domain"`
+	DomainVerificationToken string  `json:"domain_verification_token"`
 }
 
 func (q *Queries) CreateSSOProvider(ctx context.Context, arg CreateSSOProviderParams) error {
@@ -454,6 +455,7 @@ func (q *Queries) CreateSSOProvider(ctx context.Context, arg CreateSSOProviderPa
 		arg.ProviderID,
 		arg.OrganizationID,
 		arg.Domain,
+		arg.DomainVerificationToken,
 	)
 	return err
 }
@@ -798,10 +800,11 @@ func (q *Queries) GetPasskeysByUserID(ctx context.Context, userID string) ([]Pas
 }
 
 const getSSOProviderByDomain = `-- name: GetSSOProviderByDomain :one
-SELECT id, issuer, oidc_config, provider_id, organization_id, domain
-FROM sso_provider WHERE domain = $1
+SELECT id, issuer, oidc_config, provider_id, organization_id, domain, domain_verification_token, domain_verified_at
+FROM sso_provider WHERE domain = $1 AND domain_verified_at IS NOT NULL
 `
 
+// Only a provider whose domain ownership was proven may be used for sign-in.
 func (q *Queries) GetSSOProviderByDomain(ctx context.Context, domain string) (SsoProvider, error) {
 	row := q.db.QueryRow(ctx, getSSOProviderByDomain, domain)
 	var i SsoProvider
@@ -812,12 +815,14 @@ func (q *Queries) GetSSOProviderByDomain(ctx context.Context, domain string) (Ss
 		&i.ProviderID,
 		&i.OrganizationID,
 		&i.Domain,
+		&i.DomainVerificationToken,
+		&i.DomainVerifiedAt,
 	)
 	return i, err
 }
 
 const getSSOProviderByProviderID = `-- name: GetSSOProviderByProviderID :one
-SELECT id, issuer, oidc_config, provider_id, organization_id, domain
+SELECT id, issuer, oidc_config, provider_id, organization_id, domain, domain_verification_token, domain_verified_at
 FROM sso_provider WHERE provider_id = $1
 `
 
@@ -831,6 +836,8 @@ func (q *Queries) GetSSOProviderByProviderID(ctx context.Context, providerID str
 		&i.ProviderID,
 		&i.OrganizationID,
 		&i.Domain,
+		&i.DomainVerificationToken,
+		&i.DomainVerifiedAt,
 	)
 	return i, err
 }

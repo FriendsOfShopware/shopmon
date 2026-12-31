@@ -96,11 +96,12 @@ UPDATE passkey SET counter = $1 WHERE id = $2;
 DELETE FROM passkey WHERE id = $1 AND user_id = $2;
 
 -- name: GetSSOProviderByDomain :one
-SELECT id, issuer, oidc_config, provider_id, organization_id, domain
-FROM sso_provider WHERE domain = $1;
+-- Only a provider whose domain ownership was proven may be used for sign-in.
+SELECT id, issuer, oidc_config, provider_id, organization_id, domain, domain_verification_token, domain_verified_at
+FROM sso_provider WHERE domain = $1 AND domain_verified_at IS NOT NULL;
 
 -- name: GetSSOProviderByProviderID :one
-SELECT id, issuer, oidc_config, provider_id, organization_id, domain
+SELECT id, issuer, oidc_config, provider_id, organization_id, domain, domain_verification_token, domain_verified_at
 FROM sso_provider WHERE provider_id = $1;
 
 -- name: IsOrgMember :one
@@ -213,8 +214,8 @@ ORDER BY o.name;
 DELETE FROM invitation WHERE id = $1;
 
 -- name: CreateSSOProvider :exec
-INSERT INTO sso_provider (id, issuer, oidc_config, provider_id, organization_id, domain)
-VALUES ($1, $2, $3, $4, $5, $6);
+INSERT INTO sso_provider (id, issuer, oidc_config, provider_id, organization_id, domain, domain_verification_token)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
 
 -- name: ConfirmUserEmail :execrows
 WITH consumed AS (

@@ -34,18 +34,46 @@ func (h *Handler) GetSsoProviders(ctx context.Context, input *getSsoProvidersInp
 
 	response := make([]api.SsoProvider, 0, len(providers))
 	for _, provider := range providers {
-		response = append(response, api.SsoProvider{
-			Id:                    provider.ID,
-			Issuer:                provider.Issuer,
-			Domain:                provider.Domain,
-			AuthorizationEndpoint: provider.Configuration.AuthorizationEndpoint,
-			TokenEndpoint:         provider.Configuration.TokenEndpoint,
-			JwksEndpoint:          provider.Configuration.JWKSEndpoint,
-			ClientId:              provider.Configuration.ClientID,
-		})
+		response = append(response, toAPISsoProvider(provider))
 	}
 
 	return &getSsoProvidersOutput{Body: response}, nil
+}
+
+func toAPISsoProvider(provider organizationsso.Provider) api.SsoProvider {
+	return api.SsoProvider{
+		Id:                      provider.ID,
+		Issuer:                  provider.Issuer,
+		Domain:                  provider.Domain,
+		AuthorizationEndpoint:   provider.Configuration.AuthorizationEndpoint,
+		TokenEndpoint:           provider.Configuration.TokenEndpoint,
+		JwksEndpoint:            provider.Configuration.JWKSEndpoint,
+		ClientId:                provider.Configuration.ClientID,
+		DomainVerified:          provider.DomainVerified(),
+		DomainVerifiedAt:        provider.DomainVerifiedAt,
+		VerificationRecordName:  provider.VerificationRecordName(),
+		VerificationRecordValue: provider.VerificationRecordValue(),
+	}
+}
+
+type verifySsoProviderDomainOutput struct {
+	Body api.SsoProvider
+}
+
+// VerifySsoProviderDomain checks the provider's DNS TXT record and marks its
+// domain as verified, which enables sign-in through the provider.
+func (h *Handler) VerifySsoProviderDomain(ctx context.Context, input *ssoProviderPathInput) (*verifySsoProviderDomainOutput, error) {
+	user, err := h.requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	provider, err := h.sso.VerifyDomain(ctx, user.ID, input.OrgID, input.ProviderID)
+	if err != nil {
+		return nil, h.writeSSOError(ctx, "verify SSO provider domain", err)
+	}
+
+	return &verifySsoProviderDomainOutput{Body: toAPISsoProvider(provider)}, nil
 }
 
 type ssoProviderPathInput struct {
@@ -139,6 +167,19 @@ func (h *Handler) writeSSOError(ctx context.Context, operation string, err error
 		return huma.Error403Forbidden(httputil.MsgForbidden)
 	case errors.As(err, &validationError):
 		return huma.Error400BadRequest(validationError.Error())
+	case errors.Is(err, organizationsso.ErrInvalidDomain):
+		return huma.Error400BadRequest("invalid domain")
+	case errors.Is(err, organizationsso.ErrPublicEmailDomain):
+		return huma.Error400BadRequest("public email domains such as gmail.com cannot be used for SSO")
+	case errors.Is(err, organizationsso.ErrDomainTaken):
+		return huma.Error409Conflict("this domain is already verified by another organization")
+	case errors.Is(err, organizationsso.ErrProviderNotFound):
+		return huma.Error404NotFound("SSO provider not found")
+	case errors.Is(err, organizationsso.ErrDomainNotVerified):
+		return huma.Error400BadRequest("the TXT record was not found or does not contain the expected value")
+	case errors.Is(err, organizationsso.ErrDomainLookupFailed):
+		slog.InfoContext(ctx, "SSO domain verification lookup failed", "error", err)
+		return huma.Error400BadRequest("could not look up the TXT record; check that it is published and try again")
 	case errors.Is(err, organizationsso.ErrIssuerRequired):
 		return huma.Error400BadRequest("issuer is required")
 	case errors.Is(err, organizationsso.ErrInvalidIssuer):

@@ -23,8 +23,27 @@ func (q *Queries) DeleteSSOProvider(ctx context.Context, arg DeleteSSOProviderPa
 	return err
 }
 
+const hasVerifiedSSOProviderForDomain = `-- name: HasVerifiedSSOProviderForDomain :one
+SELECT EXISTS (
+  SELECT 1 FROM sso_provider
+  WHERE domain = $1 AND domain_verified_at IS NOT NULL AND provider_id <> $2
+) AS taken
+`
+
+type HasVerifiedSSOProviderForDomainParams struct {
+	Domain     string `json:"domain"`
+	ProviderID string `json:"provider_id"`
+}
+
+func (q *Queries) HasVerifiedSSOProviderForDomain(ctx context.Context, arg HasVerifiedSSOProviderForDomainParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasVerifiedSSOProviderForDomain, arg.Domain, arg.ProviderID)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
+}
+
 const listSSOProviders = `-- name: ListSSOProviders :many
-SELECT id, issuer, oidc_config, provider_id, organization_id, domain
+SELECT id, issuer, oidc_config, provider_id, organization_id, domain, domain_verification_token, domain_verified_at
 FROM sso_provider WHERE organization_id = $1
 `
 
@@ -44,6 +63,8 @@ func (q *Queries) ListSSOProviders(ctx context.Context, organizationID *string) 
 			&i.ProviderID,
 			&i.OrganizationID,
 			&i.Domain,
+			&i.DomainVerificationToken,
+			&i.DomainVerifiedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -55,23 +76,52 @@ func (q *Queries) ListSSOProviders(ctx context.Context, organizationID *string) 
 	return items, nil
 }
 
+const markSSOProviderDomainVerified = `-- name: MarkSSOProviderDomainVerified :execrows
+UPDATE sso_provider SET domain_verified_at = NOW()
+WHERE provider_id = $1 AND organization_id = $2 AND domain = $3
+`
+
+type MarkSSOProviderDomainVerifiedParams struct {
+	ProviderID     string  `json:"provider_id"`
+	OrganizationID *string `json:"organization_id"`
+	Domain         string  `json:"domain"`
+}
+
+func (q *Queries) MarkSSOProviderDomainVerified(ctx context.Context, arg MarkSSOProviderDomainVerifiedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markSSOProviderDomainVerified, arg.ProviderID, arg.OrganizationID, arg.Domain)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateSSOProvider = `-- name: UpdateSSOProvider :exec
-UPDATE sso_provider SET issuer = $1, oidc_config = $2, domain = $3 WHERE provider_id = $4 AND organization_id = $5
+UPDATE sso_provider SET
+  issuer = $1,
+  oidc_config = $2,
+  domain_verified_at = CASE WHEN domain = $3 THEN domain_verified_at ELSE NULL END,
+  domain_verification_token = CASE WHEN domain = $3 THEN domain_verification_token ELSE $4 END,
+  domain = $3
+WHERE provider_id = $5 AND organization_id = $6
 `
 
 type UpdateSSOProviderParams struct {
-	Issuer         string  `json:"issuer"`
-	OidcConfig     *string `json:"oidc_config"`
-	Domain         string  `json:"domain"`
-	ProviderID     string  `json:"provider_id"`
-	OrganizationID *string `json:"organization_id"`
+	Issuer               string  `json:"issuer"`
+	OidcConfig           *string `json:"oidc_config"`
+	Domain               string  `json:"domain"`
+	NewVerificationToken string  `json:"new_verification_token"`
+	ProviderID           string  `json:"provider_id"`
+	OrganizationID       *string `json:"organization_id"`
 }
 
+// Changing the domain drops its verification and issues a new token, so a
+// verified provider cannot be moved onto a domain nobody proved.
 func (q *Queries) UpdateSSOProvider(ctx context.Context, arg UpdateSSOProviderParams) error {
 	_, err := q.db.Exec(ctx, updateSSOProvider,
 		arg.Issuer,
 		arg.OidcConfig,
 		arg.Domain,
+		arg.NewVerificationToken,
 		arg.ProviderID,
 		arg.OrganizationID,
 	)
