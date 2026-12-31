@@ -371,6 +371,28 @@ type EnvironmentStoreExtension struct {
 	InstalledAt   *string `json:"installed_at"`
 }
 
+type EnvironmentUptime struct {
+	EnvironmentID        int32            `json:"environment_id"`
+	Status               string           `json:"status"`
+	ConsecutiveFailures  int32            `json:"consecutive_failures"`
+	ConsecutiveSuccesses int32            `json:"consecutive_successes"`
+	NextCheckAt          pgtype.Timestamp `json:"next_check_at"`
+	LastCheckedAt        pgtype.Timestamp `json:"last_checked_at"`
+	LastStatusCode       *int32           `json:"last_status_code"`
+	LastLatencyMs        *int32           `json:"last_latency_ms"`
+	LastError            *string          `json:"last_error"`
+	StatusChangedAt      pgtype.Timestamp `json:"status_changed_at"`
+}
+
+type EnvironmentUptimeIncident struct {
+	ID            int32            `json:"id"`
+	EnvironmentID int32            `json:"environment_id"`
+	StartedAt     pgtype.Timestamp `json:"started_at"`
+	ResolvedAt    pgtype.Timestamp `json:"resolved_at"`
+	StatusCode    *int32           `json:"status_code"`
+	Error         *string          `json:"error"`
+}
+
 type Invitation struct {
 	ID             string           `json:"id"`
 	OrganizationID string           `json:"organization_id"`

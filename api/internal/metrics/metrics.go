@@ -44,6 +44,9 @@ var (
 	sitespeedOutcome metric.Int64Counter
 	mailSend         metric.Int64Counter
 	notifyDelivery   metric.Int64Counter
+	uptimeCheck      metric.Int64Counter
+	uptimeTransition metric.Int64Counter
+	uptimeLag        metric.Float64Gauge
 )
 
 // Register creates the shopmon outcome instruments on the global MeterProvider.
@@ -73,8 +76,24 @@ func Register() {
 		metric.WithUnit("{delivery}"),
 	)
 
+	uptimeChecks, _ := m.Int64Counter("shopmon.uptime.check",
+		metric.WithDescription("Uptime check outcomes; skipped means the failure was not counted"),
+		metric.WithUnit("{check}"),
+	)
+	uptimeTransitions, _ := m.Int64Counter("shopmon.uptime.transition",
+		metric.WithDescription("Uptime status changes that open or close an incident"),
+		metric.WithUnit("{transition}"),
+	)
+	uptimeLagGauge, _ := m.Float64Gauge("shopmon.uptime.lag",
+		metric.WithDescription("How far the oldest due uptime check is behind schedule"),
+		metric.WithUnit("s"),
+	)
+
 	mu.Lock()
 	defer mu.Unlock()
+	uptimeCheck = uptimeChecks
+	uptimeTransition = uptimeTransitions
+	uptimeLag = uptimeLagGauge
 	scrapeOutcome = scrape
 	storeSyncOutcome = storeSync
 	sitespeedOutcome = sitespeed

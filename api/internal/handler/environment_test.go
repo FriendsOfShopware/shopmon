@@ -92,6 +92,44 @@ func TestGetEnvironment(t *testing.T) {
 	assert.NotNil(t, environment.Checks)
 	assert.Equal(t, 0, environment.DeploymentsCount)
 	assert.Nil(t, environment.LastDeploymentAt)
+	assert.Nil(t, environment.Uptime, "no uptime check ran yet")
+}
+
+// TestGetEnvironment_Uptime covers the latest uptime check in the detail
+// payload.
+func TestGetEnvironment_Uptime(t *testing.T) {
+	env := testutil.Setup(t)
+	token := env.SeedUser(t, "user-1", "Test User", "test@example.com", "user")
+	env.SeedOrganization(t, "org-1", "Test Org", "test-org", "user-1")
+	shopID := env.SeedShop(t, "org-1", "Test Shop")
+	environmentID := env.SeedEnvironment(t, "org-1", shopID, "My Environment", "https://env.example.com")
+
+	checkedAt := time.Date(2027, 1, 4, 10, 0, 0, 0, time.UTC)
+	_, err := env.Pool.Exec(t.Context(), `
+		INSERT INTO environment_uptime (environment_id, status, consecutive_failures, next_check_at,
+		                                last_checked_at, last_status_code, last_latency_ms, last_error, status_changed_at)
+		VALUES ($1, 'down', 3, $2, $2, 503, 87, 'HTTP 503', $2)`, environmentID, checkedAt)
+	require.NoError(t, err)
+
+	req := testutil.NewRequest(t, "GET", fmt.Sprintf("%s/api/environments/%d", env.Server.URL, environmentID), nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var environment api.EnvironmentDetail
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&environment))
+	require.NotNil(t, environment.Uptime)
+	assert.Equal(t, "down", environment.Uptime.Status)
+	require.NotNil(t, environment.Uptime.LastStatusCode)
+	assert.Equal(t, 503, *environment.Uptime.LastStatusCode)
+	require.NotNil(t, environment.Uptime.LastLatencyMs)
+	assert.Equal(t, 87, *environment.Uptime.LastLatencyMs)
+	require.NotNil(t, environment.Uptime.LastError)
+	assert.Equal(t, "HTTP 503", *environment.Uptime.LastError)
+	require.NotNil(t, environment.Uptime.LastCheckedAt)
+	assert.True(t, environment.Uptime.LastCheckedAt.Equal(checkedAt))
 }
 
 // TestGetEnvironment_LastDeployment covers the deployment summary in the detail

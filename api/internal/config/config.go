@@ -80,6 +80,17 @@ type Config struct {
 	// (theme compile, indexing, cache warming) time to settle.
 	DeploymentScrapeDelay time.Duration `env:"DEPLOYMENT_SCRAPE_DELAY" envDefault:"5m"`
 
+	// UptimeEnabled runs the uptime check loop in the worker.
+	UptimeEnabled bool `env:"UPTIME_ENABLED" envDefault:"true"`
+	// UptimeInterval is the time between regular checks of one environment.
+	UptimeInterval time.Duration `env:"UPTIME_INTERVAL" envDefault:"5m"`
+	// UptimeMaxConcurrent bounds uptime checks in flight per worker.
+	UptimeMaxConcurrent int `env:"UPTIME_MAX_CONCURRENT" envDefault:"50"`
+	// UptimeCanaryURLs are outside sites checked when a shop check fails. If
+	// most of them do not answer either, Shopmon's own network is the problem
+	// and the failure is not counted. "off" disables the canaries.
+	UptimeCanaryURLs []string `env:"UPTIME_CANARY_URLS" envDefault:"https://www.google.com/generate_204,https://www.cloudflare.com/cdn-cgi/trace,https://www.shopware.com/"`
+
 	ShopwareAPIURL string `env:"SHOPWARE_API_URL" envDefault:"https://api.shopware.com"`
 	// ShopwareChangelogURL is the base URL of the Shopware release changelog API
 	// (index.json + per-version JSON) crawled hourly by the worker.
