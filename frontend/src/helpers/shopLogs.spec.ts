@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { EnvironmentLogEntry } from "@/api/generated";
-import { appendLogPage, groupLogEntries, matchesSearch, recordText } from "./shopLogs";
+import {
+  appendLogPage,
+  groupLogEntries,
+  LOG_LEVELS,
+  matchesLevel,
+  matchesSearch,
+  recordText,
+} from "./shopLogs";
 
 const line = (n: number): EnvironmentLogEntry => ({
   date: `2026-12-31T10:00:${String(n).padStart(2, "0")}+00:00`,
@@ -53,4 +60,16 @@ it("searches the message, the context and the trace", () => {
   expect(recordText(record)).toBe(
     '[2026-12-31T10:00:01+00:00] app.ERROR: line 1 {"id":"abc"}\n#0 Kernel.php',
   );
+});
+
+it("filters by a single level or by everything from error up", () => {
+  expect(LOG_LEVELS.filter((level) => matchesLevel(level, "CRITICAL"))).toEqual(["CRITICAL"]);
+  expect(LOG_LEVELS.filter((level) => matchesLevel(level, "errors"))).toEqual([
+    "EMERGENCY",
+    "ALERT",
+    "CRITICAL",
+    "ERROR",
+  ]);
+  expect(matchesLevel(undefined, "all")).toBe(true);
+  expect(matchesLevel(undefined, "errors")).toBe(false);
 });

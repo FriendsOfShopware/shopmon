@@ -65,8 +65,8 @@
     <EmptyState v-else-if="!files.length" :icon="IconFile" :title="$t('logs.noFiles')" size="sm" />
 
     <template v-else>
-      <div class="flex items-center gap-2">
-        <div class="min-w-0 flex-1 sm:max-w-md">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="min-w-0 flex-1 sm:max-w-sm">
           <FilterSelect
             id="log-file"
             :model-value="file"
@@ -87,14 +87,28 @@
         >
           <icon-fa6-solid:rotate :class="['size-3.5', { 'animate-spin': loadingEntries }]" />
         </Button>
+        <div class="flex w-full gap-2 sm:ml-auto sm:w-auto">
+          <div class="w-40 shrink-0">
+            <FilterSelect
+              id="log-level"
+              v-model="levelFilter"
+              :label="$t('logs.level')"
+              :options="levelOptions"
+            />
+          </div>
+          <div class="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
+            <icon-fa6-solid:magnifying-glass
+              class="pointer-events-none absolute left-2.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              v-model="search"
+              type="search"
+              :placeholder="$t('logs.search')"
+              class="h-9 pl-8 text-sm"
+            />
+          </div>
+        </div>
       </div>
-
-      <FilterSearchBar
-        v-model:filter="levelFilter"
-        v-model:search="search"
-        :filters="levelFilters"
-        :search-placeholder="$t('logs.search')"
-      />
 
       <div
         v-if="entriesError"
@@ -223,17 +237,20 @@ import { formatDateTime } from "@/helpers/formatter";
 import {
   appendLogPage,
   groupLogEntries,
+  LOG_LEVELS,
   levelGroup,
+  matchesLevel,
   matchesSearch,
   prettyJson,
   recordText,
+  type LogLevelFilter,
   type LogRecord,
 } from "@/helpers/shopLogs";
 import { useAlert } from "@/composables/useAlert";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import EmptyState from "@/components/EmptyState.vue";
-import FilterSearchBar from "@/components/FilterSearchBar.vue";
 import FilterSelect from "@/components/FilterSelect.vue";
 import IconFile from "~icons/fa6-solid/file-lines";
 import IconKey from "~icons/fa6-solid/key";
@@ -261,14 +278,13 @@ const nextOffset = ref(0);
 const hasMore = ref(false);
 const expanded = ref(new Set<number>());
 
-const levelFilter = ref("all");
+const levelFilter = ref<LogLevelFilter>("all");
 const search = ref("");
 
-const levelFilters = computed(() => [
-  { label: t("common.all"), value: "all" },
-  { label: t("common.errors"), value: "error" },
-  { label: t("common.warnings"), value: "warning" },
-  { label: t("logs.info"), value: "info" },
+const levelOptions = computed<{ value: LogLevelFilter; label: string }[]>(() => [
+  { value: "all", label: t("logs.allLevels") },
+  { value: "errors", label: t("logs.errorAndAbove") },
+  ...LOG_LEVELS.map((level) => ({ value: level, label: level })),
 ]);
 
 const fileOptions = computed(() => files.value.map((name) => ({ value: name, label: name })));
@@ -276,8 +292,7 @@ const records = computed(() => groupLogEntries(entries.value));
 const visibleRecords = computed(() =>
   records.value.filter(
     (record) =>
-      (levelFilter.value === "all" || levelGroup(record.entry.level) === levelFilter.value) &&
-      matchesSearch(record, search.value),
+      matchesLevel(record.entry.level, levelFilter.value) && matchesSearch(record, search.value),
   ),
 );
 

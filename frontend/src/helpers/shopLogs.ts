@@ -28,6 +28,26 @@ export function levelGroup(level?: string): LogLevelGroup {
   }
 }
 
+/** Monolog's levels, most severe first. */
+export const LOG_LEVELS = [
+  "EMERGENCY",
+  "ALERT",
+  "CRITICAL",
+  "ERROR",
+  "WARNING",
+  "NOTICE",
+  "INFO",
+  "DEBUG",
+] as const;
+
+export type LogLevelFilter = "all" | "errors" | (typeof LOG_LEVELS)[number];
+
+export function matchesLevel(level: string | undefined, filter: LogLevelFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "errors") return levelGroup(level) === "error";
+  return level === filter;
+}
+
 /**
  * Folds multi-line records together. The shop returns lines newest first, so a
  * stack trace arrives before the line it belongs to. Lines with no header after

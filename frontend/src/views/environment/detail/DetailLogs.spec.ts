@@ -17,7 +17,14 @@ vi.mock("@/composables/useAlert", () => ({
   useAlert: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
 
+import FilterSelect from "@/components/FilterSelect.vue";
 import DetailLogs from "./DetailLogs.vue";
+
+// FilterSelect is generic, which test-utils can't type.
+interface LevelSelect {
+  $props: { id: string; options: { value: string }[] };
+  $emit: (event: string, value: string) => void;
+}
 
 function files(overrides: Record<string, unknown> = {}) {
   return {
@@ -77,7 +84,24 @@ describe("DetailLogs", () => {
       page([entry("Payment failed"), entry("Slow query", "WARNING")]),
     );
     const wrapper = await mountView();
-    await button(wrapper, "Warnings")?.trigger("click");
+    const level = wrapper
+      .findAllComponents(FilterSelect)
+      .map((select) => select.vm as unknown as LevelSelect)
+      .find((select) => select.$props.id === "log-level");
+    expect(level?.$props.options.map((option) => option.value)).toEqual([
+      "all",
+      "errors",
+      "EMERGENCY",
+      "ALERT",
+      "CRITICAL",
+      "ERROR",
+      "WARNING",
+      "NOTICE",
+      "INFO",
+      "DEBUG",
+    ]);
+    level?.$emit("update:modelValue", "WARNING");
+    await flushPromises();
     expect(wrapper.text()).toContain("Slow query");
     expect(wrapper.text()).not.toContain("Payment failed");
   });

@@ -1434,7 +1434,6 @@
   "logs": {
     "file": "Log file",
     "search": "Search loaded lines ...",
-    "info": "Info",
     "message": "Message",
     "context": "Context",
     "extra": "Extra",
@@ -1457,6 +1456,9 @@
     "missingPrivilege": "The integration may not read logs yet",
     "missingPrivilegeHint": "Add this permission to the role of the Shopmon integration in the Shopware Administration, then check again.",
     "getFroshTools": "Get FroshTools",
-    "checkAgain": "Check again"
+    "checkAgain": "Check again",
+    "level": "Level",
+    "allLevels": "All levels",
+    "errorAndAbove": "Error and above"
   }
 }
