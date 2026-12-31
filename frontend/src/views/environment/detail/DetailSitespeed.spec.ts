@@ -33,7 +33,7 @@ vi.mock("chart.js", () => {
   };
 });
 vi.mock("chartjs-plugin-annotation", () => ({ default: {} }));
-vi.mock("chartjs-adapter-date-fns", () => ({}));
+vi.mock("@/helpers/chartTimeAdapter", () => ({}));
 
 // Unmount between tests: a still-mounted component keeps watching the shared
 // `environment` ref and would render stale charts into `chartConfigs`.

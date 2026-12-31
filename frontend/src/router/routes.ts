@@ -38,11 +38,13 @@ export const routes: RouteRecordRaw[] = [
         path: "privacy",
         name: "privacy",
         component: () => import("@/views/Privacy.vue"),
+        meta: { i18nSections: ["privacy"] },
       },
       {
         path: "imprint",
         name: "imprint",
         component: () => import("@/views/Imprint.vue"),
+        meta: { i18nSections: ["imprint"] },
       },
       {
         path: ":pathMatch(.*)*",
@@ -338,6 +340,7 @@ export const routes: RouteRecordRaw[] = [
         path: "docs",
         component: () => import("@/views/Docs.vue"),
         meta: {
+          i18nSections: ["docs"],
           titleKey: "nav.documentation",
           icon: FaBook,
         },

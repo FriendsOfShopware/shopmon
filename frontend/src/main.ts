@@ -3,7 +3,7 @@ import { ViteSSG } from "vite-ssg";
 import "./app.css";
 
 import App from "./App.vue";
-import { routes, setupRouterGuards } from "./router";
+import { routes, setupI18nSectionGuard, setupRouterGuards } from "./router";
 import { i18n, initialLocale, loadLocale } from "./i18n";
 
 export const createApp = ViteSSG(
@@ -17,6 +17,7 @@ export const createApp = ViteSSG(
     // Awaited before mount, so a German page never flashes English first.
     if (isClient) await loadLocale(initialLocale);
 
+    setupI18nSectionGuard(router);
     if (isClient) {
       setupRouterGuards(router);
     }
