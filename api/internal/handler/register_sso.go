@@ -41,6 +41,21 @@ func registerSSO(api huma.API, h *Handler) {
 	}, h.UpdateSsoProvider)
 
 	huma.Register(api, huma.Operation{
+		OperationID: "verifySsoProviderDomain",
+		Method:      http.MethodPost,
+		Path:        "/organizations/{orgId}/sso-providers/{providerId}/verify-domain",
+		Summary:     "Verify the SSO provider's email domain through its DNS TXT record",
+		Tags:        []string{"SSO"},
+		Errors: []int{
+			http.StatusBadRequest,
+			http.StatusUnauthorized,
+			http.StatusForbidden,
+			http.StatusNotFound,
+			http.StatusConflict,
+		},
+	}, h.VerifySsoProviderDomain)
+
+	huma.Register(api, huma.Operation{
 		OperationID:   "deleteSsoProvider",
 		Method:        http.MethodDelete,
 		Path:          "/organizations/{orgId}/sso-providers/{providerId}",

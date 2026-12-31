@@ -15,24 +15,26 @@ vi.mock("@/api/generated", () => ({
   updateSsoProvider: vi.fn(),
   deleteSsoProvider: vi.fn(),
   registerSsoProvider: vi.fn(),
+  verifySsoProviderDomain: vi.fn(),
 }));
 import {
   getFullOrganization,
   getSsoProviders,
   updateSsoProvider,
   deleteSsoProvider,
+  verifySsoProviderDomain,
 } from "@/api/generated";
 const provider = {
-  providerId: "provider",
   id: "provider",
   domain: "example.com",
   issuer: "https://example.com",
-  oidcConfig: {
-    clientId: "client",
-    authorizationEndpoint: "https://example.com/auth",
-    tokenEndpoint: "https://example.com/token",
-    jwksEndpoint: "https://example.com/jwks",
-  },
+  clientId: "client",
+  authorizationEndpoint: "https://example.com/auth",
+  tokenEndpoint: "https://example.com/token",
+  jwksEndpoint: "https://example.com/jwks",
+  domainVerified: false,
+  verificationRecordName: "_shopmon-verification.example.com",
+  verificationRecordValue: "shopmon-verification=token",
 };
 beforeEach(() => {
   vi.clearAllMocks();
@@ -52,7 +54,10 @@ it("keeps provider form and values when update resolves with error", async () =>
   await flushPromises();
   expect(updateSsoProvider).toHaveBeenCalled();
   expect(vm.showAddProviderModal).toBe(true);
-  expect(vm.editingProvider.providerId).toBe("provider");
+  expect(vm.editingProvider.id).toBe("provider");
+  expect(updateSsoProvider).toHaveBeenCalledWith(
+    expect.objectContaining({ path: { orgId: "org", providerId: "provider" } }),
+  );
   expect(vm.isSubmitting).toBe(false);
   expect(mocks.success).not.toHaveBeenCalled();
   expect(mocks.error).toHaveBeenCalledWith("Provider rejected");
@@ -69,7 +74,7 @@ it("preserves deletion target and allows retry after resolved error", async () =
   vm.confirmDeleteProvider(provider);
   await vm.deleteProvider();
   expect(vm.showDeleteModal).toBe(true);
-  expect(vm.deletingProvider.providerId).toBe("provider");
+  expect(vm.deletingProvider.id).toBe("provider");
   expect(vm.isDeleting).toBe(false);
   expect(mocks.success).not.toHaveBeenCalled();
   expect(getSsoProviders).toHaveBeenCalledTimes(1);
@@ -77,5 +82,35 @@ it("preserves deletion target and allows retry after resolved error", async () =
   await vm.deleteProvider();
   expect(vm.showDeleteModal).toBe(false);
   expect(vm.deletingProvider).toBe(null);
+  wrapper.unmount();
+});
+
+it("verifies the provider domain and reloads providers", async () => {
+  vi.mocked(verifySsoProviderDomain).mockResolvedValue({ data: provider } as any);
+  const wrapper = shallowMount(ManageSSO);
+  await flushPromises();
+  const vm = wrapper.vm as any;
+  await vm.verifyProviderDomain(provider);
+  await flushPromises();
+  expect(verifySsoProviderDomain).toHaveBeenCalledWith({
+    path: { orgId: "org", providerId: "provider" },
+  });
+  expect(mocks.success).toHaveBeenCalled();
+  expect(getSsoProviders).toHaveBeenCalledTimes(2);
+  expect(vm.verifyingProviderId).toBe(null);
+  wrapper.unmount();
+});
+it("reports a failed domain verification", async () => {
+  vi.mocked(verifySsoProviderDomain).mockResolvedValue({
+    error: { message: "the TXT record was not found" },
+  } as any);
+  const wrapper = shallowMount(ManageSSO);
+  await flushPromises();
+  const vm = wrapper.vm as any;
+  await vm.verifyProviderDomain(provider);
+  await flushPromises();
+  expect(mocks.error).toHaveBeenCalledWith("the TXT record was not found");
+  expect(mocks.success).not.toHaveBeenCalled();
+  expect(getSsoProviders).toHaveBeenCalledTimes(1);
   wrapper.unmount();
 });

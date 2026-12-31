@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"os/signal"
 	"strings"
@@ -173,7 +174,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	jobDispatcher := jobs.NewDispatcher(bus)
 	ssoRepository := ssopostgres.NewRepository(q)
 	ssoGateway := ssooidc.NewGateway(15 * time.Second)
-	ssoService := organizationsso.NewService(ssoRepository, organizationAuthorizer, ssoGateway)
+	ssoService := organizationsso.NewService(ssoRepository, organizationAuthorizer, ssoGateway, net.DefaultResolver)
 	destinationService := destination.NewService(destinationpostgres.NewRepository(q), organizationAuthorizer, delivery.NewClient(10*time.Second), cfg.AppSecret)
 	identityAccountRepository := identitypostgres.NewAccountRepository(q)
 	identityAccountService := identity.NewAccountService(identityAccountRepository)

@@ -63,7 +63,7 @@
       },
       "sso": {
         "title": "Single Sign-On (SSO)",
-        "content": "<p>Organizations can configure OIDC-based SSO. Auto-discovery via <code>/.well-known/openid-configuration</code> is supported — just provide the issuer URL. Users with matching email domains are automatically redirected.</p>"
+        "content": "<p>Organizations can configure OIDC-based SSO. Auto-discovery via <code>/.well-known/openid-configuration</code> is supported — just provide the issuer URL. Users with matching email domains are automatically redirected. Before sign-in works, an organization admin must prove control of the domain by publishing the DNS TXT record shown on the SSO page. Each domain can be verified by only one organization, the identity provider may only sign in addresses from that exact domain, and public mail domains such as gmail.com are not allowed.</p>"
       },
       "scraping": {
         "title": "How Scraping Works",

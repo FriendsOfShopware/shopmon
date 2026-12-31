@@ -404,6 +404,12 @@ func (h *AuthHandler) authSSOError(ctx context.Context, operation string, err er
 		return huma.Error403Forbidden(httputil.MsgForbidden)
 	case errors.As(err, &validationError):
 		return huma.Error400BadRequest(validationError.Error())
+	case errors.Is(err, organizationsso.ErrInvalidDomain):
+		return huma.Error400BadRequest("invalid domain")
+	case errors.Is(err, organizationsso.ErrPublicEmailDomain):
+		return huma.Error400BadRequest("public email domains such as gmail.com cannot be used for SSO")
+	case errors.Is(err, organizationsso.ErrDomainTaken):
+		return huma.Error409Conflict("this domain is already verified by another organization")
 	default:
 		slog.ErrorContext(ctx, "SSO operation failed", "operation", operation, "error", err)
 		return huma.Error500InternalServerError("SSO operation failed")

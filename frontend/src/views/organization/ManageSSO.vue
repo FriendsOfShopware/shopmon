@@ -57,12 +57,45 @@
           <icon-fa6-solid:shield-halved class="size-4 text-primary" />
         </div>
         <div class="min-w-0 flex-1">
-          <div class="font-medium">{{ provider.domain }}</div>
+          <div class="flex items-center gap-2 font-medium">
+            {{ provider.domain }}
+            <Badge v-if="provider.domainVerified" variant="secondary" class="text-[10px]">{{
+              $t("sso.domainVerified")
+            }}</Badge>
+            <Badge v-else variant="destructive" class="text-[10px]">{{
+              $t("sso.domainUnverified")
+            }}</Badge>
+          </div>
           <div class="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
             <span class="truncate">{{ provider.issuer }}</span>
-            <Badge variant="secondary" class="text-[10px]">{{
-              provider.oidcConfig ? "OIDC" : "SAML"
-            }}</Badge>
+            <Badge variant="secondary" class="text-[10px]">OIDC</Badge>
+          </div>
+          <div
+            v-if="!provider.domainVerified"
+            class="mt-3 space-y-2 rounded-lg border border-dashed p-3 text-xs"
+            data-testid="sso-domain-verification"
+          >
+            <p class="text-muted-foreground">{{ $t("sso.verifyDomainHelp") }}</p>
+            <div>
+              <span class="font-medium">{{ $t("sso.txtRecordName") }}</span>
+              <Input :model-value="provider.verificationRecordName" readonly class="mt-1 h-8" />
+            </div>
+            <div>
+              <span class="font-medium">{{ $t("sso.txtRecordValue") }}</span>
+              <Input :model-value="provider.verificationRecordValue" readonly class="mt-1 h-8" />
+            </div>
+            <Button
+              v-if="canManageOrganization"
+              size="sm"
+              :disabled="verifyingProviderId === provider.id"
+              @click="verifyProviderDomain(provider)"
+            >
+              <icon-line-md:loading-twotone-loop
+                v-if="verifyingProviderId === provider.id"
+                class="mr-1.5 size-3"
+              />
+              {{ $t("sso.verifyDomain") }}
+            </Button>
           </div>
         </div>
         <div v-if="canManageOrganization" class="flex shrink-0 items-center gap-1">
@@ -148,8 +181,10 @@
 
           <div>
             <label class="text-sm font-medium">{{ $t("sso.callbackUrl") }}</label>
-            <Input :model-value="callbackUrl" readonly class="mt-1.5" />
-            <p class="mt-1 text-xs text-muted-foreground">{{ $t("sso.callbackHelp") }}</p>
+            <Input v-if="callbackUrl" :model-value="callbackUrl" readonly class="mt-1.5" />
+            <p class="mt-1 text-xs text-muted-foreground">
+              {{ callbackUrl ? $t("sso.callbackHelp") : $t("sso.callbackAfterSave") }}
+            </p>
           </div>
 
           <FormField v-slot="{ componentField }" name="clientId">
@@ -259,6 +294,8 @@ import {
   getSsoProviders,
   registerSsoProvider,
   updateSsoProvider,
+  verifySsoProviderDomain,
+  type SsoProvider,
 } from "@/api/generated";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -289,25 +326,10 @@ const isSubmitting = ref(false);
 const isDeleting = ref(false);
 const isDiscovering = ref(false);
 const issuerUrl = ref("");
-const currentProviderId = ref("");
+const verifyingProviderId = ref<string | null>(null);
+type SSOProvider = SsoProvider;
 const editingProvider = ref<SSOProvider | null>(null);
 const isEditMode = ref(false);
-
-interface SSOProvider {
-  id: string;
-  domain: string;
-  issuer: string;
-  providerId: string;
-  oidcConfig?: {
-    clientId?: string;
-    authorizationEndpoint?: string;
-    tokenEndpoint?: string;
-    jwksEndpoint?: string;
-  } | null;
-  samlConfig: string | null;
-  userId: string | null;
-  organizationId: string | null;
-}
 
 const ssoProviders = ref<SSOProvider[]>([]);
 const showAddProviderModal = ref(false);
@@ -387,12 +409,11 @@ const {
   },
 });
 
+// The provider ID is assigned by the server, so the callback URL is known only
+// once the provider is saved.
 const callbackUrl = computed(() => {
-  const providerId =
-    isEditMode.value && editingProvider.value
-      ? editingProvider.value.providerId
-      : currentProviderId.value;
-  return `${window.location.origin}/auth/sso/callback/${providerId}`;
+  if (!isEditMode.value || !editingProvider.value) return "";
+  return `${window.location.origin}/auth/sso/callback/${editingProvider.value.id}`;
 });
 
 async function loadOrganization() {
@@ -418,7 +439,7 @@ async function loadProviders() {
     const { data: providers } = await getSsoProviders({
       path: { orgId: organization.value.id },
     });
-    ssoProviders.value = (providers ?? []) as unknown as SSOProvider[];
+    ssoProviders.value = providers ?? [];
   } catch (error) {
     alert.error(
       `Failed to load SSO providers${error instanceof Error ? `: ${error.message}` : ""}`,
@@ -429,7 +450,6 @@ async function loadProviders() {
 }
 
 function openAddProviderModal() {
-  currentProviderId.value = crypto.randomUUID();
   isEditMode.value = false;
   editingProvider.value = null;
   resetProviderForm({
@@ -450,15 +470,14 @@ function openEditProviderModal(provider: SSOProvider) {
   editingProvider.value = provider;
   isEditMode.value = true;
   issuerUrl.value = provider.issuer;
-  const oidc = provider.oidcConfig ?? {};
   setProviderValues({
     domain: provider.domain,
     issuer: provider.issuer,
-    clientId: oidc.clientId ?? "",
+    clientId: provider.clientId,
     clientSecret: "",
-    authorizationEndpoint: oidc.authorizationEndpoint ?? "",
-    tokenEndpoint: oidc.tokenEndpoint ?? "",
-    jwksEndpoint: oidc.jwksEndpoint ?? "",
+    authorizationEndpoint: provider.authorizationEndpoint,
+    tokenEndpoint: provider.tokenEndpoint,
+    jwksEndpoint: provider.jwksEndpoint,
   });
   showAddProviderModal.value = true;
 }
@@ -466,7 +485,6 @@ function openEditProviderModal(provider: SSOProvider) {
 function closeProviderModal() {
   showAddProviderModal.value = false;
   issuerUrl.value = "";
-  currentProviderId.value = "";
   editingProvider.value = null;
   isEditMode.value = false;
 }
@@ -505,7 +523,7 @@ const onSubmitProvider = handleProviderSubmit(async (values) => {
     if (isEditMode.value && editingProvider.value) {
       requireMutation(
         await updateSsoProvider({
-          path: { orgId: organization.value!.id, providerId: editingProvider.value.providerId },
+          path: { orgId: organization.value!.id, providerId: editingProvider.value.id },
           body: {
             domain: values.domain,
             issuer: values.issuer,
@@ -550,6 +568,25 @@ const onSubmitProvider = handleProviderSubmit(async (values) => {
   }
 });
 
+async function verifyProviderDomain(provider: SSOProvider) {
+  if (!organization.value) return;
+  verifyingProviderId.value = provider.id;
+  try {
+    requireMutation(
+      await verifySsoProviderDomain({
+        path: { orgId: organization.value.id, providerId: provider.id },
+      }),
+      t("sso.domainVerifyFailed"),
+    );
+    alert.success(t("sso.domainVerifiedSuccess"));
+    await loadProviders();
+  } catch (error: unknown) {
+    alert.error(error instanceof Error ? error.message : t("sso.domainVerifyFailed"));
+  } finally {
+    verifyingProviderId.value = null;
+  }
+}
+
 function confirmDeleteProvider(provider: SSOProvider) {
   deletingProvider.value = provider;
   showDeleteModal.value = true;
@@ -561,7 +598,7 @@ async function deleteProvider() {
   try {
     requireMutation(
       await deleteSsoProvider({
-        path: { orgId: organization.value!.id, providerId: deletingProvider.value.providerId },
+        path: { orgId: organization.value!.id, providerId: deletingProvider.value.id },
       }),
       "Failed to save or delete SSO provider. Check your permissions and try again.",
     );

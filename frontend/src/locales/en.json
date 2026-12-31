@@ -918,7 +918,7 @@
     "noProvidersHint": "Add an SSO provider to enable single sign-on for your organization.",
     "editProvider": "Edit SSO Provider",
     "addProviderTitle": "Add SSO Provider",
-    "domainHelp": "Users with email addresses from this domain will use this SSO provider",
+    "domainHelp": "Users with email addresses from this domain will use this SSO provider. You must verify the domain through DNS before sign-in works.",
     "issuerUrl": "Issuer URL",
     "discover": "Discover",
     "issuerHelp": "The issuer URL from your identity provider",
@@ -944,7 +944,16 @@
     "providerUpdated": "SSO provider updated successfully",
     "providerAdded": "SSO provider added successfully",
     "providerDeleted": "SSO provider deleted successfully",
-    "failedDiscover": "Failed to discover OpenID configuration"
+    "failedDiscover": "Failed to discover OpenID configuration",
+    "domainVerified": "Verified",
+    "domainUnverified": "Domain not verified",
+    "verifyDomainHelp": "Sign-in through this provider stays disabled until you prove that you control this domain. Add this TXT record to your DNS, then click \"Verify domain\".",
+    "txtRecordName": "TXT record name",
+    "txtRecordValue": "TXT record value",
+    "verifyDomain": "Verify domain",
+    "domainVerifiedSuccess": "Domain verified. Users from this domain can now sign in with SSO.",
+    "domainVerifyFailed": "Domain verification failed",
+    "callbackAfterSave": "The callback URL is shown after you save the provider. Add it to your identity provider, then verify your domain."
   },
   "shopDetail": {
     "shopInfo": "Environment Information",
