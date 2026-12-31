@@ -2,7 +2,6 @@ package mail
 
 import (
 	"fmt"
-	"html"
 	"log/slog"
 	"strings"
 	"unicode"
@@ -219,6 +218,17 @@ func (s *Service) BuildAlertEmail(userName, subject, intro, alertMessage string,
 	return s.generate(subject, hermes.Email{Body: body})
 }
 
+// markdownHTMLEscaper neutralizes raw HTML before the text goes through
+// blackfriday. It uses only the named entities &amp;, &lt; and &gt;, which
+// blackfriday passes through unchanged. html.EscapeString would also turn
+// quotes into numeric entities (&#34;, &#39;), which blackfriday escapes a
+// second time, so readers saw them literally. Quotes need no escaping in text.
+var markdownHTMLEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+func escapeForMarkdown(text string) string {
+	return markdownHTMLEscaper.Replace(text)
+}
+
 // generate renders an email with the given subject into its plain-text and HTML
 // representations. On render errors it logs and falls back to whatever was
 // produced.
@@ -236,11 +246,11 @@ func (s *Service) generate(subject string, email hermes.Email) Email {
 	// Pre-process markdown formatting in Intros and Outros for rich HTML email rendering.
 	// We escape HTML first to prevent raw HTML injection from user inputs (e.g. orgName, shopName).
 	for i, intro := range htmlEmail.Body.Intros {
-		escaped := html.EscapeString(intro)
+		escaped := escapeForMarkdown(intro)
 		htmlEmail.Body.Intros[i] = string(blackfriday.Run([]byte(escaped)))
 	}
 	for i, outro := range htmlEmail.Body.Outros {
-		escaped := html.EscapeString(outro)
+		escaped := escapeForMarkdown(outro)
 		htmlEmail.Body.Outros[i] = string(blackfriday.Run([]byte(escaped)))
 	}
 
