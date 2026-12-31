@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/sitespeed"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -418,8 +419,31 @@ func TestSitespeedURLValidationPrecedesPersistence(t *testing.T) {
 		require.Error(t, service.UpdateSitespeedSettings(t.Context(), "user", 1, true, []string{value}))
 		assert.Zero(t, repository.sitespeedCalls)
 	}
-	repository := &stubRepository{environment: Environment{ID: 1, OrganizationID: "org"}}
+	repository := &stubRepository{environment: Environment{ID: 1, OrganizationID: "org", URL: "https://example.com"}}
 	service := NewService(repository, &stubAuthorizer{member: true}, &stubEnvironmentGateway{}, &stubJobDispatcher{}, nil)
 	require.NoError(t, service.UpdateSitespeedSettings(t.Context(), "user", 1, true, []string{" https://example.com "}))
 	assert.Equal(t, []string{"https://example.com"}, repository.sitespeedURLs)
+}
+
+func TestUpdateSitespeedSettingsKeepsURLsOnTheShopDomain(t *testing.T) {
+	repository := &stubRepository{environment: Environment{ID: 20, OrganizationID: "org-1", URL: "https://www.shop.de"}}
+	service := NewService(repository, &stubAuthorizer{member: true}, &stubEnvironmentGateway{}, &stubJobDispatcher{}, nil)
+
+	err := service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.de/a", "https://attacker.example.com/"})
+	require.ErrorIs(t, err, sitespeed.ErrURLOutsideShop)
+	assert.Equal(t, 0, repository.sitespeedCalls)
+
+	require.NoError(t, service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.de/a", "https://www.shop.de/b"}))
+	assert.Equal(t, []string{"https://shop.de/a", "https://www.shop.de/b"}, repository.sitespeedURLs)
+}
+
+func TestUpdateSitespeedSettingsAllowsStorefrontDomains(t *testing.T) {
+	repository := &stubRepository{environment: Environment{
+		ID: 20, OrganizationID: "org-1", URL: "https://www.shop.de",
+		SalesChannelDomains: []string{"https://www.shop.at"},
+	}}
+	service := NewService(repository, &stubAuthorizer{member: true}, &stubEnvironmentGateway{}, &stubJobDispatcher{}, nil)
+
+	require.NoError(t, service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.de/", "https://shop.at/sale"}))
+	require.ErrorIs(t, service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.fr/"}), sitespeed.ErrURLOutsideShop)
 }

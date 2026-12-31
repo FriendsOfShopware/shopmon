@@ -152,19 +152,21 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		taskData      []byte
 		queueData     []byte
 		cacheInfoData []byte
+		domainData    []byte
 		configErr     error
 		pluginErr     error
 		appErr        error
 		taskErr       error
 		queueErr      error
 		cacheInfoErr  error
+		domainErr     error
 	}
 
 	var fr fetchResults
 
 	_, fetchSpan := tracer.Start(ctx, "environment.scrape.fetch_data")
 	var wg sync.WaitGroup
-	wg.Add(6)
+	wg.Add(7)
 
 	go func() {
 		defer wg.Done()
@@ -189,6 +191,13 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	go func() {
 		defer wg.Done()
 		fr.cacheInfoData, fr.cacheInfoErr = client.Get(ctx, "/_action/cache_info")
+	}()
+	go func() {
+		defer wg.Done()
+		fr.domainData, fr.domainErr = client.Post(ctx, "/search/sales-channel-domain", map[string]any{
+			"limit":    500,
+			"includes": map[string][]string{"sales_channel_domain": {"url"}},
+		})
 	}()
 
 	wg.Wait()
@@ -230,6 +239,8 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	if err := json.Unmarshal(fr.configData, &shopConfig); err != nil {
 		return fmt.Errorf("decode config: %w", err)
 	}
+
+	h.storeSalesChannelDomains(ctx, env.ID, fr.domainData, fr.domainErr)
 
 	var extensions []extensionEntry
 
