@@ -52,7 +52,7 @@
 </template>
 
 <script setup lang="ts">
-import { startAuthentication } from "@simplewebauthn/browser";
+import type { startAuthentication } from "@simplewebauthn/browser";
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
@@ -147,6 +147,8 @@ async function confirmWithPasskey() {
   busy.value = true;
   errorMessage.value = "";
   try {
+    // Loads the passkey library while the options are fetched.
+    const webauthn = import("@simplewebauthn/browser");
     const { data: optionsData, error: optionsError } = await passkeyLoginOptions();
     if (optionsError || !optionsData) {
       errorMessage.value = t("auth.failedSignInPasskey");
@@ -156,7 +158,8 @@ async function confirmWithPasskey() {
       options: { publicKey: Parameters<typeof startAuthentication>[0]["optionsJSON"] };
       challengeKey: string;
     };
-    const assertion = await startAuthentication({ optionsJSON: options.publicKey });
+    const { startAuthentication: start } = await webauthn;
+    const assertion = await start({ optionsJSON: options.publicKey });
     const { data, error } = await passkeyLogin({ body: { challengeKey, ...assertion } });
     const token = (data as { token?: string } | undefined)?.token;
     if (error || !token) {

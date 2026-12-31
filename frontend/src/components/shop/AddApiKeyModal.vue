@@ -80,7 +80,7 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/comp
 import { Input } from "@/components/ui/input";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
@@ -108,9 +108,11 @@ const scopeError = ref("");
 const validationSchema = toTypedSchema(
   z.object({
     apiKeyName: z
-      .string()
-      .min(1, t("validation.nameRequired"))
-      .max(100, t("validation.nameMaxLength")),
+      .string({ error: t("validation.nameRequired") })
+      .check(
+        z.minLength(1, t("validation.nameRequired")),
+        z.maxLength(100, t("validation.nameMaxLength")),
+      ),
   }),
 );
 

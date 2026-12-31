@@ -280,7 +280,7 @@ import {
 import { formatDate } from "@/helpers/formatter";
 import { onMounted, onUnmounted, ref, nextTick, watch, computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { Chart, registerables } from "chart.js";
+import { Chart } from "@/helpers/chart";
 
 import FaUsers from "~icons/fa6-solid/users";
 import FaBuilding from "~icons/fa6-solid/building";
@@ -289,8 +289,6 @@ import FaHeartPulse from "~icons/fa6-solid/heart-pulse";
 import FaRotate from "~icons/fa6-solid/rotate";
 import FaUser from "~icons/fa6-solid/user";
 import FaClockRotateLeft from "~icons/fa6-solid/clock-rotate-left";
-
-Chart.register(...registerables);
 
 const { t } = useI18n();
 

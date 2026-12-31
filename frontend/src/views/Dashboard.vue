@@ -254,15 +254,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
-import { sumChanges } from "@/helpers/changelog";
+import { sumChanges } from "@/helpers/changelogSummary";
 import { formatDate } from "@/helpers/formatter";
 import { hasUpdate } from "@/composables/useAccountExtensions";
 import {
   getAccountChangelogs,
   getAccountExtensions,
-  getAccountShops,
   type AccountChangelog,
-  type AccountEnvironment,
   type AccountExtension,
   type AccountShop,
 } from "@/api/generated";
@@ -271,6 +269,9 @@ import {
   fetchAccountEnvironments,
 } from "@/composables/useAccountEnvironments";
 import { useSession } from "@/composables/useSession";
+import { useAccountShops } from "@/composables/useAccountShops";
+import { useEnvironmentLookup } from "@/composables/useEnvironmentLookup";
+import { cachedLoad, orgCacheKey } from "@/helpers/swrCache";
 
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -287,31 +288,39 @@ const { activeOrganizationId } = useSession();
 
 const changelogs = ref<AccountChangelog[]>([]);
 const extensions = ref<AccountExtension[]>([]);
-const shops = ref<AccountShop[] | null>(null);
+// Shared with the sidebar, so the dashboard and the sidebar make one request.
+// `null` until there is something to show (cache or server), for the skeleton.
+const { shops: sharedShops, loaded: shopsLoaded, fetchAccountShops } = useAccountShops();
+const shops = computed<AccountShop[] | null>(() => (shopsLoaded.value ? sharedShops.value : null));
 
 // Bumped on every load so a slow response from a previous organization
-// cannot overwrite shops/changelogs/extensions after the user switched.
+// cannot overwrite changelogs/extensions after the user switched.
 let loadGeneration = 0;
 
-function loadDashboardData() {
+function loadDashboardData(orgChanged = false) {
   const generation = ++loadGeneration;
-  getAccountChangelogs().then(({ data }) => {
-    if (generation !== loadGeneration) return;
-    if (data) changelogs.value = data;
-  });
-  getAccountExtensions().then(({ data }) => {
-    if (generation !== loadGeneration) return;
-    if (data) extensions.value = data;
-  });
-  getAccountShops().then(({ data }) => {
-    if (generation !== loadGeneration) return;
-    shops.value = data ?? [];
-  });
+  // Cached answers show at once; the server's answers replace them.
+  void cachedLoad(
+    orgCacheKey("dashboard-changelogs"),
+    () => getAccountChangelogs(),
+    (data) => {
+      if (generation === loadGeneration) changelogs.value = data;
+    },
+  );
+  void cachedLoad(
+    orgCacheKey("dashboard-extensions"),
+    () => getAccountExtensions(),
+    (data) => {
+      if (generation === loadGeneration) extensions.value = data;
+    },
+  );
+  void fetchAccountShops({ force: orgChanged });
 }
 
 loadDashboardData();
 
 const { environments } = useAccountEnvironments();
+const { defaultEnv, envCount } = useEnvironmentLookup(environments);
 
 // Header stats double as filters for the shops grid
 const statusFilter = ref<"green" | "yellow" | "red" | null>(null);
@@ -321,16 +330,8 @@ watch(activeOrganizationId, () => {
   // cannot hide every shop in the newly loaded organization.
   statusFilter.value = null;
   fetchAccountEnvironments();
-  loadDashboardData();
+  loadDashboardData(true);
 });
-
-function defaultEnv(shop: AccountShop): AccountEnvironment | undefined {
-  return environments.value.find((e) => e.id === shop.defaultEnvironmentId);
-}
-
-function envCount(shop: AccountShop): number {
-  return environments.value.filter((e) => e.shopId === shop.id).length;
-}
 
 function shopLink(shop: AccountShop) {
   // A shop without a default environment (e.g. its last environment was deleted)

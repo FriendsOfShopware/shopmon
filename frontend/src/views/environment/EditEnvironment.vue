@@ -340,7 +340,7 @@ import { ref, computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
-import { z } from "zod";
+import * as z from "zod/mini";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -455,33 +455,40 @@ const isSitespeedFormValid = computed(() => {
 const schema = toTypedSchema(
   z
     .object({
-      name: z.string().min(1, t("validation.environmentNameRequired")),
+      name: z
+        .string({ error: t("validation.environmentNameRequired") })
+        .check(z.minLength(1, t("validation.environmentNameRequired"))),
       shopUrl: z
-        .string()
-        .min(1, t("validation.environmentUrlRequired"))
-        .url(t("validation.environmentUrlInvalid")),
-      shopId: z.string().min(1, t("validation.shopRequired")),
-      clientId: z.string().optional(),
-      clientSecret: z.string().optional(),
+        .string({ error: t("validation.environmentUrlRequired") })
+        .check(
+          z.minLength(1, t("validation.environmentUrlRequired")),
+          z.url(t("validation.environmentUrlInvalid")),
+        ),
+      shopId: z
+        .string({ error: t("validation.shopRequired") })
+        .check(z.minLength(1, t("validation.shopRequired"))),
+      clientId: z.optional(z.string()),
+      clientSecret: z.optional(z.string()),
       taskGraceMinutes: z.coerce
         .number({ error: t("validation.taskGraceRange") })
-        .int(t("validation.taskGraceRange"))
-        .min(0, t("validation.taskGraceRange")),
+        .check(z.int(t("validation.taskGraceRange")), z.minimum(0, t("validation.taskGraceRange"))),
     })
-    // The stored secret is never sent to a new URL or client ID, so changing
-    // either needs the secret again.
-    .superRefine((values, ctx) => {
-      const storedUrl = environment.value?.url.replace(/\/+$/, "");
-      const urlChanged =
-        storedUrl !== undefined && values.shopUrl.replace(/\/+$/, "") !== storedUrl;
-      if ((urlChanged || values.clientId) && !values.clientSecret) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["clientSecret"],
-          message: t("validation.clientSecretRequiredForTarget"),
-        });
-      }
-    }),
+    .check(
+      // The stored secret is never sent to a new URL or client ID, so changing
+      // either needs the secret again.
+      z.superRefine((values, ctx) => {
+        const storedUrl = environment.value?.url.replace(/\/+$/, "");
+        const urlChanged =
+          storedUrl !== undefined && values.shopUrl.replace(/\/+$/, "") !== storedUrl;
+        if ((urlChanged || values.clientId) && !values.clientSecret) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["clientSecret"],
+            message: t("validation.clientSecretRequiredForTarget"),
+          });
+        }
+      }),
+    ),
 );
 
 const { handleSubmit, isSubmitting, setFieldValue } = useForm({

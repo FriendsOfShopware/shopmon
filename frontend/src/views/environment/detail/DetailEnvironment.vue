@@ -349,7 +349,7 @@ import EnvironmentChangelog from "@/components/modal/ShopChangelog.vue";
 import { ref, computed, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { useAlert } from "@/composables/useAlert";
-import { sumChanges } from "@/helpers/changelog";
+import { sumChanges } from "@/helpers/changelogSummary";
 import { useI18n } from "vue-i18n";
 
 import { Button } from "@/components/ui/button";

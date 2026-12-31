@@ -1,11 +1,13 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 import { toTypedSchema } from "./toTypedSchema";
 
 const schema = toTypedSchema(
   z.object({
-    name: z.string().min(1, "name required"),
-    gitUrl: z.string().url("bad url").optional().or(z.literal("")),
-    taskGraceMinutes: z.coerce.number({ error: "bad number" }).int("bad int").min(0, "bad min"),
+    name: z.string({ error: "name required" }).check(z.minLength(1, "name required")),
+    gitUrl: z.union([z.optional(z.string().check(z.url("bad url"))), z.literal("")]),
+    taskGraceMinutes: z.coerce
+      .number({ error: "bad number" })
+      .check(z.int("bad int"), z.minimum(0, "bad min")),
   }),
 );
 

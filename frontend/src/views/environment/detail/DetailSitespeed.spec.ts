@@ -16,7 +16,21 @@ vi.mock("chart.js", () => {
     }
     destroy() {}
   }
-  return { Chart: ChartStub, registerables: [] };
+  // The app registers individual components (see helpers/chart.ts).
+  const part = {};
+  return {
+    Chart: ChartStub,
+    CategoryScale: part,
+    Filler: part,
+    Legend: part,
+    LinearScale: part,
+    LineController: part,
+    LineElement: part,
+    PointElement: part,
+    TimeScale: part,
+    Title: part,
+    Tooltip: part,
+  };
 });
 vi.mock("chartjs-plugin-annotation", () => ({ default: {} }));
 vi.mock("chartjs-adapter-date-fns", () => ({}));

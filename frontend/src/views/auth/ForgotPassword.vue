@@ -41,7 +41,7 @@
 
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
 
@@ -55,7 +55,9 @@ import { FormField, FormItem, FormControl, FormLabel, FormMessage } from "@/comp
 const { t } = useI18n();
 
 const schema = z.object({
-  email: z.string().min(1, t("validation.emailRequired")),
+  email: z
+    .string({ error: t("validation.emailRequired") })
+    .check(z.minLength(1, t("validation.emailRequired"))),
 });
 
 const { handleSubmit, isSubmitting } = useForm({

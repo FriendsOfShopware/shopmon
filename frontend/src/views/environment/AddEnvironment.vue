@@ -207,7 +207,7 @@ import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
-import * as z from "zod";
+import * as z from "zod/mini";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -271,14 +271,22 @@ const isValidUrl = (url: string) => {
 
 const schema = toTypedSchema(
   z.object({
-    name: z.string().min(1, t("validation.environmentNameRequired")),
-    shopUrl: z
-      .string()
-      .min(1, t("validation.environmentUrlRequired"))
-      .refine((val) => isValidUrl(val), t("validation.environmentUrlInvalid")),
-    shopId: z.string().min(1, t("validation.shopRequired")),
-    clientId: z.string().min(1, t("validation.clientIdRequired")),
-    clientSecret: z.string().min(1, t("validation.clientSecretRequired")),
+    name: z
+      .string({ error: t("validation.environmentNameRequired") })
+      .check(z.minLength(1, t("validation.environmentNameRequired"))),
+    shopUrl: z.string({ error: t("validation.environmentUrlRequired") }).check(
+      z.minLength(1, t("validation.environmentUrlRequired")),
+      z.refine((val) => isValidUrl(val), t("validation.environmentUrlInvalid")),
+    ),
+    shopId: z
+      .string({ error: t("validation.shopRequired") })
+      .check(z.minLength(1, t("validation.shopRequired"))),
+    clientId: z
+      .string({ error: t("validation.clientIdRequired") })
+      .check(z.minLength(1, t("validation.clientIdRequired"))),
+    clientSecret: z
+      .string({ error: t("validation.clientSecretRequired") })
+      .check(z.minLength(1, t("validation.clientSecretRequired"))),
   }),
 );
 

@@ -1,4 +1,4 @@
-import type { ZodType } from "zod";
+import type { ZodMiniType as ZodType } from "zod/mini";
 import type { TypedSchema } from "vee-validate";
 
 // @vee-validate/zod@4 only accepts Zod 3. Zod 4 validates through the public
