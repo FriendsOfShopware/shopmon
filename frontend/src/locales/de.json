@@ -500,6 +500,7 @@
     "ssoHelp": "Verwenden Sie Ihre Firmen-E-Mail, um sich mit SSO anzumelden",
     "failedSignIn": "Anmeldung fehlgeschlagen",
     "failedSignInPasskey": "Anmeldung mit Passkey fehlgeschlagen",
+    "passkeyNeedsVerification": "Die Anmeldung mit Passkey wurde abgebrochen oder nicht erlaubt. Wenn Sie einen Sicherheitsschlüssel verwenden, richten Sie dafür eine PIN ein und versuchen Sie es erneut.",
     "failedSignInGithub": "Anmeldung mit GitHub fehlgeschlagen",
     "pleaseEnterWorkEmail": "Bitte geben Sie Ihre geschäftliche E-Mail ein",
     "noSSOProvider": "Kein SSO-Anbieter für diese E-Mail-Domain gefunden",
