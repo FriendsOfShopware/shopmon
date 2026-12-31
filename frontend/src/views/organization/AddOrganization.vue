@@ -48,7 +48,7 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/comp
 import { Input } from "@/components/ui/input";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 
@@ -60,7 +60,9 @@ const router = useRouter();
 
 const schema = toTypedSchema(
   z.object({
-    name: z.string().min(1, t("validation.orgNameRequired")),
+    name: z
+      .string({ error: t("validation.orgNameRequired") })
+      .check(z.minLength(1, t("validation.orgNameRequired"))),
   }),
 );
 

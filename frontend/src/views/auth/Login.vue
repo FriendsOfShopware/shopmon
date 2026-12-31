@@ -143,10 +143,10 @@
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { useForm } from "vee-validate";
 import { toTypedSchema } from "@/helpers/toTypedSchema";
-import { startAuthentication } from "@simplewebauthn/browser";
+import type { startAuthentication } from "@simplewebauthn/browser";
 
 import { useAlert } from "@/composables/useAlert";
 import { useInstanceConfig } from "@/composables/useInstanceConfig";
@@ -184,8 +184,12 @@ const ssoEmail = ref("");
 const alert = useAlert();
 
 const schema = z.object({
-  email: z.string().min(1, t("validation.emailRequired")).email(),
-  password: z.string().min(1, t("validation.passwordRequired")),
+  email: z
+    .string({ error: t("validation.emailRequired") })
+    .check(z.minLength(1, t("validation.emailRequired")), z.email(t("validation.emailInvalid"))),
+  password: z
+    .string({ error: t("validation.passwordRequired") })
+    .check(z.minLength(1, t("validation.passwordRequired"))),
 });
 
 const { handleSubmit, isSubmitting, values } = useForm({
@@ -207,7 +211,7 @@ async function goToDashboard() {
 const isSendingConfirmation = ref(false);
 
 async function resendConfirmation() {
-  const email = z.string().email().safeParse(values.email);
+  const email = z.email().safeParse(values.email);
   if (!email.success) {
     alert.error(t("validation.emailRequired"));
     return;
@@ -247,6 +251,8 @@ async function webauthnLogin() {
 
   try {
     // Get login options from server
+    // Loads the passkey library while the options are fetched.
+    const webauthn = import("@simplewebauthn/browser");
     const { data: optionsData, error: optionsError } = await passkeyLoginOptions();
 
     if (optionsError || !optionsData) {
@@ -261,7 +267,8 @@ async function webauthnLogin() {
     };
 
     // Run WebAuthn browser API
-    const assertion = await startAuthentication({ optionsJSON: options.publicKey });
+    const { startAuthentication: start } = await webauthn;
+    const assertion = await start({ optionsJSON: options.publicKey });
 
     // Send assertion to server
     const { data: loginData, error } = await passkeyLogin({

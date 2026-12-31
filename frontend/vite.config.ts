@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import tailwindcss from "@tailwindcss/vite";
+import VueI18n from "@intlify/unplugin-vue-i18n/vite";
 import Vue from "@vitejs/plugin-vue";
 import IconsResolver from "unplugin-icons/resolver";
 import Icons from "unplugin-icons/vite";
@@ -53,6 +54,18 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
     Vue(),
+    // Compiles the locale JSON to message functions at build time, so the app
+    // ships the vue-i18n runtime without its message compiler.
+    VueI18n({
+      include: fileURLToPath(new URL("./src/locales/**", import.meta.url)),
+      // Messages are only used through useI18n()/$t, no <i18n> blocks.
+      compositionOnly: true,
+      fullInstall: true,
+      // Docs pages keep HTML in a few messages (rendered with v-html).
+      strictMessage: false,
+      // Every message is precompiled, so the runtime needs no compiler.
+      dropMessageCompiler: true,
+    }),
     Components({
       resolvers: [
         IconsResolver({

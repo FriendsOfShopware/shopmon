@@ -391,7 +391,7 @@ import {
   unsubscribeFromEnvironment as apiUnsubscribeFromEnvironment,
   updateUser,
 } from "@/api/generated";
-import { startRegistration } from "@simplewebauthn/browser";
+import type { startRegistration } from "@simplewebauthn/browser";
 
 const { t } = useI18n();
 const { session: sessionData } = useSession();
@@ -593,6 +593,8 @@ async function createPasskey() {
     return;
   }
   try {
+    // Loads the passkey library while the options are fetched.
+    const webauthn = import("@simplewebauthn/browser");
     const {
       data: optionsData,
       error: optionsError,
@@ -610,7 +612,8 @@ async function createPasskey() {
       options: { publicKey: Parameters<typeof startRegistration>[0]["optionsJSON"] };
       challengeKey: string;
     };
-    const attestation = await startRegistration({ optionsJSON: options.publicKey });
+    const { startRegistration: start } = await webauthn;
+    const attestation = await start({ optionsJSON: options.publicKey });
     const { error: registerError, response: registerResponse } = await passkeyRegister({
       body: { challengeKey, name: passKeyName.value, ...attestation },
     });

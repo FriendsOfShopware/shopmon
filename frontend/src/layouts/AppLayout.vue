@@ -476,8 +476,13 @@ const navigation = computed(() => [
 // trip for its chunk.
 onMounted(() => {
   const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 1500));
+  // Respect data saver; prefetching is only a head start.
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (connection?.saveData) return;
   idle(() => {
     for (const item of navigation.value) {
+      // Ecosystem pulls in Chart.js (~65 KB gzipped); load it on demand.
+      if (item.route === "account.ecosystem") continue;
       preloadRouteComponents(router.resolve({ name: item.route }));
     }
     preloadRouteComponents(
