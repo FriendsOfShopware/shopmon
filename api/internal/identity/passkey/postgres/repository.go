@@ -10,7 +10,10 @@ import (
 	"github.com/friendsofshopware/shopmon/api/internal/identity"
 	"github.com/friendsofshopware/shopmon/api/internal/identity/passkey"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+const credentialIDIndex = "idx_passkey_credential_id"
 
 type Repository struct {
 	queries *queries.Queries
@@ -56,6 +59,10 @@ func (r *Repository) Create(ctx context.Context, stored passkey.StoredPasskey) e
 		CredentialID: stored.CredentialID, Counter: stored.Counter, DeviceType: stored.DeviceType,
 		BackedUp: stored.BackedUp, Transports: stored.Transports, Aaguid: stored.AAGUID,
 	}); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == credentialIDIndex {
+			return passkey.ErrDuplicate
+		}
 		return fmt.Errorf("insert passkey: %w", err)
 	}
 	return nil

@@ -24,6 +24,7 @@ var (
 	ErrNoPasskeys    = errors.New("no passkeys found")
 	ErrBanned        = errors.New("account is banned")
 	ErrNotFound      = errors.New("passkey not found")
+	ErrDuplicate     = errors.New("passkey is already registered")
 )
 
 const challengeLifetime = 5 * time.Minute
@@ -84,11 +85,36 @@ func NewService(config Config, repository Repository, challenges ChallengeStore,
 	}
 	wan, err := webauthn.New(&webauthn.Config{
 		RPID: config.RPID, RPDisplayName: config.RPName, RPOrigins: config.RPOrigins,
+		AuthenticatorSelection: authenticatorSelection(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("configure WebAuthn: %w", err)
 	}
 	return &Service{webauthn: wan, repository: repository, challenges: challenges, sessions: sessions}, nil
+}
+
+// authenticatorSelection asks for a discoverable credential, because sign-in
+// only uses the discoverable flow, and requires user verification, because a
+// passkey replaces the password and Shopmon has no second factor.
+func authenticatorSelection() protocol.AuthenticatorSelection {
+	requireResidentKey := true
+	return protocol.AuthenticatorSelection{
+		RequireResidentKey: &requireResidentKey,
+		ResidentKey:        protocol.ResidentKeyRequirementRequired,
+		UserVerification:   protocol.VerificationRequired,
+	}
+}
+
+// credentialParameters offers the ML-DSA parameter sets of RFC 9964 ahead of
+// the classical algorithms. Authenticators pick the first algorithm they
+// support, so post-quantum capable ones create ML-DSA passkeys while every
+// other authenticator keeps using ES256 and friends.
+func credentialParameters() []protocol.CredentialParameter {
+	params := []protocol.CredentialParameter{
+		{Type: protocol.PublicKeyCredentialType, Algorithm: webauthncose.AlgMLDSA65},
+		{Type: protocol.PublicKeyCredentialType, Algorithm: webauthncose.AlgMLDSA44},
+	}
+	return append(params, webauthn.CredentialParametersDefault()...)
 }
 
 type Options struct {
@@ -119,7 +145,14 @@ func (s *Service) BeginRegistration(ctx context.Context, user User) (Options, er
 	if err != nil {
 		return Options{}, fmt.Errorf("load passkey registration user: %w", err)
 	}
-	creation, sessionData, err := s.webauthn.BeginRegistration(webauthnUser)
+	exclusions := make([]protocol.CredentialDescriptor, 0, len(webauthnUser.credentials))
+	for _, credential := range webauthnUser.credentials {
+		exclusions = append(exclusions, credential.Descriptor())
+	}
+	creation, sessionData, err := s.webauthn.BeginRegistration(webauthnUser,
+		webauthn.WithCredentialParameters(credentialParameters()),
+		webauthn.WithExclusions(exclusions),
+	)
 	if err != nil {
 		return Options{}, fmt.Errorf("begin WebAuthn registration: %w", err)
 	}
@@ -145,6 +178,11 @@ func (s *Service) FinishRegistration(ctx context.Context, request *http.Request,
 	if err != nil {
 		return Registered{}, fmt.Errorf("finish WebAuthn registration: %w", err)
 	}
+	if _, err := s.findByRawCredentialID(ctx, credential.ID); err == nil {
+		return Registered{}, ErrDuplicate
+	} else if !errors.Is(err, ErrNotFound) {
+		return Registered{}, fmt.Errorf("check passkey credential ID: %w", err)
+	}
 	stored, err := credentialToStored(user.ID, credential)
 	if err != nil {
 		return Registered{}, err
@@ -155,6 +193,9 @@ func (s *Service) FinishRegistration(ctx context.Context, request *http.Request,
 	}
 	stored.Name = &name
 	if err := s.repository.Create(ctx, stored); err != nil {
+		if errors.Is(err, ErrDuplicate) {
+			return Registered{}, ErrDuplicate
+		}
 		return Registered{}, fmt.Errorf("create passkey: %w", err)
 	}
 	return Registered{ID: stored.ID, Name: name}, nil
@@ -164,7 +205,9 @@ func (s *Service) BeginLogin(ctx context.Context) (Options, error) {
 	if s.webauthn == nil {
 		return Options{}, ErrNotConfigured
 	}
-	assertion, sessionData, err := s.webauthn.BeginDiscoverableLogin()
+	assertion, sessionData, err := s.webauthn.BeginDiscoverableLogin(
+		webauthn.WithUserVerification(protocol.VerificationRequired),
+	)
 	if err != nil {
 		return Options{}, fmt.Errorf("begin WebAuthn login: %w", err)
 	}
