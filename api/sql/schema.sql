@@ -100,7 +100,9 @@ CREATE TABLE "sso_provider" (
   "oidc_config" text,
   "provider_id" text NOT NULL UNIQUE,
   "organization_id" text REFERENCES "organization"("id") ON DELETE CASCADE,
-  "domain" text NOT NULL
+  "domain" text NOT NULL,
+  "domain_verification_token" text NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', ''),
+  "domain_verified_at" timestamp
 );
 
 CREATE TABLE "shop" (
@@ -452,6 +454,7 @@ CREATE TABLE "audit_log" (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_passkey_credential_id ON passkey(credential_id);
 CREATE INDEX IF NOT EXISTS idx_verification_value ON verification(value);
 CREATE INDEX IF NOT EXISTS idx_sso_provider_domain ON sso_provider(domain);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sso_provider_verified_domain ON sso_provider (domain) WHERE domain_verified_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_account_provider_user ON account(provider_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_account_provider_account ON account(provider_id, account_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_actor ON audit_log (actor_user_id);
@@ -828,7 +831,7 @@ CREATE TABLE destination_notification_preference (
   PRIMARY KEY (destination_id, scope_type, scope_id, event_type, channel)
 );
 
--- Uptime checks (migration 000036).
+-- Uptime checks (migration 000038).
 CREATE TABLE "environment_uptime" (
   "environment_id" integer PRIMARY KEY REFERENCES "environment"("id") ON DELETE cascade,
   -- unknown | up | down

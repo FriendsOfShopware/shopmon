@@ -17,6 +17,8 @@ import (
 	"time"
 
 	env "github.com/caarlos0/env/v11"
+
+	"github.com/friendsofshopware/shopmon/api/internal/crypto"
 	"github.com/joho/godotenv"
 )
 
@@ -192,11 +194,13 @@ func (c *Config) normalize() {
 func (c *Config) validate() error {
 	var errs []error
 
-	// AES-128/192/256 need a key of exactly 16, 24 or 32 bytes. An empty secret
-	// stays allowed: commands that never touch encrypted data (migrate) run
-	// without one.
-	if n := len(c.AppSecret); n != 0 && n != 16 && n != 24 && n != 32 {
-		errs = append(errs, fmt.Errorf("APP_SECRET must be exactly 16, 24 or 32 bytes for AES encryption, got %d", n))
+	// The encryption key is derived from APP_SECRET with HKDF, so any length
+	// from the minimum works. Secrets saved before that change are only
+	// readable when the secret is 16, 24 or 32 bytes, which was required then.
+	// An empty secret stays allowed: migrate can run without one, and then
+	// skips re-encrypting stored secrets.
+	if n := len(c.AppSecret); n != 0 && n < crypto.MinSecretLength {
+		errs = append(errs, fmt.Errorf("APP_SECRET must be at least %d bytes, got %d", crypto.MinSecretLength, n))
 	}
 	if c.DeploymentScrapeDelay < 0 {
 		errs = append(errs, fmt.Errorf("DEPLOYMENT_SCRAPE_DELAY must not be negative, got %s", c.DeploymentScrapeDelay))

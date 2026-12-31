@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"io/fs"
 	"log/slog"
 
 	"github.com/friendsofshopware/shopmon/api/internal/config"
+	"github.com/friendsofshopware/shopmon/api/internal/crypto/reencrypt"
+	"github.com/friendsofshopware/shopmon/api/internal/database"
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
@@ -59,9 +62,9 @@ func migrateCmd() *cobra.Command {
 			if err := m.Up(); err != nil && err != migrate.ErrNoChange {
 				return err
 			}
-
 			slog.Info("migrations applied")
-			return nil
+
+			return reencryptSecrets(cmd.Context(), cfg)
 		},
 	})
 
@@ -119,4 +122,28 @@ func migrateCmd() *cobra.Command {
 	})
 
 	return cmd
+}
+
+// reencryptSecrets moves secrets saved in the legacy format to the current
+// one. It only changes rows still in the legacy format, so it is cheap once
+// done and safe to run with every migration.
+func reencryptSecrets(ctx context.Context, cfg *config.Config) error {
+	if cfg.AppSecret == "" {
+		slog.Info("APP_SECRET is not set, skipping secret re-encryption")
+		return nil
+	}
+	pool, err := database.NewPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("connect for secret re-encryption: %w", err)
+	}
+	defer pool.Close()
+
+	results, err := reencrypt.Run(ctx, pool, cfg.AppSecret)
+	for _, result := range results {
+		if result.Reencrypted > 0 || result.Failed > 0 {
+			slog.Info("re-encrypted stored secrets", "column", result.Column,
+				"reencrypted", result.Reencrypted, "failed", result.Failed)
+		}
+	}
+	return err
 }

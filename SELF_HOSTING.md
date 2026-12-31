@@ -20,7 +20,7 @@ x-env: &env
   DATABASE_URL: postgres://shopmon:shopmon@db:5432/shopmon?sslmode=disable
   REDIS_URL: redis://redis:6379
   FRONTEND_URL: https://shopmon.example.com
-  APP_SECRET: change-me-to-a-32-byte-secret!! # must be exactly 16, 24, or 32 bytes
+  APP_SECRET: change-me-to-a-random-32-byte-secret # at least 16 bytes, 32 or more recommended
   MAIL_FROM: "Shopmon <noreply@example.com>"
   SMTP_HOST: smtp.example.com
   SMTP_PORT: "587"
@@ -89,7 +89,7 @@ The Docker image runs three different commands:
 |---|---|
 | `server` (default) | HTTP API server on port 8080, serves the frontend |
 | `worker` | Background job processor (shop scraping, notifications, cleanup) |
-| `migrate up` | Applies database migrations (run before starting the API) |
+| `migrate up` | Applies database migrations and re-encrypts secrets still in the old format (run before starting the API, with `APP_SECRET` set) |
 
 ## Environment Variables
 
@@ -106,7 +106,7 @@ instance with settings you did not choose.
 | `DATABASE_URL` | PostgreSQL connection string |
 | `REDIS_URL` | Redis connection string |
 | `FRONTEND_URL` | Public URL of your instance (used for email links, OAuth callbacks, WebAuthn) |
-| `APP_SECRET` | AES encryption key for secrets. Must be exactly 16, 24, or 32 bytes |
+| `APP_SECRET` | Secret that encrypts stored credentials, such as shop API secrets and notification DSNs. Use a random value of at least 32 bytes (16 is the minimum). Shopmon derives an AES-256-GCM key from it with HKDF-SHA256. Changing it makes stored credentials unreadable. |
 
 ### Email (SMTP)
 
@@ -332,7 +332,7 @@ x-env: &env
   DATABASE_URL: postgres://shopmon:shopmon@db:5432/shopmon
   REDIS_URL: redis://redis:6379
   FRONTEND_URL: https://shopmon.example.com
-  APP_SECRET: change-me-to-a-32-byte-secret!!
+  APP_SECRET: change-me-to-a-random-32-byte-secret
 
 services:
   migrate:

@@ -1579,10 +1579,18 @@ type SsoProvider struct {
 	AuthorizationEndpoint string `json:"authorizationEndpoint"`
 	ClientId              string `json:"clientId"`
 	Domain                string `json:"domain"`
-	Id                    string `json:"id"`
-	Issuer                string `json:"issuer"`
-	JwksEndpoint          string `json:"jwksEndpoint"`
-	TokenEndpoint         string `json:"tokenEndpoint"`
+	// DomainVerified is true once the domain's DNS TXT record was confirmed.
+	// Sign-in through the provider is refused until then.
+	DomainVerified   bool       `json:"domainVerified"`
+	DomainVerifiedAt *time.Time `json:"domainVerifiedAt,omitempty"`
+	Id               string     `json:"id"`
+	Issuer           string     `json:"issuer"`
+	JwksEndpoint     string     `json:"jwksEndpoint"`
+	TokenEndpoint    string     `json:"tokenEndpoint"`
+	// VerificationRecordName and VerificationRecordValue are the TXT record
+	// the organization must publish to verify the domain.
+	VerificationRecordName  string `json:"verificationRecordName"`
+	VerificationRecordValue string `json:"verificationRecordValue"`
 }
 
 // StatusEvent defines model for StatusEvent.
