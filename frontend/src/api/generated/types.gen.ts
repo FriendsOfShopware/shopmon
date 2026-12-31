@@ -17,6 +17,15 @@ export type AccountChangelog = {
     oldShopwareVersion: string | null;
 };
 
+export type AccountDashboard = {
+    advisories: Array<DashboardAdvisory>;
+    advisoriesTotal: number;
+    attention: Array<DashboardAttentionItem>;
+    attentionTotal: number;
+    extensionUpdates: number;
+    statusHistory: Array<DashboardStatusDay>;
+};
+
 export type AccountEnvironment = {
     databaseVersion?: string;
     favicon: string | null;
@@ -814,6 +823,36 @@ export type CurrentSessionResponse = {
     userId: string;
 };
 
+export type DashboardAdvisory = {
+    cve: string | null;
+    environmentIds: Array<number>;
+    id: string;
+    severity: string | null;
+    title: string;
+};
+
+export type DashboardAttentionItem = {
+    checkId: string;
+    environmentIds: Array<number>;
+    /**
+     * tasks and accounts group all overdue tasks and all account findings
+     */
+    kind: 'check' | 'tasks' | 'accounts';
+    level: 'red' | 'yellow';
+    message: string;
+    messageKey: string | null;
+    params: {
+        [key: string]: unknown;
+    };
+};
+
+export type DashboardStatusDay = {
+    date: string;
+    green: number;
+    red: number;
+    yellow: number;
+};
+
 export type DeletePasskeyRequest = {
     id: string;
 };
@@ -1533,6 +1572,35 @@ export type GetAccountChangelogsResponses = {
 };
 
 export type GetAccountChangelogsResponse = GetAccountChangelogsResponses[keyof GetAccountChangelogsResponses];
+
+export type GetAccountDashboardData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/account/dashboard';
+};
+
+export type GetAccountDashboardErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+};
+
+export type GetAccountDashboardError = GetAccountDashboardErrors[keyof GetAccountDashboardErrors];
+
+export type GetAccountDashboardResponses = {
+    /**
+     * OK
+     */
+    200: AccountDashboard;
+};
+
+export type GetAccountDashboardResponse = GetAccountDashboardResponses[keyof GetAccountDashboardResponses];
 
 export type GetAccountEnvironmentsData = {
     body?: never;

@@ -1,73 +1,73 @@
 <template>
   <div v-if="shops">
     <!-- Page header -->
+    <div class="mb-6">
+      <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">{{ $t("dashboard.title") }}</h1>
+      <p class="mt-1 text-muted-foreground">{{ $t("dashboard.myEnvironments") }}</p>
+    </div>
+
+    <!-- Status counts, which double as filters for the shops grid -->
     <div
-      class="mb-8 flex items-end justify-between max-sm:flex-col max-sm:items-start max-sm:gap-4"
+      v-if="shops.length > 0"
+      class="mb-4 grid grid-cols-2 divide-x overflow-hidden rounded-xl border bg-card shadow-sm sm:grid-cols-4"
     >
-      <div>
-        <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">{{ $t("dashboard.title") }}</h1>
-        <p class="mt-1 text-muted-foreground">{{ $t("dashboard.myEnvironments") }}</p>
-      </div>
-      <div v-if="shops.length > 0" class="hidden items-center gap-2 sm:flex">
-        <button
-          type="button"
-          class="rounded-lg px-2 py-1 text-right transition-colors hover:bg-accent"
-          :class="{ 'bg-accent': statusFilter === null }"
-          :aria-pressed="statusFilter === null"
-          @click="statusFilter = null"
+      <button
+        type="button"
+        class="px-4 py-3 text-left transition-colors hover:bg-accent disabled:pointer-events-none sm:px-5"
+        :class="{ 'bg-accent': statusFilter === null }"
+        :aria-pressed="statusFilter === null"
+        @click="filterShops(null)"
+      >
+        <div class="text-2xl font-bold tabular-nums">
+          {{ shops.length }}
+        </div>
+        <div class="text-xs text-muted-foreground">{{ $t("dashboard.shops") }}</div>
+      </button>
+      <button
+        type="button"
+        class="px-4 py-3 text-left transition-colors hover:bg-accent disabled:pointer-events-none sm:px-5"
+        :class="{ 'bg-accent': statusFilter === 'green' }"
+        :aria-pressed="statusFilter === 'green'"
+        :disabled="greenCount === 0"
+        @click="filterShops('green')"
+      >
+        <div class="text-2xl font-bold tabular-nums text-success">
+          {{ greenCount }}
+        </div>
+        <div class="text-xs text-muted-foreground">{{ $t("dashboard.healthy") }}</div>
+      </button>
+      <button
+        type="button"
+        class="px-4 py-3 text-left transition-colors hover:bg-accent disabled:pointer-events-none sm:px-5"
+        :class="{ 'bg-accent': statusFilter === 'yellow' }"
+        :aria-pressed="statusFilter === 'yellow'"
+        :disabled="warnCount === 0"
+        @click="filterShops('yellow')"
+      >
+        <div
+          class="text-2xl font-bold tabular-nums"
+          :class="warnCount > 0 ? 'text-warning' : 'text-muted-foreground'"
         >
-          <div class="text-2xl font-bold tabular-nums">
-            {{ shops.length }}
-          </div>
-          <div class="text-xs text-muted-foreground">{{ $t("dashboard.shops") }}</div>
-        </button>
-        <Separator orientation="vertical" class="h-10" />
-        <button
-          type="button"
-          class="rounded-lg px-2 py-1 text-right transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-60"
-          :class="{ 'bg-accent': statusFilter === 'green' }"
-          :aria-pressed="statusFilter === 'green'"
-          :disabled="greenCount === 0"
-          @click="statusFilter = statusFilter === 'green' ? null : 'green'"
+          {{ warnCount }}
+        </div>
+        <div class="text-xs text-muted-foreground">{{ $t("dashboard.warnings") }}</div>
+      </button>
+      <button
+        type="button"
+        class="px-4 py-3 text-left transition-colors hover:bg-accent disabled:pointer-events-none sm:px-5"
+        :class="{ 'bg-accent': statusFilter === 'red' }"
+        :aria-pressed="statusFilter === 'red'"
+        :disabled="errorCount === 0"
+        @click="filterShops('red')"
+      >
+        <div
+          class="text-2xl font-bold tabular-nums"
+          :class="errorCount > 0 ? 'text-destructive' : 'text-muted-foreground'"
         >
-          <div class="text-2xl font-bold tabular-nums text-success">
-            {{ greenCount }}
-          </div>
-          <div class="text-xs text-muted-foreground">{{ $t("dashboard.healthy") }}</div>
-        </button>
-        <button
-          type="button"
-          class="rounded-lg px-2 py-1 text-right transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-60"
-          :class="{ 'bg-accent': statusFilter === 'yellow' }"
-          :aria-pressed="statusFilter === 'yellow'"
-          :disabled="warnCount === 0"
-          @click="statusFilter = statusFilter === 'yellow' ? null : 'yellow'"
-        >
-          <div
-            class="text-2xl font-bold tabular-nums"
-            :class="warnCount > 0 ? 'text-warning' : 'text-muted-foreground'"
-          >
-            {{ warnCount }}
-          </div>
-          <div class="text-xs text-muted-foreground">{{ $t("dashboard.warnings") }}</div>
-        </button>
-        <button
-          type="button"
-          class="rounded-lg px-2 py-1 text-right transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-60"
-          :class="{ 'bg-accent': statusFilter === 'red' }"
-          :aria-pressed="statusFilter === 'red'"
-          :disabled="errorCount === 0"
-          @click="statusFilter = statusFilter === 'red' ? null : 'red'"
-        >
-          <div
-            class="text-2xl font-bold tabular-nums"
-            :class="errorCount > 0 ? 'text-destructive' : 'text-muted-foreground'"
-          >
-            {{ errorCount }}
-          </div>
-          <div class="text-xs text-muted-foreground">{{ $t("dashboard.errors") }}</div>
-        </button>
-      </div>
+          {{ errorCount }}
+        </div>
+        <div class="text-xs text-muted-foreground">{{ $t("dashboard.errors") }}</div>
+      </button>
     </div>
 
     <!-- Empty state -->
@@ -86,52 +86,114 @@
     </EmptyState>
 
     <template v-else>
-      <!-- Alerts row -->
-      <div
-        v-if="outdatedExtensionCount > 0 || errorCount > 0"
-        class="mb-6 grid gap-3 sm:grid-cols-2"
+      <!-- Extension updates -->
+      <RouterLink
+        v-if="dashboard && dashboard.extensionUpdates > 0"
+        :to="{ name: 'account.extension.list' }"
+        class="mb-4 flex items-center gap-3 rounded-xl border border-warning/20 bg-warning/5 px-4 py-3 text-sm transition-colors hover:bg-warning/10"
       >
-        <!-- Outdated extensions alert -->
-        <RouterLink
-          v-if="outdatedExtensionCount > 0"
-          :to="{ name: 'account.extension.list' }"
-          class="flex items-center gap-3 rounded-xl border border-warning/20 bg-warning/5 p-4 transition-colors hover:bg-warning/10"
-        >
-          <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-warning/10">
-            <icon-fa6-solid:arrow-up class="size-4 text-warning" />
-          </div>
-          <div class="min-w-0 flex-1">
-            <div class="text-sm font-semibold">
-              {{ $t("dashboard.extensionUpdatesAvailable", { count: outdatedExtensionCount }) }}
-            </div>
-            <div class="text-xs text-muted-foreground">{{ $t("dashboard.acrossYourShops") }}</div>
-          </div>
-          <icon-fa6-solid:chevron-right class="size-3 shrink-0 text-muted-foreground" />
-        </RouterLink>
+        <icon-fa6-solid:arrow-up class="size-3.5 shrink-0 text-warning" />
+        <span class="min-w-0 flex-1 font-medium">{{
+          $t("dashboard.extensionUpdatesAvailable", { count: dashboard.extensionUpdates })
+        }}</span>
+        <icon-fa6-solid:chevron-right class="size-3 shrink-0 text-muted-foreground" />
+      </RouterLink>
 
-        <!-- Error shops alert -->
-        <div
-          v-if="errorCount > 0"
-          class="flex items-center gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-4"
-        >
-          <div
-            class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-destructive/10"
-          >
-            <icon-fa6-solid:circle-xmark class="size-4 text-destructive" />
-          </div>
-          <div class="min-w-0 flex-1">
-            <div class="text-sm font-semibold">
-              {{ $t("dashboard.shopsNeedAttention", { count: errorCount }) }}
-            </div>
-            <div class="text-xs text-muted-foreground">
-              {{ $t("dashboard.healthChecksFailing") }}
-            </div>
-          </div>
-        </div>
+      <!-- Open problems across all shops -->
+      <Alert v-if="dashboardFailed && !dashboard" variant="destructive" class="mb-4">
+        <AlertDescription class="flex items-center justify-between gap-4">
+          {{ $t("dashboard.loadFailed") }}
+          <Button variant="outline" size="sm" @click="loadDashboard">{{
+            $t("dashboard.retry")
+          }}</Button>
+        </AlertDescription>
+      </Alert>
+      <div v-else class="mb-4 grid items-start gap-4 lg:grid-cols-2">
+        <template v-if="dashboard">
+          <DashboardAttention
+            :items="dashboard.attention"
+            :total="dashboard.attentionTotal"
+            :environments-by-id="environmentsById"
+          />
+          <DashboardAdvisories :items="dashboard.advisories" :total="dashboard.advisoriesTotal" />
+        </template>
+        <template v-else>
+          <Skeleton class="h-56 rounded-xl" />
+          <Skeleton class="h-56 rounded-xl" />
+        </template>
       </div>
 
+      <!-- Status history + Shopware versions -->
+      <div class="mb-4 grid items-start gap-4 lg:grid-cols-3">
+        <DashboardStatusHistory
+          v-if="dashboard"
+          :days="dashboard.statusHistory"
+          class="lg:col-span-2"
+        />
+        <Skeleton v-else-if="!dashboardFailed" class="h-56 rounded-xl lg:col-span-2" />
+
+        <!-- Version distribution -->
+        <CardSection :icon="IconCodeBranch" :title="$t('dashboard.shopwareVersions')">
+          <div class="space-y-2">
+            <div
+              v-for="version in versionDistribution"
+              :key="version.version"
+              class="flex min-w-0 items-center gap-3"
+            >
+              <Badge variant="secondary" class="min-w-20 shrink-0 justify-center font-mono text-xs">
+                {{ version.version }}
+              </Badge>
+              <div class="min-w-0 flex-1">
+                <div class="h-2 overflow-hidden rounded-full bg-muted">
+                  <div
+                    class="h-full rounded-full bg-primary transition-all"
+                    :style="{ width: `${(version.count / environments.length) * 100}%` }"
+                  />
+                </div>
+              </div>
+              <span class="w-6 text-right text-xs tabular-nums text-muted-foreground">{{
+                version.count
+              }}</span>
+            </div>
+          </div>
+        </CardSection>
+      </div>
+
+      <!-- Recent changes -->
+      <CardSection :icon="IconClockRotateLeft" :title="$t('dashboard.lastChanges')" class="mb-8">
+        <div
+          v-if="changelogs.length === 0"
+          class="flex flex-col items-center gap-2 py-8 text-center text-muted-foreground"
+        >
+          <icon-fa6-solid:clock-rotate-left class="size-8 opacity-30" />
+          <p class="text-sm">{{ $t("dashboard.noRecentChanges") }}</p>
+        </div>
+        <div v-else class="space-y-1.5">
+          <RouterLink
+            v-for="log in changelogs.slice(0, 8)"
+            :key="log.id"
+            :to="{
+              name: 'account.environments.detail',
+              params: { environmentId: log.environmentId },
+            }"
+            class="flex min-w-0 flex-col gap-1 rounded-lg px-3 py-2 transition-colors hover:bg-accent sm:flex-row sm:items-center sm:gap-3"
+          >
+            <div class="flex min-w-0 items-center gap-3">
+              <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{{
+                formatDate(log.date)
+              }}</span>
+              <Separator orientation="vertical" class="h-4" />
+              <span class="min-w-0 truncate text-sm font-medium">{{ changelogTitle(log) }}</span>
+            </div>
+            <span class="min-w-0 truncate text-xs text-muted-foreground sm:flex-1">{{
+              sumChanges(log)
+            }}</span>
+          </RouterLink>
+        </div>
+      </CardSection>
+
       <!-- Shops grid -->
-      <section class="mb-8">
+      <section ref="shopsSection" class="scroll-mt-16">
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           <RouterLink
             v-for="shop in filteredShops"
@@ -170,72 +232,6 @@
           </RouterLink>
         </div>
       </section>
-
-      <!-- Shopware version overview + recent changes -->
-      <div class="mb-8 grid items-start gap-6 lg:grid-cols-3">
-        <!-- Version distribution -->
-        <CardSection :icon="IconCodeBranch" :title="$t('dashboard.shopwareVersions')">
-          <div class="space-y-2">
-            <div
-              v-for="version in versionDistribution"
-              :key="version.version"
-              class="flex min-w-0 items-center gap-3"
-            >
-              <Badge variant="secondary" class="min-w-20 shrink-0 justify-center font-mono text-xs">
-                {{ version.version }}
-              </Badge>
-              <div class="min-w-0 flex-1">
-                <div class="h-2 overflow-hidden rounded-full bg-muted">
-                  <div
-                    class="h-full rounded-full bg-primary transition-all"
-                    :style="{ width: `${(version.count / environments.length) * 100}%` }"
-                  />
-                </div>
-              </div>
-              <span class="w-6 text-right text-xs tabular-nums text-muted-foreground">{{
-                version.count
-              }}</span>
-            </div>
-          </div>
-        </CardSection>
-
-        <!-- Recent changes -->
-        <CardSection
-          :icon="IconClockRotateLeft"
-          :title="$t('dashboard.lastChanges')"
-          class="lg:col-span-2"
-        >
-          <div
-            v-if="changelogs.length === 0"
-            class="flex flex-col items-center gap-2 py-8 text-center text-muted-foreground"
-          >
-            <icon-fa6-solid:clock-rotate-left class="size-8 opacity-30" />
-            <p class="text-sm">{{ $t("dashboard.noRecentChanges") }}</p>
-          </div>
-          <div v-else class="space-y-1.5">
-            <RouterLink
-              v-for="log in changelogs.slice(0, 8)"
-              :key="log.id"
-              :to="{
-                name: 'account.environments.detail',
-                params: { environmentId: log.environmentId },
-              }"
-              class="flex min-w-0 flex-col gap-1 rounded-lg px-3 py-2 transition-colors hover:bg-accent sm:flex-row sm:items-center sm:gap-3"
-            >
-              <div class="flex min-w-0 items-center gap-3">
-                <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{{
-                  formatDate(log.date)
-                }}</span>
-                <Separator orientation="vertical" class="h-4" />
-                <span class="min-w-0 truncate text-sm font-medium">{{ changelogTitle(log) }}</span>
-              </div>
-              <span class="min-w-0 truncate text-xs text-muted-foreground sm:flex-1">{{
-                sumChanges(log)
-              }}</span>
-            </RouterLink>
-          </div>
-        </CardSection>
-      </div>
     </template>
   </div>
 
@@ -252,16 +248,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { sumChanges } from "@/helpers/changelogSummary";
 import { formatDate } from "@/helpers/formatter";
-import { hasUpdate } from "@/composables/useAccountExtensions";
 import {
   getAccountChangelogs,
-  getAccountExtensions,
+  getAccountDashboard,
   type AccountChangelog,
-  type AccountExtension,
+  type AccountDashboard,
   type AccountShop,
 } from "@/api/generated";
 import {
@@ -273,6 +268,7 @@ import { useAccountShops } from "@/composables/useAccountShops";
 import { useEnvironmentLookup } from "@/composables/useEnvironmentLookup";
 import { cachedLoad, orgCacheKey } from "@/helpers/swrCache";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -280,6 +276,9 @@ import { Button } from "@/components/ui/button";
 import StatusIcon from "@/components/StatusIcon.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import CardSection from "@/components/CardSection.vue";
+import DashboardAdvisories from "@/components/dashboard/DashboardAdvisories.vue";
+import DashboardAttention from "@/components/dashboard/DashboardAttention.vue";
+import DashboardStatusHistory from "@/components/dashboard/DashboardStatusHistory.vue";
 import IconFolder from "~icons/fa6-solid/folder";
 import IconCodeBranch from "~icons/fa6-solid/code-branch";
 import IconClockRotateLeft from "~icons/fa6-solid/clock-rotate-left";
@@ -287,14 +286,15 @@ import IconClockRotateLeft from "~icons/fa6-solid/clock-rotate-left";
 const { activeOrganizationId } = useSession();
 
 const changelogs = ref<AccountChangelog[]>([]);
-const extensions = ref<AccountExtension[]>([]);
+const dashboard = ref<AccountDashboard | null>(null);
+const dashboardFailed = ref(false);
 // Shared with the sidebar, so the dashboard and the sidebar make one request.
 // `null` until there is something to show (cache or server), for the skeleton.
 const { shops: sharedShops, loaded: shopsLoaded, fetchAccountShops } = useAccountShops();
 const shops = computed<AccountShop[] | null>(() => (shopsLoaded.value ? sharedShops.value : null));
 
 // Bumped on every load so a slow response from a previous organization
-// cannot overwrite changelogs/extensions after the user switched.
+// cannot overwrite the widgets after the user switched.
 let loadGeneration = 0;
 
 function loadDashboardData(orgChanged = false) {
@@ -307,28 +307,45 @@ function loadDashboardData(orgChanged = false) {
       if (generation === loadGeneration) changelogs.value = data;
     },
   );
-  void cachedLoad(
-    orgCacheKey("dashboard-extensions"),
-    () => getAccountExtensions(),
+  void loadDashboard();
+  void fetchAccountShops({ force: orgChanged });
+}
+
+async function loadDashboard() {
+  const generation = loadGeneration;
+  dashboardFailed.value = false;
+  const data = await cachedLoad(
+    orgCacheKey("dashboard"),
+    () => getAccountDashboard(),
     (data) => {
-      if (generation === loadGeneration) extensions.value = data;
+      if (generation === loadGeneration) dashboard.value = data;
     },
   );
-  void fetchAccountShops({ force: orgChanged });
+  if (generation === loadGeneration) dashboardFailed.value = data === undefined;
 }
 
 loadDashboardData();
 
 const { environments } = useAccountEnvironments();
-const { defaultEnv, envCount } = useEnvironmentLookup(environments);
+const { byId: environmentsById, defaultEnv, envCount } = useEnvironmentLookup(environments);
 
 // Header stats double as filters for the shops grid
-const statusFilter = ref<"green" | "yellow" | "red" | null>(null);
+type StatusFilter = "green" | "yellow" | "red";
+const statusFilter = ref<StatusFilter | null>(null);
+const shopsSection = ref<HTMLElement | null>(null);
+
+// The grid sits below the widgets, so bring it into view with the filter.
+async function filterShops(status: StatusFilter | null) {
+  statusFilter.value = statusFilter.value === status ? null : status;
+  await nextTick();
+  shopsSection.value?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+}
 
 watch(activeOrganizationId, () => {
   // Drop status filter so a selection from the previous org (e.g. "Warnings")
   // cannot hide every shop in the newly loaded organization.
   statusFilter.value = null;
+  dashboard.value = null;
   fetchAccountEnvironments();
   loadDashboardData(true);
 });
@@ -360,11 +377,6 @@ const filteredShops = computed(() => {
   if (!statusFilter.value) return shops.value ?? [];
   return (shops.value ?? []).filter((s) => defaultEnv(s)?.status === statusFilter.value);
 });
-
-// Outdated extensions count. Uses the shared helper so it stays consistent with
-// the extensions list, which counts an extension as outdated when any of its
-// environments runs a version behind the latest.
-const outdatedExtensionCount = computed(() => extensions.value.filter((e) => hasUpdate(e)).length);
 
 function changelogTitle(log: AccountChangelog) {
   if (!log.environmentShopName) return log.environmentName;

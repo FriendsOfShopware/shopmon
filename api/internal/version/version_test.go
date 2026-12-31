@@ -72,3 +72,21 @@ func TestParseDatabaseVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestIsNewer(t *testing.T) {
+	for _, tc := range []struct {
+		installed, available string
+		want                 bool
+	}{
+		{"1.0.0", "1.0.1", true},
+		{"1.9.0", "1.10.0", true},
+		{"1.0.1", "1.0.0", false},
+		{"1.0.0", "1.0.0", false},
+		{"1.0.0", "", false},
+		{"custom-build", "unknown", false},
+	} {
+		if got := IsNewer(tc.installed, tc.available); got != tc.want {
+			t.Errorf("IsNewer(%q, %q) = %v, want %v", tc.installed, tc.available, got, tc.want)
+		}
+	}
+}

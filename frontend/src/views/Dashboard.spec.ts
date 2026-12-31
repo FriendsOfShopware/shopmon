@@ -95,10 +95,49 @@ const mockChangelogs = [
   },
 ];
 
+const mockDashboard = {
+  attention: [
+    {
+      kind: "check",
+      checkId: "admin.worker",
+      level: "red",
+      message: "Admin worker",
+      messageKey: null,
+      params: {},
+      environmentIds: [1, 2],
+    },
+    {
+      kind: "tasks",
+      checkId: "",
+      level: "yellow",
+      message: "",
+      messageKey: null,
+      params: {},
+      environmentIds: [2],
+    },
+  ],
+  attentionTotal: 12,
+  advisories: [
+    {
+      id: "CVE-2026-1",
+      title: "Stored XSS",
+      cve: "CVE-2026-1",
+      severity: "high",
+      environmentIds: [1],
+    },
+  ],
+  advisoriesTotal: 1,
+  extensionUpdates: 3,
+  statusHistory: [
+    { date: "2026-12-30", green: 2, yellow: 0, red: 0 },
+    { date: "2026-12-31", green: 1, yellow: 0, red: 1 },
+  ],
+};
+
 vi.mock("@/api/generated", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/generated")>()),
   getAccountChangelogs: vi.fn(),
-  getAccountExtensions: vi.fn(),
+  getAccountDashboard: vi.fn(),
   getAccountShops: vi.fn(),
 }));
 
@@ -132,7 +171,7 @@ vi.mock("@/composables/useSession", () => ({
   }),
 }));
 
-import { getAccountChangelogs, getAccountExtensions, getAccountShops } from "@/api/generated";
+import { getAccountChangelogs, getAccountDashboard, getAccountShops } from "@/api/generated";
 
 describe("Dashboard", () => {
   beforeEach(() => {
@@ -151,8 +190,8 @@ describe("Dashboard", () => {
       error: undefined,
       response: new Response(),
     } as any);
-    vi.mocked(getAccountExtensions).mockResolvedValue({
-      data: [],
+    vi.mocked(getAccountDashboard).mockResolvedValue({
+      data: mockDashboard,
       error: undefined,
       response: new Response(),
     } as any);
@@ -199,7 +238,8 @@ describe("Dashboard", () => {
     const wrapper = mountComponent();
     await flushPromises();
     const statusIcons = wrapper.findAllComponents(StatusIconStub);
-    expect(statusIcons.length).toBe(2);
+    // Two shop cards and two open problems.
+    expect(statusIcons.length).toBe(4);
   });
 
   it("displays Shopware Versions section", async () => {
@@ -244,6 +284,50 @@ describe("Dashboard", () => {
     const links = wrapper.findAll("a");
     const shopLink = links.find((l) => l.text().includes("Test Shop 1"));
     expect(shopLink).toBeTruthy();
+  });
+
+  it("shows open problems and expands the affected shops", async () => {
+    const wrapper = mountComponent();
+    await flushPromises();
+    expect(wrapper.text()).toContain("12 open");
+    expect(wrapper.text()).toContain("3 extension updates available");
+
+    const problem = wrapper.findAll("button").find((b) => b.text().includes("Admin worker"))!;
+    expect(problem.text()).toContain("2 shops");
+    await problem.trigger("click");
+    const links = wrapper.findAll("li a").map((a) => a.attributes("href"));
+    expect(links.filter((href) => href?.includes("detail.checks"))).toHaveLength(2);
+
+    // A problem in a single shop links straight to it.
+    const tasks = wrapper.findAll("li a").find((a) => a.text().includes("tasks are overdue"))!;
+    expect(tasks.text()).toContain("Test Shop 2");
+    expect(tasks.attributes("href")).toContain("detail.tasks");
+  });
+
+  it("lists security advisories and the status history", async () => {
+    const wrapper = mountComponent();
+    await flushPromises();
+    const advisory = wrapper.findAll("a").find((a) => a.text().includes("Stored XSS"))!;
+    expect(advisory.attributes("href")).toContain("CVE-2026-1");
+    expect(wrapper.findAll("table tbody tr")).toHaveLength(2);
+  });
+
+  it("offers a retry when the widgets cannot be loaded", async () => {
+    vi.mocked(getAccountDashboard).mockResolvedValueOnce({
+      data: undefined,
+      error: { message: "failed" },
+      response: new Response(),
+    } as any);
+    localStorage.clear();
+    const wrapper = mountComponent();
+    await flushPromises();
+    expect(wrapper.text()).toContain("could not be loaded");
+    expect(wrapper.text()).toContain("Test Shop 1");
+
+    const retry = wrapper.findAll("button").find((b) => b.text() === "Try again")!;
+    await retry.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Admin worker");
   });
 
   it("clears the status filter when the active organization changes", async () => {
