@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -105,7 +106,7 @@ func (h *AuthHandler) requireAuthHTTP(w http.ResponseWriter, r *http.Request) *a
 }
 
 // validateCallbackURL checks that the callback URL is either empty (will default
-// to FrontendURL) or belongs to the same host as the configured frontend.
+// to FrontendURL) or has the same scheme and host as the configured frontend.
 func (h *AuthHandler) validateCallbackURL(callbackURL string) bool {
 	if callbackURL == "" {
 		return true // will default to FrontendURL
@@ -118,7 +119,7 @@ func (h *AuthHandler) validateCallbackURL(callbackURL string) bool {
 	if err != nil {
 		return false
 	}
-	return parsed.Host == frontendParsed.Host
+	return parsed.Scheme == frontendParsed.Scheme && strings.EqualFold(parsed.Host, frontendParsed.Host)
 }
 
 // NewRateLimiter creates a new rate limiter for use in middleware setup.
