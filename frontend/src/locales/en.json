@@ -697,6 +697,8 @@
     "errorDeleteAccount": "An error occurred while deleting your account.",
     "accountDeleted": "Your account has been successfully deleted.",
     "passkeyNameRequired": "Please provide a name for the Passkey Device.",
+    "passkeyReauthRequired": "For your security, adding a passkey needs a recent sign-in. Please sign in again, then add the passkey.",
+    "signInAgain": "Sign in again",
     "passwordRequiredForDelete": "Please provide your current password to delete your account.",
     "unlinkedProvider": "Successfully unlinked your account from {providerId}",
     "errorUnlinkAccount": "Failed to unlink account",
