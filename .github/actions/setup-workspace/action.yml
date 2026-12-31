@@ -4,8 +4,7 @@ description: Install mise tools, restore Go and npm caches, and install frontend
 runs:
   using: composite
   steps:
-    - uses: jdx/mise-action@v5.6.0
-
+    - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
     - name: Resolve Go cache paths
       id: go
       shell: bash
