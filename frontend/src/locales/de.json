@@ -107,6 +107,10 @@
       "exposed": "Der Shopware Web-Installer ({file}) ist in deinem Shop noch erreichbar. Jeder kann ihn öffnen und eine Installation oder ein Update starten. Lösche die Datei aus dem public-Verzeichnis.",
       "notFound": "Der Shopware Web-Installer ist nicht erreichbar."
     },
+    "aibots": {
+      "blocked": "Dein Shop weist KI-Crawler und -Assistenten ab: {bots}. Browser bekommen die Seite, also blockiert vermutlich dein Hoster oder deine Firewall diese User-Agents. Der Shop kann dann nicht in KI-Suchen oder Einkaufsantworten erscheinen. Bitte deinen Hoster, diese Bots zuzulassen, oder ignoriere diese Prüfung, wenn die Sperre gewollt ist.",
+      "allowed": "KI-Crawler und -Assistenten erreichen deinen Shop."
+    },
     "security": {
       "advisory": "{title}",
       "advisoryShopmon": "Shopmon-Meldung: {title} ({id})",
