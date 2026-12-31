@@ -639,3 +639,38 @@ func TestPasskeyRegister_RejectsDuplicateCredentialID(t *testing.T) {
 	require.NoError(t, env.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM passkey`).Scan(&count))
 	assert.Equal(t, 1, count)
 }
+
+func TestPasskeyRegisterOptions_ExcludeExistingCredentials(t *testing.T) {
+	env := testutil.Setup(t)
+	token := env.SeedUser(t, "user-1", "Passkey User", "passkey@example.com", "user")
+	authenticator := virtualwebauthn.NewAuthenticator()
+	credential := virtualwebauthn.NewCredential(virtualwebauthn.KeyTypeEC2)
+
+	resp := registerTestPasskey(t, env.Server.URL, token, authenticator, credential)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	req := testutil.NewRequest(t, "POST", env.Server.URL+"/api/auth/passkey/register-options", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	var result struct {
+		Options struct {
+			PublicKey struct {
+				ExcludeCredentials []struct {
+					ID   string `json:"id"`
+					Type string `json:"type"`
+				} `json:"excludeCredentials"`
+			} `json:"publicKey"`
+		} `json:"options"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
+	excluded := result.Options.PublicKey.ExcludeCredentials
+	require.Len(t, excluded, 1)
+	id, err := base64.RawURLEncoding.DecodeString(excluded[0].ID)
+	require.NoError(t, err)
+	assert.Equal(t, credential.ID, id)
+	assert.Equal(t, "public-key", excluded[0].Type)
+}
