@@ -15,6 +15,7 @@ import {
   type EnvironmentDetail,
 } from "@/api/generated";
 import { useAlert } from "@/composables/useAlert";
+import { readCache, writeCache } from "@/helpers/swrCache";
 
 // Shared state across all callers. The composable is used by both the
 // environment detail layout and the route child views; without a single shared
@@ -63,9 +64,33 @@ export function useEnvironmentDetail() {
     }),
   });
 
+  function applyShopwareVersions(names: string[]) {
+    // The endpoint returns versions newest-first already.
+    shopwareVersions.value = names.filter(
+      // Exclude pre-releases (the changelog source uses lowercase "-rc").
+      (version) =>
+        !version.toLowerCase().includes("-rc") &&
+        compareVersions(environment.value?.shopwareVersion ?? "", version) < 0,
+    );
+    latestShopwareVersion.value = shopwareVersions.value[0];
+  }
+
   async function fetchEnvironment(id: number) {
     const sequence = ++fetchSequence;
+    const cacheKey = `environment:${id}:${apiLanguage()}`;
     isLoading.value = true;
+
+    // Show the last known state of this environment at once; the request
+    // below replaces it. Skipped when the page already shows this environment.
+    if (environment.value?.id !== id) {
+      const cached = readCache<EnvironmentDetail>(cacheKey);
+      environment.value = cached ?? null;
+      isSubscribed.value = cached?.subscribed ?? false;
+    }
+
+    // Both requests start together: the versions list doesn't depend on the
+    // environment, so waiting for it first cost a full round trip.
+    const versionsRequest = getShopwareVersions();
     try {
       const { data } = await getEnvironment({
         path: { environmentId: id },
@@ -75,19 +100,12 @@ export function useEnvironmentDetail() {
       environment.value = data ?? null;
       // Subscription status ships with the environment payload, no extra request.
       isSubscribed.value = data?.subscribed ?? false;
+      // The environment token is a credential: keep it out of localStorage.
+      if (data) writeCache(cacheKey, { ...data, environmentToken: undefined });
 
-      const { data: shopwareVersionsData } = await getShopwareVersions();
-      if (shopwareVersionsData) {
-        // The endpoint returns versions newest-first already.
-        shopwareVersions.value = shopwareVersionsData
-          .map((entry) => entry.name)
-          .filter(
-            // Exclude pre-releases (the changelog source uses lowercase "-rc").
-            (version) =>
-              !version.toLowerCase().includes("-rc") &&
-              compareVersions(environment.value?.shopwareVersion ?? "", version) < 0,
-          );
-        latestShopwareVersion.value = shopwareVersions.value[0];
+      const { data: shopwareVersionsData } = await versionsRequest;
+      if (shopwareVersionsData && sequence === fetchSequence) {
+        applyShopwareVersions(shopwareVersionsData.map((entry) => entry.name));
       }
     } catch (e) {
       error(e instanceof Error ? e.message : String(e));

@@ -322,7 +322,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import type { RouteLocationNormalizedLoaded } from "vue-router";
 
@@ -348,6 +348,8 @@ import {
   fetchAccountShops,
   resetAccountShops,
 } from "@/composables/useAccountShops";
+import { useEnvironmentLookup } from "@/composables/useEnvironmentLookup";
+import { preloadRouteComponents } from "@/router";
 import { clearAdminToken, setToken } from "@/helpers/api";
 import { formatDateTime } from "@/helpers/formatter";
 import {
@@ -413,12 +415,14 @@ function shopLink(shop: AccountShop) {
   };
 }
 
+const { defaultEnv } = useEnvironmentLookup(environments);
+
 function defaultEnvFavicon(shop: AccountShop): string | null {
-  return environments.value.find((e) => e.id === shop.defaultEnvironmentId)?.favicon ?? null;
+  return defaultEnv(shop)?.favicon ?? null;
 }
 
 function defaultEnvStatus(shop: AccountShop): string | null {
-  return environments.value.find((e) => e.id === shop.defaultEnvironmentId)?.status ?? null;
+  return defaultEnv(shop)?.status ?? null;
 }
 
 const userAvatar = ref("https://api.dicebear.com/7.x/personas/svg?seed=default?d=identicon");
@@ -466,6 +470,21 @@ const navigation = computed(() => [
       ]
     : [{ route: "account.organizations.list", active: "organizations" }]),
 ]);
+
+// Once the page is idle, fetch the code of the pages the sidebar links to (and
+// of the shops' environment pages), so clicking a link doesn't wait a round
+// trip for its chunk.
+onMounted(() => {
+  const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 1500));
+  idle(() => {
+    for (const item of navigation.value) {
+      preloadRouteComponents(router.resolve({ name: item.route }));
+    }
+    preloadRouteComponents(
+      router.resolve({ name: "account.environments.detail", params: { environmentId: 0 } }),
+    );
+  });
+});
 
 function isActive(item: { route: string; active?: string }, $route: RouteLocationNormalizedLoaded) {
   if (item.route === $route.name) return true;

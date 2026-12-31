@@ -1,5 +1,6 @@
 import { client } from "../api/generated/client.gen";
 import { flagReauthResponse } from "../composables/useReauth";
+import { clearCache } from "./swrCache";
 
 const TOKEN_KEY = "shopmon_token";
 // Saved while an admin is impersonating so stop-impersonating can restore the
@@ -25,6 +26,8 @@ export function apiLanguage(): ApiLanguage {
 
 export function setToken(token: string | null) {
   if (import.meta.env.SSR) return;
+  // Cached API answers belong to the previous token's account.
+  if (token !== localStorage.getItem(TOKEN_KEY)) clearCache();
   if (token) {
     localStorage.setItem(TOKEN_KEY, token);
   } else {
