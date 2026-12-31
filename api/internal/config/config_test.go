@@ -190,7 +190,8 @@ func TestAppSecretLength(t *testing.T) {
 		{name: "24 bytes", env: "0123456789abcdef01234567"},
 		{name: "32 bytes", env: "0123456789abcdef0123456789abcdef"},
 		{name: "too short is rejected", env: "short", wantErr: true},
-		{name: "odd length is rejected", env: "0123456789abcdef0", wantErr: true},
+		{name: "any length from 16 bytes", env: "0123456789abcdef0"},
+		{name: "long secret", env: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
 	}
 
 	for _, tt := range tests {
