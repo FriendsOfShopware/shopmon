@@ -7,6 +7,7 @@ import { getToken, setToken } from "@/helpers/api";
 import { fetchAccountEnvironments } from "@/composables/useAccountEnvironments";
 import { fetchAccountShops } from "@/composables/useAccountShops";
 import { exchangeCode } from "@/api/generated";
+import { loadI18nSections, type I18nSection } from "@/i18n";
 
 export { routes } from "./routes";
 
@@ -40,9 +41,23 @@ export function preloadRouteComponents(to: Pick<RouteLocationNormalized, "matche
   }
 }
 
+function routeI18nSections(to: Pick<RouteLocationNormalized, "matched">): I18nSection[] {
+  return [...new Set(to.matched.flatMap((record) => record.meta.i18nSections ?? []))];
+}
+
+// Registered on the server too, so prerendered pages include these messages.
+export function setupI18nSectionGuard(router: Router) {
+  router.beforeResolve(async (to) => {
+    await loadI18nSections(routeI18nSections(to));
+  });
+}
+
 export function setupRouterGuards(router: Router) {
   router.beforeEach(async (to: RouteLocationNormalized) => {
     preloadRouteComponents(to);
+    // Starts loading the route's message sections alongside its chunks; the
+    // beforeResolve guard below waits for them.
+    void loadI18nSections(routeI18nSections(to)).catch(() => {});
 
     // Handle OAuth/SSO callback code — exchange for token
     if (to.query.code && !to.query.state) {

@@ -212,7 +212,7 @@ import type { Ref } from "vue";
 import { TimeScale } from "chart.js";
 import { Chart } from "@/helpers/chart";
 import annotationPlugin from "chartjs-plugin-annotation";
-import "chartjs-adapter-date-fns";
+import "@/helpers/chartTimeAdapter";
 import { formatDateTime } from "@/helpers/formatter";
 import { rollingMedian } from "@/helpers/statistics";
 import { useEnvironmentDetail } from "@/composables/useEnvironmentDetail";

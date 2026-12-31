@@ -27,7 +27,6 @@
     "@tanstack/vue-table": "^9.3.7",
     "@vueuse/core": "^15.1.0",
     "chart.js": "^4.6.4",
-    "chartjs-adapter-date-fns": "^3.0.0",
     "chartjs-plugin-annotation": "^3.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

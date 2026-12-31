@@ -3,8 +3,9 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 // Use the real locale catalogs so the test exercises actual keys.
 vi.mock("@/i18n", async () => {
   const { createI18n } = await import("vue-i18n");
-  const en = (await import("@/locales/en.json")).default;
-  const de = (await import("@/locales/de.json")).default;
+  const { fullMessages } = await import("@/test-locales");
+  const en = fullMessages("en");
+  const de = fullMessages("de");
   return {
     i18n: createI18n({
       legacy: false,

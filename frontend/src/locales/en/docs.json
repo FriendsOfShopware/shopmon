@@ -1,0 +1,74 @@
+{
+  "docs": {
+    "sections": {
+      "gettingStarted": {
+        "title": "Getting Started",
+        "content": "<p>Shopmon is an open-source monitoring dashboard for Shopware 6 shops. It lets you monitor all your Shopware environments from one central place — shop status, performance metrics, extension updates, and security alerts in real-time.</p>\n<p>To start monitoring, you need to:</p>\n<ol><li>Create an <a href=\"#organizations\">Organization</a> to group your team and shops</li><li>Create a <a href=\"#projects\">Project</a> within that organization</li><li><a href=\"#connecting-shop\">Connect a Shop</a> by providing API credentials</li></ol>"
+      },
+      "connectingShop": {
+        "title": "Connecting a Shop",
+        "content": "<p>There are two ways to connect your Shopware shop to Shopmon:</p>\n<h4>Option 1: Using the Shopmon Plugin (Recommended)</h4>\n<p>Install the <a href=\"https://github.com/FriendsOfShopware/FroshShopmon\" target=\"_blank\">FroshShopmon Plugin</a> in your Shopware shop. The plugin automatically creates the required integration and provides a base64-encoded connection string.</p>\n<ol><li>Install and activate the FroshShopmon plugin in your Shopware Administration</li><li>Copy the base64 connection string from the plugin configuration</li><li>In Shopmon, click \"Connect using Shopmon Plugin\" when adding a shop</li><li>Paste the connection string — credentials are filled automatically</li></ol>\n<h4>Option 2: Manual Integration</h4>\n<p>Create an integration in your Shopware Administration under <strong>Settings → System → Integrations</strong>. The integration needs read access to system info, plugins, scheduled tasks, and message queue stats; and write access for cache operations and task rescheduling.</p>\n<p>See the <a href=\"https://github.com/FriendsOfShopware/FroshShopmon?tab=readme-ov-file#permissions\" target=\"_blank\">plugin documentation</a> for the exact permission list.</p>\n<div class=\"callout\">Your Client-Secret is encrypted before being stored. Shopmon uses it exclusively to authenticate with your Shopware API.</div>"
+      },
+      "organizations": {
+        "title": "Organizations",
+        "content": "<p>Organizations are the top-level grouping entity. Every shop belongs to an organization, and organizations can have multiple members.</p>\n<h4>Managing Members</h4>\n<p>Organization owners can invite new members by email. Invitees receive an email with accept/reject links. Expired invitations are automatically cleaned up.</p>\n<h4>Creating an Organization</h4>\n<p>Go to My Organizations and click \"New Organization\". Give it a name to get started.</p>"
+      },
+      "projects": {
+        "title": "Projects",
+        "content": "<p>Projects sit within an organization and group related shops together — for example, a client project with staging and production environments.</p>\n<ul><li>Each project has a name, description, and optional Git repository URL</li><li>The Git URL is used to link commits in the <a href=\"#deployments\">Deployments</a> view</li><li>Projects can have <strong>API Keys</strong> with specific scopes for CI/CD integration</li><li>Projects can manage <a href=\"#packages-mirror\">Packages Mirror</a> tokens</li></ul>"
+      },
+      "dashboardOverview": {
+        "title": "Dashboard Overview",
+        "content": "<p>The Dashboard gives you a quick overview of all your shops and organizations. Each shop card shows:</p>\n<ul><li><strong>Shop name</strong> and favicon</li><li><strong>Project</strong> it belongs to</li><li><strong>Shopware version</strong></li><li><strong>Status indicator</strong> (green, yellow, or red) based on health checks</li></ul>\n<p>The dashboard also shows recent changes across all your shops.</p>"
+      },
+      "healthChecks": {
+        "title": "Health Checks",
+        "content": "<p>After each scrape, Shopmon runs automated health checks and assigns a status (green, yellow, or red) to your shop.</p>\n<h4>Built-in Checks</h4>\n<ul><li><strong>Security</strong> — Cross-references your Shopware version against known CVE advisories</li><li><strong>Environment</strong> — Verifies production/staging mode (not dev)</li><li><strong>Scheduled Tasks</strong> — Flags overdue tasks</li><li><strong>Admin Worker</strong> — Warns if still enabled in production</li><li><strong>Frosh Tools</strong> — Additional checks for PHP, MySQL, opcache, memory limits, queue storage, and mail config</li></ul>\n<div class=\"callout\">You can suppress individual checks per shop using the ignore feature.</div>"
+      },
+      "extensions": {
+        "title": "Extensions",
+        "content": "<p>Shopmon tracks all installed plugins and apps:</p>\n<ul><li>View installed versions and available updates</li><li>See Shopware Store ratings and links</li><li>Get notified when updates are available</li><li>View extension changelogs for available updates</li></ul>\n<h4>Cross-Shop Extension View</h4>\n<p>The My Extensions page aggregates all extensions across all your shops to identify outdated or inconsistent versions.</p>\n<h4>Compatibility Check</h4>\n<p>When a new Shopware version is available, use the built-in Compatibility Check to verify extension support before upgrading.</p>"
+      },
+      "scheduledTasks": {
+        "title": "Scheduled Tasks",
+        "content": "<p>Monitor all registered scheduled tasks. The overview shows each task's name, status, interval, and execution times.</p>\n<ul><li>Overdue tasks are highlighted with a warning</li><li>You can <strong>reschedule stuck tasks</strong> directly from Shopmon</li></ul>"
+      },
+      "queue": {
+        "title": "Queue Monitoring",
+        "content": "<p>View the message queue sizes of your Shopware shop. This helps you identify if messages are piling up and workers aren't keeping up.</p>"
+      },
+      "sitespeed": {
+        "title": "Performance Monitoring",
+        "content": "<p>Shopmon can perform daily automated page speed checks using <a href=\"https://www.sitespeed.io\" target=\"_blank\">sitespeed.io</a>.</p>\n<h4>What's Measured</h4>\n<ul><li><strong>TTFB</strong> — Time to First Byte</li><li><strong>Fully Loaded</strong> — Total page load time</li><li><strong>LCP</strong> — Largest Contentful Paint</li><li><strong>FCP</strong> — First Contentful Paint</li><li><strong>CLS</strong> — Cumulative Layout Shift</li><li><strong>Transfer Size</strong> — Total bytes transferred</li></ul>\n<p>Configure up to 5 URLs per shop. When linked with <a href=\"#deployments\">Deployments</a>, performance changes can be correlated with specific releases.</p>"
+      },
+      "deployments": {
+        "title": "Deployments",
+        "content": "<p>Track deployment history using <a href=\"https://github.com/FriendsOfShopware/shopmon-cli\" target=\"_blank\">shopmon-cli</a> from your CI/CD pipeline.</p>\n<ol><li>Create an API key with the <code>deployments</code> scope in Project Settings</li><li>Install <code>shopmon-cli</code> in your pipeline</li><li>The CLI reports deployment details, git reference, composer packages, and log output</li></ol>\n<div class=\"callout\">Sitespeed measurements are automatically tagged with deployments for performance correlation.</div>"
+      },
+      "changelog": {
+        "title": "Changelog",
+        "content": "<p>Shopmon automatically detects and records changes on each scrape:</p>\n<ul><li>Shopware version upgrades or downgrades</li><li>Extension installations, updates, removals</li><li>Extension activations and deactivations</li></ul>"
+      },
+      "notifications": {
+        "title": "Notifications",
+        "content": "<h4>In-App Notifications</h4>\n<p>Notifications appear in the sidebar when a shop's status worsens or authentication errors occur.</p>\n<h4>Email Alerts</h4>\n<p>Subscribe per shop to receive emails on status changes. Duplicate alerts are prevented.</p>"
+      },
+      "shopToken": {
+        "title": "Bypass Authentication",
+        "content": "<p>If your shop is behind HTTP authentication, configure your web server to allow requests with the header <code>shopmon-shop-token</code> matching your shop's token value. The token is shown on the shop information page.</p>"
+      },
+      "packagesMirror": {
+        "title": "Packages Mirror",
+        "content": "<p>Serve Shopware store packages through a Global CDN — ~80ms instead of ~6s from <code>packages.shopware.com</code>.</p>\n<ol><li>Add your Shopware store token in the project settings</li><li>Replace <code>packages.shopware.com</code> with the mirror URL in <code>composer.json</code></li><li>Authenticate with <code>composer config --auth</code></li></ol>\n<div class=\"callout\">Tokens are validated against the Shopware store and synced automatically every hour.</div>"
+      },
+      "sso": {
+        "title": "Single Sign-On (SSO)",
+        "content": "<p>Organizations can configure OIDC-based SSO. Auto-discovery via <code>/.well-known/openid-configuration</code> is supported — just provide the issuer URL. Users with matching email domains are automatically redirected.</p>"
+      },
+      "scraping": {
+        "title": "How Scraping Works",
+        "content": "<p>Shopmon scrapes your shop once per hour, collecting Shopware version, plugins, scheduled tasks, message queues, cache config, and favicon. After scraping, health checks run and notifications trigger on status changes.</p>\n<h4>Remote Actions</h4>\n<ul><li><strong>Clear Cache</strong> — Remotely clears HTTP and application cache</li><li><strong>Reschedule Tasks</strong> — Resets stuck tasks back to \"scheduled\"</li></ul>"
+      }
+    }
+  }
+}
