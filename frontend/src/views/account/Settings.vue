@@ -140,7 +140,7 @@
     <!-- Passkeys -->
     <CardSection :icon="IconPasskey" :title="$t('settings.passkeyDevices')">
       <template #action>
-        <Button size="sm" @click="showPasskeyCreationModal = true">
+        <Button size="sm" @click="openPasskeyCreationModal">
           <icon-fa6-solid:plus class="mr-1.5 size-3" />
           {{ $t("settings.addDevice") }}
         </Button>
@@ -316,19 +316,32 @@
             <DialogTitle>{{ $t("settings.addPasskeyTitle") }}</DialogTitle>
           </div>
         </DialogHeader>
-        <p class="text-muted-foreground">{{ $t("settings.addPasskeyDesc") }}</p>
-        <Input
-          v-model="passKeyName"
-          name="name"
-          autocomplete="off"
-          :placeholder="$t('settings.passkeyPlaceholder')"
-        />
-        <DialogFooter>
-          <Button variant="outline" @click="showPasskeyCreationModal = false">{{
-            $t("common.cancel")
-          }}</Button>
-          <Button @click="createPasskey">{{ $t("common.create") }}</Button>
-        </DialogFooter>
+        <template v-if="passkeyReauthRequired">
+          <p class="text-muted-foreground" data-testid="passkey-reauth-required">
+            {{ $t("settings.passkeyReauthRequired") }}
+          </p>
+          <DialogFooter>
+            <Button variant="outline" @click="showPasskeyCreationModal = false">{{
+              $t("common.cancel")
+            }}</Button>
+            <Button @click="signInAgainForPasskey">{{ $t("settings.signInAgain") }}</Button>
+          </DialogFooter>
+        </template>
+        <template v-else>
+          <p class="text-muted-foreground">{{ $t("settings.addPasskeyDesc") }}</p>
+          <Input
+            v-model="passKeyName"
+            name="name"
+            autocomplete="off"
+            :placeholder="$t('settings.passkeyPlaceholder')"
+          />
+          <DialogFooter>
+            <Button variant="outline" @click="showPasskeyCreationModal = false">{{
+              $t("common.cancel")
+            }}</Button>
+            <Button @click="createPasskey">{{ $t("common.create") }}</Button>
+          </DialogFooter>
+        </template>
       </DialogContent>
     </Dialog>
   </div>
@@ -370,6 +383,9 @@ import { useRouter } from "vue-router";
 import { setToken } from "@/helpers/api";
 import { useAlert } from "@/composables/useAlert";
 import { clearSession, useSession } from "@/composables/useSession";
+import { useReturnUrl } from "@/composables/useReturnUrl";
+import { resetAccountEnvironments } from "@/composables/useAccountEnvironments";
+import { resetAccountShops } from "@/composables/useAccountShops";
 import { useNotificationPreferences } from "@/composables/useNotificationPreferences";
 import {
   changeEmail,
@@ -385,6 +401,7 @@ import {
   passkeyRegister,
   passkeyRegisterOptions,
   revokeSession,
+  signOut,
   type SubscribedEnvironment,
   unlinkAccount,
   unsubscribeFromEnvironment as apiUnsubscribeFromEnvironment,
@@ -396,6 +413,7 @@ const { t } = useI18n();
 const { session: sessionData } = useSession();
 const alert = useAlert();
 const router = useRouter();
+const { setReturnUrl } = useReturnUrl();
 
 // The notification matrix UI lives in NotificationMatrix; here we only need to
 // load the shared preference state once on mount.
@@ -559,6 +577,29 @@ function toggleEnvExpanded(environmentId: number) {
 
 const showAccountDeletionModal = ref(false);
 const showPasskeyCreationModal = ref(false);
+// Adding a passkey needs a recent sign-in; the API answers 403 otherwise.
+const passkeyReauthRequired = ref(false);
+
+function openPasskeyCreationModal() {
+  passkeyReauthRequired.value = false;
+  showPasskeyCreationModal.value = true;
+}
+
+async function signInAgainForPasskey() {
+  try {
+    await signOut();
+  } catch {
+    /* the session is dropped locally either way */
+  }
+  setToken(null);
+  clearSession();
+  resetAccountShops();
+  resetAccountEnvironments();
+  await router.push({ name: "account.login" });
+  // Opening the login page resets the return URL, so set it afterwards to
+  // bring the user straight back here once they have signed in.
+  setReturnUrl("/app/settings");
+}
 
 async function deleteUser() {
   if (deleteCurrentPassword.value === "") {
@@ -587,7 +628,15 @@ async function createPasskey() {
     return;
   }
   try {
-    const { data: optionsData, error: optionsError } = await passkeyRegisterOptions();
+    const {
+      data: optionsData,
+      error: optionsError,
+      response: optionsResponse,
+    } = await passkeyRegisterOptions();
+    if (optionsResponse?.status === 403) {
+      passkeyReauthRequired.value = true;
+      return;
+    }
     if (optionsError || !optionsData) {
       alert.error(t("settings.passkeyOptionsFailed"));
       return;
@@ -597,9 +646,13 @@ async function createPasskey() {
       challengeKey: string;
     };
     const attestation = await startRegistration({ optionsJSON: options.publicKey });
-    const { error: registerError } = await passkeyRegister({
+    const { error: registerError, response: registerResponse } = await passkeyRegister({
       body: { challengeKey, name: passKeyName.value, ...attestation },
     });
+    if (registerResponse?.status === 403) {
+      passkeyReauthRequired.value = true;
+      return;
+    }
     if (registerError) {
       alert.error(t("settings.passkeyRegisterFailed"));
       return;

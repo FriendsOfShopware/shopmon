@@ -311,6 +311,9 @@ func (failingMailer) BuildOrgInviteEmail(string, string, string, string) mail.Em
 func (failingMailer) BuildStatusChangeEmail(string, string, string, string) mail.Email {
 	return mail.Email{}
 }
+func (failingMailer) BuildPasskeyAddedEmail(string, string, string) mail.Email {
+	return mail.Email{}
+}
 func (failingMailer) BuildConnectionFailedEmail(string, string, string) mail.Email {
 	return mail.Email{}
 }

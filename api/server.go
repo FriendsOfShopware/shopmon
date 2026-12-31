@@ -198,7 +198,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	passkeyRepository := passkeypostgres.NewRepository(q)
 	passkeyService, err := identitypasskey.NewService(identitypasskey.Config{
 		RPID: cfg.WebAuthnRPID, RPName: cfg.WebAuthnRPName, RPOrigins: cfg.WebAuthnRPOrigins,
-	}, passkeyRepository, challengeStore, sessionService)
+	}, passkeyRepository, challengeStore, sessionService, credentialMailer)
 	if err != nil {
 		return err
 	}

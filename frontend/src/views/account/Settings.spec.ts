@@ -53,6 +53,9 @@ vi.mock("@/api/generated", async (importOriginal) => ({
   getAccountSubscribedEnvironments: vi.fn(),
   getNotificationPreferences: vi.fn(),
   getNotificationEventTypes: vi.fn(),
+  passkeyRegisterOptions: vi.fn(),
+  passkeyRegister: vi.fn(),
+  signOut: vi.fn(),
 }));
 
 const mockError = vi.hoisted(() => vi.fn());
@@ -80,7 +83,11 @@ import {
   listAccounts,
   listSessions,
   listUserPasskeys,
+  passkeyRegister,
+  passkeyRegisterOptions,
+  signOut,
 } from "@/api/generated";
+import { startRegistration } from "@simplewebauthn/browser";
 
 describe("Settings", () => {
   beforeEach(() => {
@@ -220,4 +227,69 @@ describe("Settings", () => {
       wrapper.unmount();
     },
   );
+
+  describe("adding a passkey", () => {
+    it("asks to sign in again when the session is too old", async () => {
+      vi.mocked(passkeyRegisterOptions).mockResolvedValue({
+        data: undefined,
+        error: { message: "recent sign-in required to add a passkey" },
+        response: new Response(null, { status: 403 }),
+      } as any);
+      const wrapper = mountComponent();
+      await flushPromises();
+      const vm = wrapper.vm as any;
+      vm.passKeyName = "YubiKey";
+      await vm.createPasskey();
+
+      expect(vm.passkeyReauthRequired).toBe(true);
+      expect(startRegistration).not.toHaveBeenCalled();
+      expect(mockError).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it("signs out and returns to settings after signing in again", async () => {
+      vi.mocked(signOut).mockResolvedValue({
+        data: {},
+        error: undefined,
+        response: new Response(),
+      } as any);
+      localStorage.setItem("shopmon_token", "old-token");
+      const wrapper = mountComponent();
+      await flushPromises();
+      await (wrapper.vm as any).signInAgainForPasskey();
+
+      expect(signOut).toHaveBeenCalled();
+      expect(localStorage.getItem("shopmon_token")).toBeNull();
+      expect(clearSession).toHaveBeenCalled();
+      expect(mockPush).toHaveBeenCalledWith({ name: "account.login" });
+      const { useReturnUrl } = await import("@/composables/useReturnUrl");
+      expect(useReturnUrl().getReturnUrl()).toBe("/app/settings");
+      wrapper.unmount();
+    });
+
+    it("registers the passkey when the session is recent", async () => {
+      vi.mocked(passkeyRegisterOptions).mockResolvedValue({
+        data: { options: { publicKey: {} }, challengeKey: "key" },
+        error: undefined,
+        response: new Response(),
+      } as any);
+      vi.mocked(startRegistration).mockResolvedValue({ id: "cred" } as any);
+      vi.mocked(passkeyRegister).mockResolvedValue({
+        data: { id: "pk-1", name: "YubiKey" },
+        error: undefined,
+        response: new Response(),
+      } as any);
+      const wrapper = mountComponent();
+      await flushPromises();
+      const vm = wrapper.vm as any;
+      vm.passKeyName = "YubiKey";
+      await vm.createPasskey();
+
+      expect(vm.passkeyReauthRequired).toBe(false);
+      expect(passkeyRegister).toHaveBeenCalledWith({
+        body: { challengeKey: "key", name: "YubiKey", id: "cred" },
+      });
+      wrapper.unmount();
+    });
+  });
 });

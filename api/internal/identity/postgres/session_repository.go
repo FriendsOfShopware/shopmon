@@ -50,6 +50,7 @@ func (r *SessionRepository) FindByToken(ctx context.Context, token string) (iden
 				ID:                   row.ID,
 				UserID:               row.UserID,
 				ExpiresAt:            row.ExpiresAt.Time,
+				Age:                  intervalDuration(row.SessionAge),
 				ActiveOrganizationID: row.ActiveOrganizationID,
 				ImpersonatedBy:       row.ImpersonatedBy,
 			},
@@ -77,4 +78,13 @@ func (r *SessionRepository) RefreshExpiry(ctx context.Context, sessionID string,
 		return fmt.Errorf("refresh session expiry: %w", err)
 	}
 	return nil
+}
+
+// intervalDuration converts a PostgreSQL interval into a duration. Session ages
+// never span months, so only days and microseconds matter.
+func intervalDuration(interval pgtype.Interval) time.Duration {
+	if !interval.Valid {
+		return 0
+	}
+	return time.Duration(interval.Days)*24*time.Hour + time.Duration(interval.Microseconds)*time.Microsecond
 }
