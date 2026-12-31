@@ -500,6 +500,7 @@
     "ssoHelp": "Use your company email to sign in with SSO",
     "failedSignIn": "Failed to sign in",
     "failedSignInPasskey": "Failed to sign in with Passkey",
+    "passkeyNeedsVerification": "Passkey sign-in was cancelled or not allowed. If you use a security key, make sure it has a PIN set up, then try again.",
     "failedSignInGithub": "Failed to sign in with GitHub",
     "pleaseEnterWorkEmail": "Please enter your work email",
     "noSSOProvider": "No SSO provider found for this email domain",
