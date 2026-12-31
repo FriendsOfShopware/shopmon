@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/friendsofshopware/shopmon/api/internal/httputil"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -61,7 +60,7 @@ func NewClient(baseURL, clientID, clientSecret, shopToken string) *Client {
 		clientID:     clientID,
 		clientSecret: clientSecret,
 		shopToken:    shopToken,
-		httpClient:   httputil.NewHTTPClient(httputil.WithTimeout(30 * time.Second)),
+		httpClient:   NewHTTPClient(30 * time.Second),
 	}
 }
 

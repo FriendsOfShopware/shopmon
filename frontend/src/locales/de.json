@@ -549,6 +549,7 @@
     "taskGraceRange": "Die Karenzzeit muss eine ganze Zahl von Minuten sein, 0 oder größer",
     "clientIdRequired": "Client-ID ist erforderlich",
     "clientSecretRequired": "Client-Secret ist erforderlich",
+    "clientSecretRequiredForTarget": "Geben Sie das Client-Secret erneut ein, um die Shop-URL oder Client-ID zu ändern",
     "orgNameRequired": "Organisationsname ist erforderlich",
     "orgSlugRequired": "Slug für Organisation ist erforderlich",
     "slugFormat": "Slug muss kleingeschrieben sein und darf nur Buchstaben, Zahlen und Bindestriche enthalten",

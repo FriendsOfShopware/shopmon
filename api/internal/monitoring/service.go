@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring/sitespeed"
@@ -25,6 +26,7 @@ var (
 	ErrCredentialDecryption       = errors.New("credential decryption failed")
 	ErrRemoteOperation            = errors.New("remote environment operation failed")
 	ErrInvalidTaskGrace           = errors.New("task overdue grace period out of range")
+	ErrClientSecretRequired       = errors.New("client secret required when changing shop URL or client ID")
 )
 
 const deploymentOutputCleanupTimeout = 30 * time.Second
@@ -410,6 +412,14 @@ func (s *Service) UpdateEnvironment(ctx context.Context, cmd UpdateEnvironmentCo
 	}
 	if cmd.Name != nil {
 		environment.Name = *cmd.Name
+	}
+	// The stored secret is only ever sent to the URL and client ID it was
+	// validated with. Changing either needs the secret again, so it can be
+	// checked against the new target before any request carries it there.
+	targetChanged := (cmd.URL != nil && strings.TrimRight(*cmd.URL, "/") != strings.TrimRight(environment.URL, "/")) ||
+		(cmd.ClientID != nil && *cmd.ClientID != environment.ClientID)
+	if targetChanged && (cmd.ClientSecret == nil || *cmd.ClientSecret == "") {
+		return ErrClientSecretRequired
 	}
 	if cmd.URL != nil {
 		environment.URL = *cmd.URL

@@ -453,25 +453,42 @@ const isSitespeedFormValid = computed(() => {
 });
 
 const schema = toTypedSchema(
-  z.object({
-    name: z
-      .string({ error: t("validation.environmentNameRequired") })
-      .check(z.minLength(1, t("validation.environmentNameRequired"))),
-    shopUrl: z
-      .string({ error: t("validation.environmentUrlRequired") })
-      .check(
-        z.minLength(1, t("validation.environmentUrlRequired")),
-        z.url(t("validation.environmentUrlInvalid")),
-      ),
-    shopId: z
-      .string({ error: t("validation.shopRequired") })
-      .check(z.minLength(1, t("validation.shopRequired"))),
-    clientId: z.optional(z.string()),
-    clientSecret: z.optional(z.string()),
-    taskGraceMinutes: z.coerce
-      .number({ error: t("validation.taskGraceRange") })
-      .check(z.int(t("validation.taskGraceRange")), z.minimum(0, t("validation.taskGraceRange"))),
-  }),
+  z
+    .object({
+      name: z
+        .string({ error: t("validation.environmentNameRequired") })
+        .check(z.minLength(1, t("validation.environmentNameRequired"))),
+      shopUrl: z
+        .string({ error: t("validation.environmentUrlRequired") })
+        .check(
+          z.minLength(1, t("validation.environmentUrlRequired")),
+          z.url(t("validation.environmentUrlInvalid")),
+        ),
+      shopId: z
+        .string({ error: t("validation.shopRequired") })
+        .check(z.minLength(1, t("validation.shopRequired"))),
+      clientId: z.optional(z.string()),
+      clientSecret: z.optional(z.string()),
+      taskGraceMinutes: z.coerce
+        .number({ error: t("validation.taskGraceRange") })
+        .check(z.int(t("validation.taskGraceRange")), z.minimum(0, t("validation.taskGraceRange"))),
+    })
+    .check(
+      // The stored secret is never sent to a new URL or client ID, so changing
+      // either needs the secret again.
+      z.superRefine((values, ctx) => {
+        const storedUrl = environment.value?.url.replace(/\/+$/, "");
+        const urlChanged =
+          storedUrl !== undefined && values.shopUrl.replace(/\/+$/, "") !== storedUrl;
+        if ((urlChanged || values.clientId) && !values.clientSecret) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["clientSecret"],
+            message: t("validation.clientSecretRequiredForTarget"),
+          });
+        }
+      }),
+    ),
 );
 
 const { handleSubmit, isSubmitting, setFieldValue } = useForm({

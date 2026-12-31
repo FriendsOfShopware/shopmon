@@ -55,6 +55,7 @@ import (
 	adminread "github.com/friendsofshopware/shopmon/api/internal/readmodel/admin"
 	advisoryread "github.com/friendsofshopware/shopmon/api/internal/readmodel/advisory"
 	environmentread "github.com/friendsofshopware/shopmon/api/internal/readmodel/environment"
+	"github.com/friendsofshopware/shopmon/api/internal/shopware"
 	"github.com/friendsofshopware/shopmon/api/internal/shopwareaccount"
 	"github.com/friendsofshopware/shopmon/api/internal/suppression"
 	suppressionpostgres "github.com/friendsofshopware/shopmon/api/internal/suppression/postgres"
@@ -77,6 +78,9 @@ func init() {
 	httputil.SetTestTransportWrapper(func(base http.RoundTripper) http.RoundTripper {
 		return &guardedTransport{guard: guard, base: base}
 	})
+	// Shop mocks run on loopback httptest servers, which production blocks
+	// unless ALLOW_PRIVATE_SHOP_URLS is set.
+	shopware.AllowPrivateNetworks(true)
 }
 
 type outgoingHTTPGuard struct {
