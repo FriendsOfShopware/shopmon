@@ -25,6 +25,14 @@ func (m *Mailer) SendConfirmation(ctx context.Context, recipient, name, token st
 	return nil
 }
 
+func (m *Mailer) SendPasskeyAdded(ctx context.Context, recipient, name, passkeyName string) error {
+	message := m.sender.BuildPasskeyAddedEmail(name, passkeyName, m.frontendURL+"/app/settings")
+	if err := m.sender.Send(ctx, recipient, message); err != nil {
+		return fmt.Errorf("send passkey added email: %w", err)
+	}
+	return nil
+}
+
 func (m *Mailer) SendPasswordReset(ctx context.Context, recipient, name, token string) error {
 	message := m.sender.BuildPasswordResetEmail(name, m.frontendURL+"/account/forgot-password/"+token)
 	if err := m.sender.Send(ctx, recipient, message); err != nil {

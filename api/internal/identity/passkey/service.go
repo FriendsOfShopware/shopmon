@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -66,6 +67,11 @@ type SessionIssuer interface {
 	Issue(ctx context.Context, userID string, metadata identity.SessionMetadata) (string, error)
 }
 
+// Notifier tells a user about changes to their sign-in methods.
+type Notifier interface {
+	SendPasskeyAdded(ctx context.Context, recipient, name, passkeyName string) error
+}
+
 type Config struct {
 	RPID      string
 	RPName    string
@@ -77,11 +83,12 @@ type Service struct {
 	repository Repository
 	challenges ChallengeStore
 	sessions   SessionIssuer
+	notifier   Notifier
 }
 
-func NewService(config Config, repository Repository, challenges ChallengeStore, sessions SessionIssuer) (*Service, error) {
+func NewService(config Config, repository Repository, challenges ChallengeStore, sessions SessionIssuer, notifier Notifier) (*Service, error) {
 	if config.RPID == "" {
-		return &Service{repository: repository, challenges: challenges, sessions: sessions}, nil
+		return &Service{repository: repository, challenges: challenges, sessions: sessions, notifier: notifier}, nil
 	}
 	wan, err := webauthn.New(&webauthn.Config{
 		RPID: config.RPID, RPDisplayName: config.RPName, RPOrigins: config.RPOrigins,
@@ -90,7 +97,7 @@ func NewService(config Config, repository Repository, challenges ChallengeStore,
 	if err != nil {
 		return nil, fmt.Errorf("configure WebAuthn: %w", err)
 	}
-	return &Service{webauthn: wan, repository: repository, challenges: challenges, sessions: sessions}, nil
+	return &Service{webauthn: wan, repository: repository, challenges: challenges, sessions: sessions, notifier: notifier}, nil
 }
 
 // authenticatorSelection asks for a discoverable credential, because sign-in
@@ -197,6 +204,12 @@ func (s *Service) FinishRegistration(ctx context.Context, request *http.Request,
 			return Registered{}, ErrDuplicate
 		}
 		return Registered{}, fmt.Errorf("create passkey: %w", err)
+	}
+	// The passkey is saved, so a failed notification must not fail the request.
+	if s.notifier != nil {
+		if err := s.notifier.SendPasskeyAdded(ctx, user.Email, user.Name, name); err != nil {
+			slog.ErrorContext(ctx, "failed to send passkey added email", "userID", user.ID, "error", err)
+		}
 	}
 	return Registered{ID: stored.ID, Name: name}, nil
 }

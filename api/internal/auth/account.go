@@ -120,6 +120,9 @@ func (h *AuthHandler) UnlinkAccount(ctx context.Context, input *unlinkAccountInp
 	if err != nil {
 		return nil, err
 	}
+	if err := requireRecentSignIn(principal); err != nil {
+		return nil, err
+	}
 
 	if input.Body.ProviderID == "" {
 		return nil, huma.Error400BadRequest("providerId is required")
@@ -147,6 +150,9 @@ type changeEmailOutput struct {
 func (h *AuthHandler) ChangeEmail(ctx context.Context, input *changeEmailInput) (*changeEmailOutput, error) {
 	principal, err := h.requireAuth(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 
@@ -192,6 +198,9 @@ func (h *AuthHandler) ChangePassword(ctx context.Context, input *changePasswordI
 	if err != nil {
 		return nil, err
 	}
+	if err := requireRecentSignIn(principal); err != nil {
+		return nil, err
+	}
 
 	if err := h.accounts.ChangePassword(ctx, identity.ChangePasswordCommand{
 		UserID: principal.User.ID, CurrentPassword: input.Body.CurrentPassword, NewPassword: input.Body.NewPassword,
@@ -209,6 +218,9 @@ func (h *AuthHandler) DeleteUser(ctx context.Context, _ *struct{}) (*statusOutpu
 	if err != nil {
 		return nil, err
 	}
+	if err := requireRecentSignIn(principal); err != nil {
+		return nil, err
+	}
 
 	if err := h.accounts.DeleteUser(ctx, principal.User.ID); err != nil {
 		return nil, h.identityAccountError(ctx, "delete user", err)
@@ -219,6 +231,9 @@ func (h *AuthHandler) DeleteUser(ctx context.Context, _ *struct{}) (*statusOutpu
 func (h *AuthHandler) LinkSocial(ctx context.Context, input *socialSignInInput) (*urlOutput, error) {
 	principal, err := h.requireAuth(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 	return h.beginGithubOAuth(ctx, input, principal.User.ID, principal.Session.ID)
@@ -255,6 +270,9 @@ type deletePasskeyInput struct {
 func (h *AuthHandler) DeletePasskey(ctx context.Context, input *deletePasskeyInput) (*statusOutput, error) {
 	principal, err := h.requireAuth(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 

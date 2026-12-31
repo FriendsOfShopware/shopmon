@@ -1,5 +1,6 @@
 <template>
   <router-view />
+  <ReauthDialog />
 </template>
 
 <script setup lang="ts">
@@ -8,6 +9,7 @@ import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 
+import ReauthDialog from "./components/ReauthDialog.vue";
 import { useDarkMode } from "./composables/useDarkMode";
 import { useLocale } from "./composables/useLocale";
 import { getToken } from "./helpers/api";

@@ -195,6 +195,7 @@
 
 <script setup lang="ts">
 import { useAlert } from "@/composables/useAlert";
+import { isReauthResponse } from "@/composables/useReauth";
 import { useSession } from "@/composables/useSession";
 import {
   cancelInvitation as apiCancelInvitation,
@@ -376,10 +377,14 @@ async function onChangeRole(role: "member" | "admin") {
   if (!organization.value || !selectedMember.value) return;
   isChangingRole.value = true;
   try {
-    const { error: respError } = await setMemberRole({
+    const { error: respError, response } = await setMemberRole({
       path: { organizationId: organization.value.id, userId: selectedMember.value.userId },
       body: { role },
     });
+    if (isReauthResponse(response)) {
+      showChangeRoleModal.value = false;
+      return;
+    }
     if (respError) {
       alert.error(
         (respError as { message?: string }).message ?? t("organization.failedUpdateMemberRole"),

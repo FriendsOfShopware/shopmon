@@ -1739,5 +1739,15 @@
     "loadingPreferences": "Loading event preferences…",
     "failedLoadPreferences": "Could not load event preferences.",
     "failedPreferences": "Could not save event preferences. Please try again."
+  },
+  "reauth": {
+    "title": "Confirm it's you",
+    "description": "For your security, this action needs a recent sign-in. Confirm with your password or a passkey. You stay on this page and keep what you entered.",
+    "confirm": "Confirm",
+    "usePasskey": "Use a passkey",
+    "otherMethod": "Sign in with GitHub or SSO instead",
+    "wrongPassword": "That password is not correct.",
+    "otherAccount": "That passkey belongs to another account.",
+    "done": "Confirmed. You can repeat the action now."
   }
 }

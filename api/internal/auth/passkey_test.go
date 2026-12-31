@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"testing"
@@ -673,4 +674,31 @@ func TestPasskeyRegisterOptions_ExcludeExistingCredentials(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, credential.ID, id)
 	assert.Equal(t, "public-key", excluded[0].Type)
+}
+
+func TestPasskeyRegister_SendsNotificationEmail(t *testing.T) {
+	env := testutil.Setup(t)
+	token := env.SeedUser(t, "user-1", "Passkey User", "passkey@example.com", "user")
+
+	authenticator := virtualwebauthn.NewAuthenticator()
+	resp := registerTestPasskey(t, env.Server.URL, token, authenticator, virtualwebauthn.NewCredential(virtualwebauthn.KeyTypeEC2))
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	sent, ok := env.Mail.Last()
+	require.True(t, ok, "a passkey added email must be sent")
+	message := string(sent.Bytes())
+	assert.Contains(t, message, "To: passkey@example.com")
+	assert.Contains(t, message, "A new passkey was added to your account")
+}
+
+func TestPasskeyRegister_SucceedsWhenNotificationFails(t *testing.T) {
+	env := testutil.Setup(t)
+	token := env.SeedUser(t, "user-1", "Passkey User", "passkey@example.com", "user")
+	env.Mail.FailNext(errors.New("mail relay unavailable"))
+
+	authenticator := virtualwebauthn.NewAuthenticator()
+	resp := registerTestPasskey(t, env.Server.URL, token, authenticator, virtualwebauthn.NewCredential(virtualwebauthn.KeyTypeEC2))
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }

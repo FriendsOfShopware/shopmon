@@ -53,6 +53,8 @@ vi.mock("@/api/generated", async (importOriginal) => ({
   getAccountSubscribedEnvironments: vi.fn(),
   getNotificationPreferences: vi.fn(),
   getNotificationEventTypes: vi.fn(),
+  passkeyRegisterOptions: vi.fn(),
+  passkeyRegister: vi.fn(),
 }));
 
 const mockError = vi.hoisted(() => vi.fn());
@@ -80,7 +82,10 @@ import {
   listAccounts,
   listSessions,
   listUserPasskeys,
+  passkeyRegister,
+  passkeyRegisterOptions,
 } from "@/api/generated";
+import { startRegistration } from "@simplewebauthn/browser";
 
 describe("Settings", () => {
   beforeEach(() => {
@@ -220,4 +225,52 @@ describe("Settings", () => {
       wrapper.unmount();
     },
   );
+
+  describe("adding a passkey", () => {
+    it("leaves the sign-in prompt to the shared dialog when the session is too old", async () => {
+      vi.mocked(passkeyRegisterOptions).mockResolvedValue({
+        data: undefined,
+        error: { message: "recent sign-in required" },
+        response: new Response(null, {
+          status: 403,
+          headers: { "X-Shopmon-Reauth-Required": "1" },
+        }),
+      } as any);
+      const wrapper = mountComponent();
+      await flushPromises();
+      const vm = wrapper.vm as any;
+      vm.showPasskeyCreationModal = true;
+      vm.passKeyName = "YubiKey";
+      await vm.createPasskey();
+
+      expect(vm.showPasskeyCreationModal).toBe(false);
+      expect(startRegistration).not.toHaveBeenCalled();
+      expect(mockError).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it("registers the passkey when the session is recent", async () => {
+      vi.mocked(passkeyRegisterOptions).mockResolvedValue({
+        data: { options: { publicKey: {} }, challengeKey: "key" },
+        error: undefined,
+        response: new Response(),
+      } as any);
+      vi.mocked(startRegistration).mockResolvedValue({ id: "cred" } as any);
+      vi.mocked(passkeyRegister).mockResolvedValue({
+        data: { id: "pk-1", name: "YubiKey" },
+        error: undefined,
+        response: new Response(),
+      } as any);
+      const wrapper = mountComponent();
+      await flushPromises();
+      const vm = wrapper.vm as any;
+      vm.passKeyName = "YubiKey";
+      await vm.createPasskey();
+
+      expect(passkeyRegister).toHaveBeenCalledWith({
+        body: { challengeKey: "key", name: "YubiKey", id: "cred" },
+      });
+      wrapper.unmount();
+    });
+  });
 });

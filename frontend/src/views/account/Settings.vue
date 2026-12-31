@@ -370,6 +370,7 @@ import { useRouter } from "vue-router";
 import { setToken } from "@/helpers/api";
 import { useAlert } from "@/composables/useAlert";
 import { clearSession, useSession } from "@/composables/useSession";
+import { isReauthResponse } from "@/composables/useReauth";
 import { useNotificationPreferences } from "@/composables/useNotificationPreferences";
 import {
   changeEmail,
@@ -471,9 +472,10 @@ async function saveEmail() {
     alert.error(t("settings.currentPasswordRequired"));
     return;
   }
-  const { data, error } = await changeEmail({
+  const { data, error, response } = await changeEmail({
     body: { newEmail: emailAddress.value, currentPassword: emailCurrentPassword.value },
   });
+  if (isReauthResponse(response)) return;
   if (error) {
     alert.error((error as { message?: string }).message ?? t("settings.changeEmailFailed"));
     return;
@@ -507,9 +509,10 @@ async function savePassword() {
     alert.error(t("settings.passwordsDoNotMatch"));
     return;
   }
-  const { error } = await changePassword({
+  const { error, response } = await changePassword({
     body: { currentPassword: currentPassword.value, newPassword: newPassword.value },
   });
+  if (isReauthResponse(response)) return;
   if (error) {
     alert.error((error as { message?: string }).message ?? t("settings.changePasswordFailed"));
     return;
@@ -559,14 +562,17 @@ function toggleEnvExpanded(environmentId: number) {
 
 const showAccountDeletionModal = ref(false);
 const showPasskeyCreationModal = ref(false);
-
 async function deleteUser() {
   if (deleteCurrentPassword.value === "") {
     alert.error(t("settings.passwordRequiredForDelete"));
     return;
   }
   try {
-    const { error } = await apiDeleteUser();
+    const { error, response } = await apiDeleteUser();
+    if (isReauthResponse(response)) {
+      showAccountDeletionModal.value = false;
+      return;
+    }
     if (error) {
       alert.error(t("settings.errorDeleteAccount"));
       return;
@@ -587,7 +593,15 @@ async function createPasskey() {
     return;
   }
   try {
-    const { data: optionsData, error: optionsError } = await passkeyRegisterOptions();
+    const {
+      data: optionsData,
+      error: optionsError,
+      response: optionsResponse,
+    } = await passkeyRegisterOptions();
+    if (isReauthResponse(optionsResponse)) {
+      showPasskeyCreationModal.value = false;
+      return;
+    }
     if (optionsError || !optionsData) {
       alert.error(t("settings.passkeyOptionsFailed"));
       return;
@@ -597,9 +611,13 @@ async function createPasskey() {
       challengeKey: string;
     };
     const attestation = await startRegistration({ optionsJSON: options.publicKey });
-    const { error: registerError } = await passkeyRegister({
+    const { error: registerError, response: registerResponse } = await passkeyRegister({
       body: { challengeKey, name: passKeyName.value, ...attestation },
     });
+    if (isReauthResponse(registerResponse)) {
+      showPasskeyCreationModal.value = false;
+      return;
+    }
     if (registerError) {
       alert.error(t("settings.passkeyRegisterFailed"));
       return;
@@ -613,10 +631,9 @@ async function createPasskey() {
 
 async function removePasskey(id: string) {
   try {
-    requireMutation(
-      await deletePasskey({ body: { id } }),
-      "Failed to update account settings. Please try again.",
-    );
+    const result = await deletePasskey({ body: { id } });
+    if (isReauthResponse(result.response)) return;
+    requireMutation(result, "Failed to update account settings. Please try again.");
     await loadPasskeys();
   } catch (err) {
     alert.error(err instanceof Error ? err.message : String(err));
@@ -636,9 +653,10 @@ async function removeSession(session: SessionEntry) {
 
 async function linkSocial(provider: "github") {
   try {
-    const { data } = await apiLinkSocial({
+    const { data, response } = await apiLinkSocial({
       body: { provider, callbackURL: window.location.href },
     });
+    if (isReauthResponse(response)) return;
     if (data?.url) {
       const state = new URL(data.url).searchParams.get("state");
       if (state) sessionStorage.setItem("oauth_state", state);
@@ -651,7 +669,8 @@ async function linkSocial(provider: "github") {
 
 async function unlinkSocial(providerId: string) {
   try {
-    const { error } = await unlinkAccount({ body: { providerId } });
+    const { error, response } = await unlinkAccount({ body: { providerId } });
+    if (isReauthResponse(response)) return;
     if (!error) {
       await loadLinkedAccounts();
       alert.success(t("settings.unlinkedProvider", { providerId }));

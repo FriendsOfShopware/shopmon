@@ -377,7 +377,7 @@ func buildHarness(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) (
 	passkeyRepository := passkeypostgres.NewRepository(q)
 	passkeyService, err := identitypasskey.NewService(identitypasskey.Config{
 		RPID: cfg.WebAuthnRPID, RPName: cfg.WebAuthnRPName, RPOrigins: cfg.WebAuthnRPOrigins,
-	}, passkeyRepository, stateStore, sessionService)
+	}, passkeyRepository, stateStore, sessionService, credentialMailer)
 	if err != nil {
 		return nil, fmt.Errorf("create passkey service: %w", err)
 	}

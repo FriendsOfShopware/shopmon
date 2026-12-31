@@ -1739,5 +1739,15 @@
     "loadingPreferences": "Ereigniseinstellungen werden geladen…",
     "failedLoadPreferences": "Ereigniseinstellungen konnten nicht geladen werden.",
     "failedPreferences": "Ereigniseinstellungen konnten nicht gespeichert werden. Bitte erneut versuchen."
+  },
+  "reauth": {
+    "title": "Bestätigen Sie, dass Sie es sind",
+    "description": "Zu Ihrer Sicherheit erfordert diese Aktion eine aktuelle Anmeldung. Bestätigen Sie mit Ihrem Passwort oder einem Passkey. Sie bleiben auf dieser Seite und Ihre Eingaben bleiben erhalten.",
+    "confirm": "Bestätigen",
+    "usePasskey": "Passkey verwenden",
+    "otherMethod": "Stattdessen mit GitHub oder SSO anmelden",
+    "wrongPassword": "Das Passwort ist nicht korrekt.",
+    "otherAccount": "Dieser Passkey gehört zu einem anderen Konto.",
+    "done": "Bestätigt. Sie können die Aktion jetzt wiederholen."
   }
 }

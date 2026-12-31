@@ -11,7 +11,7 @@ SELECT notifications FROM "user" WHERE id = $1;
 UPDATE "user" SET notifications = $1 WHERE id = $2;
 
 -- name: GetSessionByToken :one
-SELECT s.id, s.expires_at, s.token, s.user_id, s.active_organization_id, s.impersonated_by,
+SELECT s.id, s.expires_at, s.token, s.user_id, s.active_organization_id, s.impersonated_by, (NOW() - s.created_at)::interval AS session_age,
        u.id as user_id, u.name as user_name, u.email as user_email, u.role as user_role, u.notifications as user_notifications, u.image as user_image, u.banned as user_banned, u.ban_expires as user_ban_expires
 FROM session s
 JOIN "user" u ON u.id = s.user_id

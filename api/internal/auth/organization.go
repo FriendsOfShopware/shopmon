@@ -83,6 +83,9 @@ func (h *AuthHandler) DeleteOrganization(ctx context.Context, input *organizatio
 	if err != nil {
 		return nil, err
 	}
+	if err := requireRecentSignIn(principal); err != nil {
+		return nil, err
+	}
 
 	if err := h.organizations.Delete(ctx, principal.User.ID, input.OrganizationID); err != nil {
 		return nil, h.organizationError(ctx, "delete organization", err)
@@ -192,6 +195,9 @@ type setMemberRoleInput struct {
 func (h *AuthHandler) SetMemberRole(ctx context.Context, input *setMemberRoleInput) (*statusOutput, error) {
 	principal, err := h.requireAuth(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 

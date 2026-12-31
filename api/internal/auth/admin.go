@@ -202,6 +202,9 @@ func (h *AuthHandler) AdminSetUserRole(ctx context.Context, input *adminSetUserR
 	if err != nil {
 		return nil, err
 	}
+	if err := requireRecentSignIn(principal); err != nil {
+		return nil, err
+	}
 
 	if err := h.adminUsers.SetUserRole(ctx, principal.User.ID, input.UserID, input.Body.Role); err != nil {
 		return nil, h.identityAdminError(ctx, "set user role", err)
@@ -251,6 +254,9 @@ type adminImpersonateOutput struct {
 func (h *AuthHandler) AdminImpersonate(ctx context.Context, input *adminUserIDInput) (*adminImpersonateOutput, error) {
 	principal, err := h.requireAdmin(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireRecentSignIn(principal); err != nil {
 		return nil, err
 	}
 	r := requestFromContext(ctx)
