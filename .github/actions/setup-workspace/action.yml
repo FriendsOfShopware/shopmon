@@ -1,37 +1,123 @@
 name: Setup workspace
-description: Install mise tools, restore Go and npm caches, and install frontend dependencies.
+description: Install requested mise tools, restore Go/npm caches, and install frontend dependencies.
+
+inputs:
+  go:
+    description: Install Go and restore Go caches
+    required: false
+    default: "false"
+  golangci-lint:
+    description: Install golangci-lint and restore its cache (implies go)
+    required: false
+    default: "false"
+  node:
+    description: Install Node and restore/install frontend/node_modules
+    required: false
+    default: "false"
+  go-cache-scope:
+    description: Scope name for Go build/lint caches (defaults to github.job)
+    required: false
+    default: ""
 
 runs:
   using: composite
   steps:
+    - name: Resolve requested mise tools
+      id: tools
+      shell: bash
+      run: |
+        tools=()
+        if [ "${{ inputs.go }}" = "true" ] || [ "${{ inputs.golangci-lint }}" = "true" ]; then
+          tools+=(go)
+        fi
+        if [ "${{ inputs.golangci-lint }}" = "true" ]; then
+          tools+=(golangci-lint)
+        fi
+        if [ "${{ inputs.node }}" = "true" ]; then
+          tools+=(node)
+        fi
+        echo "install_args=${tools[*]}" >> "$GITHUB_OUTPUT"
+
     - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      with:
+        install_args: ${{ steps.tools.outputs.install_args }}
+
+    - name: Disable mise auto-install for unselected tools
+      shell: bash
+      run: echo "MISE_AUTO_INSTALL=0" >> "$GITHUB_ENV"
+
     - name: Resolve Go cache paths
+      if: inputs.go == 'true' || inputs.golangci-lint == 'true'
       id: go
       shell: bash
       run: |
         echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
-        echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
         echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+        echo "scope=${{ inputs.go-cache-scope || github.job }}" >> "$GITHUB_OUTPUT"
+        echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+        {
+          echo "build_paths<<EOF"
+          go env GOCACHE
+          if [ "${{ inputs.golangci-lint }}" = "true" ]; then
+            echo "$HOME/.cache/golangci-lint"
+          fi
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
 
-    # Lint, tests with coverage and the API build produce different build caches.
-    - uses: actions/cache@v6
+    # Immutable module cache shared across all Go jobs; no restore-keys so old
+    # module versions do not accumulate across dependency bumps.
+    - name: Cache Go modules
+      if: inputs.go == 'true' || inputs.golangci-lint == 'true'
+      uses: actions/cache@v6
       with:
-        path: |
-          ${{ steps.go.outputs.modules }}
-          ${{ steps.go.outputs.build }}
-          ~/.cache/golangci-lint
-        key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ github.job }}-${{ hashFiles('api/go.sum') }}
-        restore-keys: |
-          go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ github.job }}-
+        path: ${{ steps.go.outputs.modules }}
+        key: gomod-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('api/go.sum') }}
 
-    - uses: actions/cache@v6
+    # Rolling build/lint cache refreshed at most once per UTC day on main and
+    # reset automatically whenever api/go.sum changes.
+    - name: Cache Go build outputs
+      if: (inputs.go == 'true' || inputs.golangci-lint == 'true') && github.ref == 'refs/heads/main'
+      uses: actions/cache@v6
       with:
-        path: ~/.npm
-        key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/package-lock.json') }}
+        path: ${{ steps.go.outputs.build_paths }}
+        key: gocache-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ steps.go.outputs.scope }}-${{ hashFiles('api/go.sum') }}-${{ steps.go.outputs.day }}
         restore-keys: |
-          npm-${{ runner.os }}-${{ runner.arch }}-
+          gocache-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ steps.go.outputs.scope }}-${{ hashFiles('api/go.sum') }}-
+
+    - name: Restore Go build outputs
+      if: (inputs.go == 'true' || inputs.golangci-lint == 'true') && github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.go.outputs.build_paths }}
+        key: gocache-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ steps.go.outputs.scope }}-${{ hashFiles('api/go.sum') }}-${{ steps.go.outputs.day }}
+        restore-keys: |
+          gocache-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ steps.go.outputs.scope }}-${{ hashFiles('api/go.sum') }}-
+
+    - name: Resolve Node version
+      if: inputs.node == 'true'
+      id: node
+      shell: bash
+      run: echo "version=$(node -v)" >> "$GITHUB_OUTPUT"
+
+    # Cache installed node_modules directly instead of ~/.npm + npm ci; no
+    # restore-keys so old tarballs never bloat the archive.
+    - name: Restore frontend node_modules
+      if: inputs.node == 'true'
+      id: node-modules-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: frontend/node_modules
+        key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.version }}-${{ hashFiles('frontend/package-lock.json') }}
 
     - name: Install frontend dependencies
+      if: inputs.node == 'true' && steps.node-modules-cache.outputs.cache-hit != 'true'
       working-directory: frontend
       shell: bash
-      run: npm ci
+      run: npm ci --no-audit --no-fund
+
+    - name: Save frontend node_modules
+      if: inputs.node == 'true' && steps.node-modules-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: frontend/node_modules
+        key: ${{ steps.node-modules-cache.outputs.cache-primary-key }}

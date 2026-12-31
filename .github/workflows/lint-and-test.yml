@@ -9,45 +9,96 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-jobs:
-  lint:
-    name: Lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-workspace
-      - name: Lint and typecheck
-        run: "mise run lint:api ::: lint:fe:static"
+permissions:
+  contents: read
 
-  test:
-    name: Tests
+jobs:
+  lint-api:
+    name: API Lint
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --tmpfs /var/lib/postgresql/data:rw
-          --health-cmd="pg_isready -U test -d postgres"
-          --health-interval=2s
-          --health-timeout=5s
-          --health-retries=15
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-workspace
-      - name: Run Go and frontend tests with coverage
+        with:
+          go: true
+          golangci-lint: true
+      - name: Lint API
+        run: mise run lint:api
+
+  test-api:
+    name: API Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start Postgres in background
+        run: |
+          env -u RUNNER_TRACKING_ID nohup bash -c '
+            docker run -d --name test-postgres \
+              -e POSTGRES_USER=test \
+              -e POSTGRES_PASSWORD=test \
+              -e POSTGRES_DB=postgres \
+              -p 5432:5432 \
+              --tmpfs /var/lib/postgresql/data:rw \
+              postgres:17-alpine \
+              -c fsync=off \
+              -c synchronous_commit=off \
+              -c full_page_writes=off || touch /tmp/postgres-failed
+          ' >/tmp/postgres-start.log 2>&1 </dev/null &
+
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+        with:
+          go: true
+
+      - name: Wait for Postgres
+        run: |
+          for _ in $(seq 1 300); do
+            if docker exec test-postgres pg_isready -h 127.0.0.1 -U test -d postgres >/dev/null 2>&1; then
+              echo "Postgres is ready"
+              exit 0
+            fi
+            if [ -f /tmp/postgres-failed ]; then
+              echo "::error::Failed to start Postgres container"
+              cat /tmp/postgres-start.log || true
+              exit 1
+            fi
+            sleep 0.2
+          done
+          echo "::error::Postgres did not become ready in time"
+          cat /tmp/postgres-start.log || true
+          docker logs test-postgres || true
+          exit 1
+
+      - name: Run Go tests with coverage
         env:
           TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/postgres?sslmode=disable
-        run: "mise run test -coverprofile=coverage.out -covermode=atomic ::: test:fe:coverage"
+        run: mise run test -coverprofile=coverage.out -covermode=atomic
 
       - name: Upload coverage to Codecov
         if: ${{ !cancelled() }}
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           disable_search: true
-          files: api/coverage.out,frontend/coverage/lcov.info
+          files: api/coverage.out
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+        with:
+          node: true
+
+      - name: Lint, format-check and typecheck
+        run: mise run lint:fe:static
+
+      - name: Run frontend tests with coverage
+        working-directory: frontend
+        run: npx vitest run --coverage --coverage.reporter=lcovonly
+
+      - name: Upload coverage to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
+        with:
+          disable_search: true
+          files: frontend/coverage/lcov.info

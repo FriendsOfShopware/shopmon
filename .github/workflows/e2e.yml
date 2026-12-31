@@ -23,14 +23,37 @@ jobs:
     name: Playwright E2E
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - name: Start infrastructure (Postgres + Redis)
-        run: docker compose up -d db redis
+      - name: Start Postgres and Redis in background
+        run: |
+          env -u RUNNER_TRACKING_ID nohup bash -c '
+            docker run -d --name e2e-postgres \
+              -e POSTGRES_DB=shopmon \
+              -e POSTGRES_USER=shopmon \
+              -e POSTGRES_PASSWORD=shopmon \
+              -p 5432:5432 \
+              --tmpfs /var/lib/postgresql:rw \
+              postgres:18-alpine \
+              -c fsync=off \
+              -c synchronous_commit=off \
+              -c full_page_writes=off &
+            pg_pid=$!
+            docker run -d --name e2e-redis \
+              -p 6379:6379 \
+              redis:8-alpine &
+            redis_pid=$!
+            wait "$pg_pid" && wait "$redis_pid" || touch /tmp/infra-failed
+          ' >/tmp/infra-start.log 2>&1 </dev/null &
 
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-workspace
+        with:
+          go: true
+          node: true
+          go-cache-scope: build
+
       - name: Build API and frontend
         run: |
-          mise run build &
+          (cd api && CGO_ENABLED=0 go build -trimpath -o bin/shopmon .) &
           api_pid=$!
           (cd frontend && npx vite build) &
           fe_pid=$!
@@ -49,42 +72,57 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
 
-      - name: Install Playwright browser
+      - name: Ensure Playwright browser
         working-directory: frontend
         run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
-            npx playwright install-deps chromium-headless-shell
-          else
-            npx playwright install --with-deps --only-shell chromium
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install --only-shell chromium
           fi
 
-      - name: Wait for Postgres
+          # ubuntu-latest already ships the shared libraries chromium-headless-shell
+          # links against; skip apt-get (which only adds CJK/X11 fonts) unless a
+          # linked library is actually missing.
+          shell_bin=$(find ~/.cache/ms-playwright -name chrome-headless-shell -type f -executable 2>/dev/null | head -n 1)
+          if [ -z "$shell_bin" ] || grep -q "not found" <<< "$(ldd "$shell_bin")"; then
+            npx playwright install-deps chromium-headless-shell
+          fi
+
+      - name: Wait for Postgres and Redis
         run: |
-          for _ in $(seq 1 30); do
-            if docker compose exec -T db pg_isready -U shopmon -d shopmon >/dev/null 2>&1; then
-              echo "Postgres is ready"
+          for _ in $(seq 1 300); do
+            if docker exec e2e-postgres pg_isready -h 127.0.0.1 -U shopmon -d shopmon >/dev/null 2>&1 && \
+               docker exec e2e-redis redis-cli ping >/dev/null 2>&1; then
+              echo "Postgres and Redis are ready"
               exit 0
             fi
-            sleep 2
+            if [ -f /tmp/infra-failed ]; then
+              echo "::error::Failed to start Postgres/Redis containers"
+              cat /tmp/infra-start.log || true
+              exit 1
+            fi
+            sleep 0.2
           done
-          echo "::error::Postgres did not become ready in time"
+          echo "::error::Postgres or Redis did not become ready in time"
+          cat /tmp/infra-start.log || true
+          docker logs e2e-postgres || true
+          docker logs e2e-redis || true
           exit 1
 
       - name: Migrate and seed fixtures
         run: |
-          mise exec -- api/bin/shopmon migrate up
-          mise exec -- api/bin/shopmon fixtures
+          api/bin/shopmon migrate up
+          api/bin/shopmon fixtures
 
       - name: Start API server
         run: |
-          LISTEN_ADDR=127.0.0.1:5789 nohup mise exec -- api/bin/shopmon server > api-server.log 2>&1 &
+          env -u RUNNER_TRACKING_ID LISTEN_ADDR=127.0.0.1:5789 nohup api/bin/shopmon server > api-server.log 2>&1 </dev/null &
           echo "Waiting for the API to become healthy..."
-          for _ in $(seq 1 60); do
+          for _ in $(seq 1 300); do
             if curl -fsS http://127.0.0.1:5789/api/health >/dev/null 2>&1; then
               echo "API is healthy"
               exit 0
             fi
-            sleep 2
+            sleep 0.1
           done
           echo "::error::API server did not become healthy in time"
           cat api-server.log
@@ -97,7 +135,7 @@ jobs:
         run: npm run test:e2e
 
       - name: Upload Playwright report
-        if: ${{ !cancelled() }}
+        if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report
