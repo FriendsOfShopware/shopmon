@@ -177,6 +177,7 @@ type stubEnvironmentGateway struct {
 	encryptErr      error
 	clearErr        error
 	rescheduleErr   error
+	logCalls        int
 }
 
 func (g *stubEnvironmentGateway) ValidateConnection(_ context.Context, credentials ConnectionCredentials) (ShopInfo, error) {
@@ -195,6 +196,16 @@ func (g *stubEnvironmentGateway) ClearCache(context.Context, StoredCredentials) 
 
 func (g *stubEnvironmentGateway) RescheduleTask(context.Context, StoredCredentials, string, time.Time) error {
 	return g.rescheduleErr
+}
+
+func (g *stubEnvironmentGateway) LogFiles(context.Context, StoredCredentials) ([]string, error) {
+	g.logCalls++
+	return []string{"prod.log"}, nil
+}
+
+func (g *stubEnvironmentGateway) LogEntries(context.Context, StoredCredentials, string, int, int) (LogPage, error) {
+	g.logCalls++
+	return LogPage{}, nil
 }
 
 type stubJobDispatcher struct {
@@ -479,6 +490,14 @@ func TestShopChangesThatNeedOwnerOrAdmin(t *testing.T) {
 		service, repository, _ := newService()
 		require.ErrorIs(t, service.DeleteEnvironment(t.Context(), "user-1", 20), ErrManagerRequired)
 		assert.Equal(t, 0, repository.deleteEnvironmentCalls)
+	})
+	t.Run("read logs", func(t *testing.T) {
+		service, _, gateway := newService()
+		_, err := service.LogFiles(t.Context(), "user-1", 20)
+		require.ErrorIs(t, err, ErrManagerRequired)
+		_, err = service.LogEntries(t.Context(), "user-1", 20, "prod.log", 0, 10)
+		require.ErrorIs(t, err, ErrManagerRequired)
+		assert.Equal(t, 0, gateway.logCalls)
 	})
 	t.Run("change credentials", func(t *testing.T) {
 		service, repository, gateway := newService()

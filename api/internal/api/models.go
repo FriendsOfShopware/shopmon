@@ -2151,3 +2151,42 @@ type CreatePackagesTokenJSONRequestBody = CreatePackagesTokenRequest
 
 // UpdateSsoProviderJSONRequestBody defines body for UpdateSsoProvider for application/json ContentType.
 type UpdateSsoProviderJSONRequestBody = UpdateSsoProviderRequest
+
+// EnvironmentLogFiles lists the log files of a shop. The files stay in the
+// shop; Shopmon reads them on request and stores nothing.
+type EnvironmentLogFiles struct {
+	// Status is "unsupported" when the shop has no active FroshTools with the
+	// log endpoint, and "missing_privilege" when the integration may not use it.
+	Status string `json:"status" enum:"available,unsupported,missing_privilege"`
+
+	// Files are the file names, most recently changed first.
+	Files []string `json:"files" nullable:"false"`
+
+	// MissingPrivileges are the Shopware privileges the integration needs.
+	MissingPrivileges []string `json:"missingPrivileges" nullable:"false"`
+}
+
+// EnvironmentLogEntry is one line of a shop log file. Date, channel and level
+// are absent for lines outside Monolog's format, such as stack trace lines.
+type EnvironmentLogEntry struct {
+	Date    *string `json:"date,omitempty"`
+	Channel *string `json:"channel,omitempty"`
+	Level   *string `json:"level,omitempty"`
+	Message string  `json:"message"`
+
+	// Context and Extra are the JSON values Monolog appends to a line.
+	Context *string `json:"context,omitempty"`
+	Extra   *string `json:"extra,omitempty"`
+
+	// Truncated is set when a very long line was cut.
+	Truncated bool `json:"truncated"`
+}
+
+// EnvironmentLogEntries is one page of a shop log file, newest line first.
+type EnvironmentLogEntries struct {
+	Entries []EnvironmentLogEntry `json:"entries" nullable:"false"`
+	HasMore bool                  `json:"hasMore"`
+
+	// NextOffset is the offset of the next, older page.
+	NextOffset int `json:"nextOffset"`
+}

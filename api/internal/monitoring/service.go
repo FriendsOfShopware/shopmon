@@ -150,6 +150,10 @@ type EnvironmentGateway interface {
 	EncryptSecret(secret string) (string, error)
 	ClearCache(ctx context.Context, credentials StoredCredentials) error
 	RescheduleTask(ctx context.Context, credentials StoredCredentials, taskID string, nextExecution time.Time) error
+	// LogFiles and LogEntries return ErrLogsUnsupported, ErrLogFileNotFound or
+	// a *LogPrivilegeError when the shop cannot answer.
+	LogFiles(ctx context.Context, credentials StoredCredentials) ([]string, error)
+	LogEntries(ctx context.Context, credentials StoredCredentials, file string, offset, limit int) (LogPage, error)
 }
 
 type JobDispatcher interface {

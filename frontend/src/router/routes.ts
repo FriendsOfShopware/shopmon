@@ -12,6 +12,7 @@ import FaShop from "~icons/fa6-solid/shop";
 import FaCircleCheck from "~icons/fa6-solid/circle-check";
 import FaClockRotateLeft from "~icons/fa6-solid/clock-rotate-left";
 import FaUserShield from "~icons/fa6-solid/user-shield";
+import FaFileLines from "~icons/fa6-solid/file-lines";
 import FaFileWaveform from "~icons/fa6-solid/file-waveform";
 import FaListCheck from "~icons/fa6-solid/list-check";
 import FaPlug from "~icons/fa6-solid/plug";
@@ -213,6 +214,15 @@ export const routes: RouteRecordRaw[] = [
             meta: {
               titleKey: "nav.queue",
               icon: FaCircleCheck,
+            },
+          },
+          {
+            name: "account.environments.detail.logs",
+            path: "logs",
+            component: () => import("@/views/environment/detail/DetailLogs.vue"),
+            meta: {
+              titleKey: "nav.logs",
+              icon: FaFileLines,
             },
           },
           {

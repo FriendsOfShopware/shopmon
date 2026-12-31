@@ -94,6 +94,7 @@ import FaListCheck from "~icons/fa6-solid/list-check";
 import FaBars from "~icons/fa6-solid/bars-staggered";
 import FaChartLine from "~icons/fa6-solid/chart-line";
 import FaCodeBranch from "~icons/fa6-solid/code-branch";
+import FaFileLines from "~icons/fa6-solid/file-lines";
 import FaFileWaveform from "~icons/fa6-solid/file-waveform";
 import FaBell from "~icons/fa6-solid/bell";
 import FaKey from "~icons/fa6-solid/key";
@@ -160,6 +161,12 @@ const sectionDefinitions = [
     titleKey: "docs.sections.queue.title",
     contentKey: "docs.sections.queue.content",
     icon: FaBars,
+  },
+  {
+    id: "logs",
+    titleKey: "docs.sections.logs.title",
+    contentKey: "docs.sections.logs.content",
+    icon: FaFileLines,
   },
   {
     id: "sitespeed",
