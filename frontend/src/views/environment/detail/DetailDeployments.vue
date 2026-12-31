@@ -18,8 +18,10 @@
       <StatCard
         v-if="latestDeployment"
         :icon="IconClock"
-        :value="formatDateTime(latestDeployment.createdAt)"
+        :value="formatDate(latestDeployment.createdAt)"
+        :title="formatDateTime(latestDeployment.createdAt)"
         :label="$t('shopDetail.lastDeploy')"
+        compact
       />
     </div>
 
@@ -261,7 +263,7 @@ import { requireMutation } from "@/helpers/apiError";
 import { ref, computed, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { useEnvironmentDetail } from "@/composables/useEnvironmentDetail";
-import { formatDateTime } from "@/helpers/formatter";
+import { formatDate, formatDateTime } from "@/helpers/formatter";
 import { deleteDeployment as apiDeleteDeployment, getDeployments } from "@/api/generated";
 
 import { Button } from "@/components/ui/button";
