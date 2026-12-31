@@ -5,7 +5,7 @@ const adminRoutes: RouteRecordRaw[] = [
   {
     path: "/admin",
     component: AdminLayout,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, i18nSections: ["admin"] },
     children: [
       {
         path: "",

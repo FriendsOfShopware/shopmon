@@ -1,18 +1,21 @@
 import { config } from "@vue/test-utils";
 import { createI18n } from "vue-i18n";
-import en from "./locales/en.json";
+import { fullMessages } from "./test-locales";
+import type { MessageSchema } from "./types/i18n";
+
+const en = fullMessages("en");
 
 export const testI18n = createI18n({
   legacy: false,
   locale: "en",
   fallbackLocale: "en",
-  messages: { en } as Record<string, typeof en>,
+  messages: { en } as Record<string, MessageSchema>,
   // Some locale messages intentionally contain HTML (rendered via v-html in
   // e.g. Docs.vue). Suppress vue-i18n's per-render HTML warning in tests.
   warnHtmlMessage: false,
 });
 
-export function setTestLocale(locale: string, messages?: typeof en) {
+export function setTestLocale(locale: string, messages?: MessageSchema) {
   if (messages) {
     testI18n.global.setLocaleMessage(locale, messages);
   }

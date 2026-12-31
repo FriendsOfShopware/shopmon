@@ -69,8 +69,8 @@
   generic="RowData extends Record<string, any>, RowKey extends Extract<keyof RowData, string>"
 >
 import { createNewSortInstance } from "fast-sort";
-import Fuse from "fuse.js";
-import { computed, useSlots, reactive } from "vue";
+import type Fuse from "fuse.js";
+import { computed, useSlots, reactive, shallowRef, watch } from "vue";
 import {
   Table,
   TableBody,
@@ -154,11 +154,25 @@ function getSortByValue(row: RowData, propertyPath: string): unknown {
   return value;
 }
 
+// Fuzzy search loads on the first search, so tables without one don't ship it.
+const FuseClass = shallowRef<typeof Fuse | null>(null);
+watch(
+  () => props.searchTerm.length >= 3,
+  (searching) => {
+    if (searching && !FuseClass.value) {
+      void import("fuse.js").then((module) => {
+        FuseClass.value = module.default;
+      });
+    }
+  },
+  { immediate: true },
+);
+
 const sortedFilteredData = computed(() => {
   let data = props.data;
 
-  if (props.searchTerm.length >= 3) {
-    const fuse = new Fuse(data, {
+  if (props.searchTerm.length >= 3 && FuseClass.value) {
+    const fuse = new FuseClass.value(data, {
       keys: searchableRows.value,
       threshold: 0.5,
     });

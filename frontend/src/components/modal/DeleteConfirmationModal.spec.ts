@@ -1,6 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
-import de from "@/locales/de.json";
+import { fullMessages } from "@/test-locales";
+
+const de = fullMessages("de");
 import { setTestLocale, testI18n } from "@/test-setup";
 import DeleteConfirmationModal from "./DeleteConfirmationModal.vue";
 
