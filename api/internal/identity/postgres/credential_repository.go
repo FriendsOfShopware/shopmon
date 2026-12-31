@@ -167,7 +167,7 @@ func (r *CredentialRepository) VerifyEmail(ctx context.Context, userID, email, v
 	})
 }
 
-func (r *CredentialRepository) ResetPassword(ctx context.Context, userID, verificationID, passwordHash string) error {
+func (r *CredentialRepository) ResetPassword(ctx context.Context, userID, _ string, passwordHash string) error {
 	return r.withTx(ctx, func(txq *queries.Queries) error {
 		if err := txq.UpdateUserPassword(ctx, queries.UpdateUserPasswordParams{Password: &passwordHash, UserID: userID}); err != nil {
 			return fmt.Errorf("update credential password: %w", err)
@@ -175,8 +175,9 @@ func (r *CredentialRepository) ResetPassword(ctx context.Context, userID, verifi
 		if err := txq.DeleteUserSessions(ctx, userID); err != nil {
 			return fmt.Errorf("delete user sessions: %w", err)
 		}
-		if err := txq.DeleteVerification(ctx, verificationID); err != nil {
-			return fmt.Errorf("delete password verification: %w", err)
+		// Every outstanding reset link stops working, not just the one used.
+		if err := txq.DeletePasswordResetVerifications(ctx, userID); err != nil {
+			return fmt.Errorf("delete password reset verifications: %w", err)
 		}
 		return nil
 	})

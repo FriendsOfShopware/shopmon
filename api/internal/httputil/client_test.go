@@ -31,6 +31,20 @@ func TestIsPublicIP(t *testing.T) {
 		{"fe80::1", false},             // IPv6 link-local
 		{"fc00::1", false},             // IPv6 unique local
 		{"2606:4700:4700::1111", true}, // public IPv6
+		{"0.1.2.3", false},             // "this network"
+		{"198.18.0.1", false},          // benchmarking
+		{"240.0.0.1", false},           // reserved
+		{"255.255.255.255", false},     // broadcast
+		{"192.0.0.8", false},           // IETF protocol assignments
+		{"::ffff:127.0.0.1", false},    // IPv4-mapped loopback
+		{"::ffff:8.8.8.8", true},       // IPv4-mapped public
+		{"64:ff9b::a9fe:a9fe", false},  // NAT64 of 169.254.169.254
+		{"64:ff9b::808:808", true},     // NAT64 of 8.8.8.8
+		{"2002:7f00:1::", false},       // 6to4 of 127.0.0.1
+		{"2002:808:808::1", true},      // 6to4 of 8.8.8.8
+		{"2001::1", false},             // Teredo
+		{"2001:db8::1", false},         // documentation
+		{"ff02::1", false},             // IPv6 multicast
 	}
 
 	for _, c := range cases {

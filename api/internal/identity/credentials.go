@@ -113,6 +113,9 @@ type CredentialService struct {
 	config     CredentialConfig
 	lockout    *loginLockout
 	now        func() time.Time
+
+	dummyHashOnce sync.Once
+	dummyHash     []byte
 }
 
 func NewCredentialService(repository CredentialRepository, sessions *SessionService, mailer CredentialMailer, config CredentialConfig) *CredentialService {
@@ -123,6 +126,21 @@ func NewCredentialService(repository CredentialRepository, sessions *SessionServ
 		config:     config,
 		lockout:    newLoginLockout(),
 		now:        time.Now,
+	}
+}
+
+// spendPasswordCheck runs a bcrypt comparison against a throwaway hash, so a
+// sign-in for an unknown email or an account without a password takes as
+// long as one with a wrong password.
+func (s *CredentialService) spendPasswordCheck(password string) {
+	s.dummyHashOnce.Do(func() {
+		hash, err := bcrypt.GenerateFromPassword([]byte("shopmon-timing-equalizer"), s.passwordHashCost())
+		if err == nil {
+			s.dummyHash = hash
+		}
+	})
+	if s.dummyHash != nil {
+		_ = bcrypt.CompareHashAndPassword(s.dummyHash, []byte(password))
 	}
 }
 
@@ -285,6 +303,7 @@ func (s *CredentialService) SignIn(ctx context.Context, command SignInCommand) (
 	user, err := s.repository.FindUserByEmail(ctx, command.Email)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
+			s.spendPasswordCheck(command.Password)
 			s.lockout.recordFailure(command.Email, s.now())
 			return Authentication{}, ErrInvalidCredentials
 		}
@@ -296,6 +315,7 @@ func (s *CredentialService) SignIn(ctx context.Context, command SignInCommand) (
 	passwordHash, err := s.repository.CredentialPassword(ctx, user.ID)
 	if err != nil {
 		if errors.Is(err, ErrPasswordNotSet) {
+			s.spendPasswordCheck(command.Password)
 			s.lockout.recordFailure(command.Email, s.now())
 			return Authentication{}, ErrInvalidCredentials
 		}
