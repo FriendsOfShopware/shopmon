@@ -25,7 +25,12 @@ const passkeyReauthWindow = 10 * time.Minute
 const errPasskeyReauthRequired = "recent sign-in required to add a passkey"
 
 func requireRecentSignIn(principal *access.Principal) error {
-	if time.Since(principal.Session.CreatedAt) > passkeyReauthWindow {
+	// An impersonation session is always fresh, so it must never count as a
+	// recent sign-in of the impersonated user.
+	if principal.Session.ImpersonatedBy != nil {
+		return huma.Error403Forbidden("not allowed while impersonating a user")
+	}
+	if principal.Session.Age > passkeyReauthWindow {
 		return huma.Error403Forbidden(errPasskeyReauthRequired)
 	}
 	return nil

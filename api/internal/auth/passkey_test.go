@@ -705,6 +705,20 @@ func TestPasskeyRegister_RequiresRecentSignIn(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
+func TestPasskeyRegister_RefusedWhileImpersonating(t *testing.T) {
+	env := testutil.Setup(t)
+	env.SeedUser(t, "admin-1", "Admin", "admin@example.com", "admin")
+	token := env.SeedUser(t, "user-1", "Passkey User", "passkey@example.com", "user")
+
+	// An impersonation session is always fresh, but it is not the user signing in.
+	_, err := env.Pool.Exec(t.Context(), `UPDATE session SET impersonated_by = 'admin-1' WHERE user_id = 'user-1'`)
+	require.NoError(t, err)
+
+	resp := authRequest(t, http.MethodPost, env.Server.URL+"/api/auth/passkey/register-options", token, nil)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+}
+
 func TestPasskeyRegister_SendsNotificationEmail(t *testing.T) {
 	env := testutil.Setup(t)
 	token := env.SeedUser(t, "user-1", "Passkey User", "passkey@example.com", "user")

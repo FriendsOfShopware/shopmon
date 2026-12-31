@@ -384,6 +384,8 @@ import { setToken } from "@/helpers/api";
 import { useAlert } from "@/composables/useAlert";
 import { clearSession, useSession } from "@/composables/useSession";
 import { useReturnUrl } from "@/composables/useReturnUrl";
+import { resetAccountEnvironments } from "@/composables/useAccountEnvironments";
+import { resetAccountShops } from "@/composables/useAccountShops";
 import { useNotificationPreferences } from "@/composables/useNotificationPreferences";
 import {
   changeEmail,
@@ -591,6 +593,8 @@ async function signInAgainForPasskey() {
   }
   setToken(null);
   clearSession();
+  resetAccountShops();
+  resetAccountEnvironments();
   await router.push({ name: "account.login" });
   // Opening the login page resets the return URL, so set it afterwards to
   // bring the user straight back here once they have signed in.
