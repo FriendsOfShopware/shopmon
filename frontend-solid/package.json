@@ -1,0 +1,44 @@
+{
+  "name": "shopmon-frontend-solid-prototype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 3001",
+    "build": "vite build && vite build --ssr src/entry-server.tsx --outDir dist-server && node scripts/prerender.mjs",
+    "build:client": "vite build"
+  },
+  "dependencies": {
+    "@kobalte/core": "^2.2.0",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@solid-primitives/i18n": "^3.0.2",
+    "@solidjs/meta": "^2.0.0",
+    "@solidjs/router": "^2.0.1",
+    "@solidjs/web": "^2.0.6",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "solid-js": "^2.0.6",
+    "solid-sonner": "^1.0.0",
+    "tailwind-merge": "^3.7.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.21",
+    "@iconify-json/fa-brands": "^1.2.2",
+    "@iconify-json/fa6-regular": "^1.2.4",
+    "@iconify-json/fa6-solid": "^1.2.4",
+    "@iconify-json/line-md": "^1.2.16",
+    "@iconify-json/lucide": "^1.2.170",
+    "@iconify-json/material-symbols": "^1.2.103",
+    "@iconify-json/mdi": "^1.2.3",
+    "@iconify-json/octicon": "^1.2.42",
+    "@iconify-json/ri": "^1.2.10",
+    "@solidjs/babel-plugin": "^2.0.5",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "tailwindcss": "^4.3.5",
+    "tw-animate-css": "^1.5.0",
+    "typescript": "^7.1.2",
+    "unplugin-icons": "^24.0.1",
+    "vite": "^8.4.6"
+  }
+}
