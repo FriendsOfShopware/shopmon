@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/friendsofshopware/shopmon/api/internal/access"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
 	"github.com/friendsofshopware/shopmon/api/internal/identity"
 	"github.com/jackc/pgx/v5"
@@ -43,7 +44,7 @@ func (r *AccountRepository) RevokeSession(ctx context.Context, userID, sessionID
 }
 
 func (r *AccountRepository) DeleteSession(ctx context.Context, token string) error {
-	if err := r.queries.DeleteSession(ctx, token); err != nil {
+	if err := r.queries.DeleteSession(ctx, access.HashSessionToken(token)); err != nil {
 		return fmt.Errorf("execute session delete: %w", err)
 	}
 	return nil

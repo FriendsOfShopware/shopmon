@@ -66,7 +66,7 @@ func TestValidateSessionDoesNotRotateImpersonation(t *testing.T) {
 	_, err := env.Pool.Exec(context.Background(), `
 		INSERT INTO session (id, expires_at, token, created_at, updated_at, user_id, impersonated_by)
 		VALUES ($1, $2, $3, $4, $4, $5, $6)
-	`, "imp-session", impExpiry, "imp-token", now, "imp-target", "some-admin")
+	`, "imp-session", impExpiry, access.HashSessionToken("imp-token"), now, "imp-target", "some-admin")
 	require.NoError(t, err)
 
 	su, err := authenticateSession(context.Background(), env, "imp-token")

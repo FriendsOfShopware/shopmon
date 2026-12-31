@@ -117,3 +117,36 @@ func TestSessionAuthenticatorWrapsRepositoryError(t *testing.T) {
 	require.ErrorIs(t, err, repositoryErr)
 	assert.Nil(t, principal)
 }
+
+func TestSessionAuthenticatorCapsExtensionAtMaxSessionAge(t *testing.T) {
+	repository := &stubSessionRepository{record: SessionRecord{
+		Principal: access.Principal{Session: access.Session{
+			ID:        "session-1",
+			ExpiresAt: time.Now().Add(time.Hour),
+			Age:       MaxSessionAge - 10*24*time.Hour,
+		}},
+	}}
+
+	_, err := NewSessionAuthenticator(repository).Authenticate(t.Context(), "token")
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, repository.refreshCalls)
+	assert.WithinDuration(t, time.Now().Add(10*24*time.Hour), repository.refreshedExpiry, time.Second)
+}
+
+func TestSessionAuthenticatorStopsExtendingPastMaxSessionAge(t *testing.T) {
+	expiry := time.Now().Add(time.Hour)
+	repository := &stubSessionRepository{record: SessionRecord{
+		Principal: access.Principal{Session: access.Session{
+			ID:        "session-1",
+			ExpiresAt: expiry,
+			Age:       MaxSessionAge + time.Hour,
+		}},
+	}}
+
+	principal, err := NewSessionAuthenticator(repository).Authenticate(t.Context(), "token")
+
+	require.NoError(t, err)
+	assert.Equal(t, 0, repository.refreshCalls)
+	assert.Equal(t, expiry, principal.Session.ExpiresAt, "the session still works until its current expiry")
+}
