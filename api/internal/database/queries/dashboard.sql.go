@@ -25,6 +25,9 @@ JOIN environment e ON e.id = s.default_environment_id
 JOIN environment_check c ON c.environment_id = e.id
 LEFT JOIN composer_advisory a ON a.advisory_id = c.params->>'id'
 WHERE m.user_id = $1 AND s.organization_id = $2
+  AND ($3::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = s.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
   AND c.level IN ('red', 'yellow')
   AND c.check_id LIKE 'security.%'
   AND c.params->>'id' <> ''
@@ -50,13 +53,14 @@ ORDER BY
   END DESC,
   COUNT(DISTINCT e.id) DESC,
   c.params->>'id'
-LIMIT $3
+LIMIT $4
 `
 
 type ListDashboardAdvisoriesParams struct {
-	UserID         string `json:"user_id"`
-	OrganizationID string `json:"organization_id"`
-	MaxRows        int32  `json:"max_rows"`
+	UserID         string  `json:"user_id"`
+	OrganizationID string  `json:"organization_id"`
+	DashboardID    *string `json:"dashboard_id"`
+	MaxRows        int32   `json:"max_rows"`
 }
 
 type ListDashboardAdvisoriesRow struct {
@@ -73,7 +77,12 @@ type ListDashboardAdvisoriesRow struct {
 // the security plugin already mitigates. Suppressions are applied here too, so
 // a new one takes effect before the next scrape.
 func (q *Queries) ListDashboardAdvisories(ctx context.Context, arg ListDashboardAdvisoriesParams) ([]ListDashboardAdvisoriesRow, error) {
-	rows, err := q.db.Query(ctx, listDashboardAdvisories, arg.UserID, arg.OrganizationID, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listDashboardAdvisories,
+		arg.UserID,
+		arg.OrganizationID,
+		arg.DashboardID,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -113,6 +122,9 @@ WITH open_check AS (
   JOIN environment e ON e.id = s.default_environment_id
   JOIN environment_check c ON c.environment_id = e.id
   WHERE m.user_id = $2 AND s.organization_id = $3
+  AND ($4::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = $4 AND d.organization_id = s.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
     AND c.level IN ('red', 'yellow')
     AND c.check_id NOT LIKE 'security.%'
     AND NOT jsonb_exists(e.ignores, c.check_id)
@@ -137,9 +149,10 @@ LIMIT $1
 `
 
 type ListDashboardAttentionParams struct {
-	MaxRows        int32  `json:"max_rows"`
-	UserID         string `json:"user_id"`
-	OrganizationID string `json:"organization_id"`
+	MaxRows        int32   `json:"max_rows"`
+	UserID         string  `json:"user_id"`
+	OrganizationID string  `json:"organization_id"`
+	DashboardID    *string `json:"dashboard_id"`
 }
 
 type ListDashboardAttentionRow struct {
@@ -155,13 +168,19 @@ type ListDashboardAttentionRow struct {
 
 // Dashboard widgets. All of them look at each shop's default environment only,
 // so a broken staging environment does not turn the dashboard red. The member
-// join scopes every query to an organization the user belongs to.
+// join scopes every query to an organization the user belongs to. A dashboard_id
+// narrows them to the shops of that saved dashboard.
 // Open checks grouped across shops, most severe and most common first.
 // Security advisories are left out: they have a list of their own. Overdue
 // tasks and account findings carry per-shop ids, so each kind is one group.
 // The current/recommended values differ per shop and would split a group.
 func (q *Queries) ListDashboardAttention(ctx context.Context, arg ListDashboardAttentionParams) ([]ListDashboardAttentionRow, error) {
-	rows, err := q.db.Query(ctx, listDashboardAttention, arg.MaxRows, arg.UserID, arg.OrganizationID)
+	rows, err := q.db.Query(ctx, listDashboardAttention,
+		arg.MaxRows,
+		arg.UserID,
+		arg.OrganizationID,
+		arg.DashboardID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -195,11 +214,15 @@ FROM shop s
 JOIN member m ON m.organization_id = s.organization_id
 JOIN environment e ON e.id = s.default_environment_id
 WHERE m.user_id = $1 AND s.organization_id = $2
+  AND ($3::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = s.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
 `
 
 type ListDashboardEnvironmentsParams struct {
-	UserID         string `json:"user_id"`
-	OrganizationID string `json:"organization_id"`
+	UserID         string  `json:"user_id"`
+	OrganizationID string  `json:"organization_id"`
+	DashboardID    *string `json:"dashboard_id"`
 }
 
 type ListDashboardEnvironmentsRow struct {
@@ -209,7 +232,7 @@ type ListDashboardEnvironmentsRow struct {
 }
 
 func (q *Queries) ListDashboardEnvironments(ctx context.Context, arg ListDashboardEnvironmentsParams) ([]ListDashboardEnvironmentsRow, error) {
-	rows, err := q.db.Query(ctx, listDashboardEnvironments, arg.UserID, arg.OrganizationID)
+	rows, err := q.db.Query(ctx, listDashboardEnvironments, arg.UserID, arg.OrganizationID, arg.DashboardID)
 	if err != nil {
 		return nil, err
 	}
@@ -234,6 +257,9 @@ FROM environment_store_extension ese
 JOIN environment e ON e.id = ese.environment_id
 JOIN member m ON m.organization_id = e.organization_id
 WHERE m.user_id = $1 AND e.organization_id = $2
+  AND ($3::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = e.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = e.shop_id))))
   AND ese.installed AND ese.latest_version <> ese.version
 UNION
 SELECT ee.name, ee.version, ee.latest_version::text
@@ -241,12 +267,16 @@ FROM environment_extension ee
 JOIN environment e ON e.id = ee.environment_id
 JOIN member m ON m.organization_id = e.organization_id
 WHERE m.user_id = $1 AND e.organization_id = $2
+  AND ($3::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = e.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = e.shop_id))))
   AND ee.installed AND ee.latest_version <> ee.version
 `
 
 type ListDashboardExtensionVersionsParams struct {
-	UserID         string `json:"user_id"`
-	OrganizationID string `json:"organization_id"`
+	UserID         string  `json:"user_id"`
+	OrganizationID string  `json:"organization_id"`
+	DashboardID    *string `json:"dashboard_id"`
 }
 
 type ListDashboardExtensionVersionsRow struct {
@@ -258,7 +288,7 @@ type ListDashboardExtensionVersionsRow struct {
 // Version pairs that may be updates; the caller compares them. Covers every
 // environment, like the extension list the count links to.
 func (q *Queries) ListDashboardExtensionVersions(ctx context.Context, arg ListDashboardExtensionVersionsParams) ([]ListDashboardExtensionVersionsRow, error) {
-	rows, err := q.db.Query(ctx, listDashboardExtensionVersions, arg.UserID, arg.OrganizationID)
+	rows, err := q.db.Query(ctx, listDashboardExtensionVersions, arg.UserID, arg.OrganizationID, arg.DashboardID)
 	if err != nil {
 		return nil, err
 	}
@@ -283,13 +313,17 @@ FROM shop s
 JOIN member m ON m.organization_id = s.organization_id
 JOIN environment_status_event ev ON ev.environment_id = s.default_environment_id
 WHERE m.user_id = $1 AND s.organization_id = $2
-  AND ev.created_at >= $3
+  AND ($3::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = s.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
+  AND ev.created_at >= $4
 ORDER BY ev.environment_id, ev.created_at, ev.id
 `
 
 type ListDashboardStatusEventsParams struct {
 	UserID         string           `json:"user_id"`
 	OrganizationID string           `json:"organization_id"`
+	DashboardID    *string          `json:"dashboard_id"`
 	Since          pgtype.Timestamp `json:"since"`
 }
 
@@ -301,7 +335,12 @@ type ListDashboardStatusEventsRow struct {
 }
 
 func (q *Queries) ListDashboardStatusEvents(ctx context.Context, arg ListDashboardStatusEventsParams) ([]ListDashboardStatusEventsRow, error) {
-	rows, err := q.db.Query(ctx, listDashboardStatusEvents, arg.UserID, arg.OrganizationID, arg.Since)
+	rows, err := q.db.Query(ctx, listDashboardStatusEvents,
+		arg.UserID,
+		arg.OrganizationID,
+		arg.DashboardID,
+		arg.Since,
+	)
 	if err != nil {
 		return nil, err
 	}

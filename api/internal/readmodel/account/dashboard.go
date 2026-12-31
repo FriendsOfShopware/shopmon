@@ -22,8 +22,9 @@ const (
 	statusRed    = "red"
 )
 
-// Dashboard returns the cross-shop widgets of the active organization.
-func (s *Service) Dashboard(ctx context.Context, userID string, activeOrgID *string) (api.AccountDashboard, error) {
+// Dashboard returns the cross-shop widgets of the active organization. A
+// dashboardID limits them to the shops of that saved dashboard.
+func (s *Service) Dashboard(ctx context.Context, userID string, activeOrgID, dashboardID *string) (api.AccountDashboard, error) {
 	result := api.AccountDashboard{
 		Attention:     []api.DashboardAttentionItem{},
 		Advisories:    []api.DashboardAdvisory{},
@@ -35,7 +36,7 @@ func (s *Service) Dashboard(ctx context.Context, userID string, activeOrgID *str
 	orgID := *activeOrgID
 
 	attention, err := s.queries.ListDashboardAttention(ctx, queries.ListDashboardAttentionParams{
-		UserID: userID, OrganizationID: orgID, MaxRows: dashboardMaxAttention,
+		UserID: userID, OrganizationID: orgID, DashboardID: dashboardID, MaxRows: dashboardMaxAttention,
 	})
 	if err != nil {
 		return result, fmt.Errorf("list dashboard attention: %w", err)
@@ -59,7 +60,7 @@ func (s *Service) Dashboard(ctx context.Context, userID string, activeOrgID *str
 	}
 
 	advisories, err := s.queries.ListDashboardAdvisories(ctx, queries.ListDashboardAdvisoriesParams{
-		UserID: userID, OrganizationID: orgID, MaxRows: dashboardMaxAdvisory,
+		UserID: userID, OrganizationID: orgID, DashboardID: dashboardID, MaxRows: dashboardMaxAdvisory,
 	})
 	if err != nil {
 		return result, fmt.Errorf("list dashboard advisories: %w", err)
@@ -75,18 +76,18 @@ func (s *Service) Dashboard(ctx context.Context, userID string, activeOrgID *str
 		result.AdvisoriesTotal = int(row.Total)
 	}
 
-	if result.ExtensionUpdates, err = s.countExtensionUpdates(ctx, userID, orgID); err != nil {
+	if result.ExtensionUpdates, err = s.countExtensionUpdates(ctx, userID, orgID, dashboardID); err != nil {
 		return result, err
 	}
-	if result.StatusHistory, err = s.statusHistory(ctx, userID, orgID, time.Now().UTC()); err != nil {
+	if result.StatusHistory, err = s.statusHistory(ctx, userID, orgID, dashboardID, time.Now().UTC()); err != nil {
 		return result, err
 	}
 	return result, nil
 }
 
-func (s *Service) countExtensionUpdates(ctx context.Context, userID, orgID string) (int, error) {
+func (s *Service) countExtensionUpdates(ctx context.Context, userID, orgID string, dashboardID *string) (int, error) {
 	rows, err := s.queries.ListDashboardExtensionVersions(ctx, queries.ListDashboardExtensionVersionsParams{
-		UserID: userID, OrganizationID: orgID,
+		UserID: userID, OrganizationID: orgID, DashboardID: dashboardID,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("list dashboard extension versions: %w", err)
@@ -100,15 +101,15 @@ func (s *Service) countExtensionUpdates(ctx context.Context, userID, orgID strin
 	return len(outdated), nil
 }
 
-func (s *Service) statusHistory(ctx context.Context, userID, orgID string, now time.Time) ([]api.DashboardStatusDay, error) {
+func (s *Service) statusHistory(ctx context.Context, userID, orgID string, dashboardID *string, now time.Time) ([]api.DashboardStatusDay, error) {
 	environments, err := s.queries.ListDashboardEnvironments(ctx, queries.ListDashboardEnvironmentsParams{
-		UserID: userID, OrganizationID: orgID,
+		UserID: userID, OrganizationID: orgID, DashboardID: dashboardID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list dashboard environments: %w", err)
 	}
 	events, err := s.queries.ListDashboardStatusEvents(ctx, queries.ListDashboardStatusEventsParams{
-		UserID: userID, OrganizationID: orgID,
+		UserID: userID, OrganizationID: orgID, DashboardID: dashboardID,
 		Since: pgtype.Timestamp{Time: historyStart(now), Valid: true},
 	})
 	if err != nil {

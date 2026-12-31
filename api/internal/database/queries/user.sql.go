@@ -163,13 +163,17 @@ JOIN shop s ON s.id = e.shop_id
 JOIN organization o ON o.id = e.organization_id
 JOIN member m ON m.organization_id = e.organization_id
 WHERE m.user_id = $1 AND e.organization_id = $2
+  AND ($3::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = e.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = e.shop_id))))
 ORDER BY ec.date DESC
 LIMIT 10
 `
 
 type GetUserChangelogsByOrgParams struct {
-	UserID         string `json:"user_id"`
-	OrganizationID string `json:"organization_id"`
+	UserID         string  `json:"user_id"`
+	OrganizationID string  `json:"organization_id"`
+	DashboardID    *string `json:"dashboard_id"`
 }
 
 type GetUserChangelogsByOrgRow struct {
@@ -186,7 +190,7 @@ type GetUserChangelogsByOrgRow struct {
 }
 
 func (q *Queries) GetUserChangelogsByOrg(ctx context.Context, arg GetUserChangelogsByOrgParams) ([]GetUserChangelogsByOrgRow, error) {
-	rows, err := q.db.Query(ctx, getUserChangelogsByOrg, arg.UserID, arg.OrganizationID)
+	rows, err := q.db.Query(ctx, getUserChangelogsByOrg, arg.UserID, arg.OrganizationID, arg.DashboardID)
 	if err != nil {
 		return nil, err
 	}

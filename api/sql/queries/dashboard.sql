@@ -1,6 +1,7 @@
 -- Dashboard widgets. All of them look at each shop's default environment only,
 -- so a broken staging environment does not turn the dashboard red. The member
--- join scopes every query to an organization the user belongs to.
+-- join scopes every query to an organization the user belongs to. A dashboard_id
+-- narrows them to the shops of that saved dashboard.
 
 -- name: ListDashboardAttention :many
 -- Open checks grouped across shops, most severe and most common first.
@@ -19,6 +20,9 @@ WITH open_check AS (
   JOIN environment e ON e.id = s.default_environment_id
   JOIN environment_check c ON c.environment_id = e.id
   WHERE m.user_id = sqlc.arg('user_id') AND s.organization_id = sqlc.arg('organization_id')
+  AND (sqlc.narg('dashboard_id')::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = sqlc.narg('dashboard_id') AND d.organization_id = s.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
     AND c.level IN ('red', 'yellow')
     AND c.check_id NOT LIKE 'security.%'
     AND NOT jsonb_exists(e.ignores, c.check_id)
@@ -58,6 +62,9 @@ JOIN environment e ON e.id = s.default_environment_id
 JOIN environment_check c ON c.environment_id = e.id
 LEFT JOIN composer_advisory a ON a.advisory_id = c.params->>'id'
 WHERE m.user_id = sqlc.arg('user_id') AND s.organization_id = sqlc.arg('organization_id')
+  AND (sqlc.narg('dashboard_id')::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = sqlc.narg('dashboard_id') AND d.organization_id = s.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
   AND c.level IN ('red', 'yellow')
   AND c.check_id LIKE 'security.%'
   AND c.params->>'id' <> ''
@@ -90,7 +97,10 @@ SELECT e.id, e.status, e.created_at
 FROM shop s
 JOIN member m ON m.organization_id = s.organization_id
 JOIN environment e ON e.id = s.default_environment_id
-WHERE m.user_id = sqlc.arg('user_id') AND s.organization_id = sqlc.arg('organization_id');
+WHERE m.user_id = sqlc.arg('user_id') AND s.organization_id = sqlc.arg('organization_id')
+  AND (sqlc.narg('dashboard_id')::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = sqlc.narg('dashboard_id') AND d.organization_id = s.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))));
 
 -- name: ListDashboardStatusEvents :many
 SELECT ev.environment_id, ev.old_status, ev.new_status, ev.created_at
@@ -98,6 +108,9 @@ FROM shop s
 JOIN member m ON m.organization_id = s.organization_id
 JOIN environment_status_event ev ON ev.environment_id = s.default_environment_id
 WHERE m.user_id = sqlc.arg('user_id') AND s.organization_id = sqlc.arg('organization_id')
+  AND (sqlc.narg('dashboard_id')::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = sqlc.narg('dashboard_id') AND d.organization_id = s.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
   AND ev.created_at >= sqlc.arg('since')
 ORDER BY ev.environment_id, ev.created_at, ev.id;
 
@@ -109,6 +122,9 @@ FROM environment_store_extension ese
 JOIN environment e ON e.id = ese.environment_id
 JOIN member m ON m.organization_id = e.organization_id
 WHERE m.user_id = sqlc.arg('user_id') AND e.organization_id = sqlc.arg('organization_id')
+  AND (sqlc.narg('dashboard_id')::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = sqlc.narg('dashboard_id') AND d.organization_id = e.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = e.shop_id))))
   AND ese.installed AND ese.latest_version <> ese.version
 UNION
 SELECT ee.name, ee.version, ee.latest_version::text
@@ -116,4 +132,7 @@ FROM environment_extension ee
 JOIN environment e ON e.id = ee.environment_id
 JOIN member m ON m.organization_id = e.organization_id
 WHERE m.user_id = sqlc.arg('user_id') AND e.organization_id = sqlc.arg('organization_id')
+  AND (sqlc.narg('dashboard_id')::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = sqlc.narg('dashboard_id') AND d.organization_id = e.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = e.shop_id))))
   AND ee.installed AND ee.latest_version <> ee.version;

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
-import { defineComponent, h, ref } from "vue";
+import { defineComponent, h, reactive, ref } from "vue";
 import Dashboard from "./Dashboard.vue";
 
 // Stubs
@@ -139,6 +139,23 @@ vi.mock("@/api/generated", async (importOriginal) => ({
   getAccountChangelogs: vi.fn(),
   getAccountDashboard: vi.fn(),
   getAccountShops: vi.fn(),
+  listDashboards: vi.fn(),
+  createDashboard: vi.fn(),
+  updateDashboard: vi.fn(),
+  deleteDashboard: vi.fn(),
+}));
+
+const mockRoute = reactive({
+  name: "account.dashboard",
+  query: {} as Record<string, string>,
+});
+const navigate = vi.fn(async (to: { query: Record<string, string> }) => {
+  mockRoute.query = to.query;
+});
+vi.mock("vue-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("vue-router")>()),
+  useRoute: () => mockRoute,
+  useRouter: () => ({ push: navigate, replace: navigate }),
 }));
 
 // Mock changelog helper
@@ -171,11 +188,44 @@ vi.mock("@/composables/useSession", () => ({
   }),
 }));
 
-import { getAccountChangelogs, getAccountDashboard, getAccountShops } from "@/api/generated";
+import {
+  createDashboard,
+  deleteDashboard,
+  getAccountChangelogs,
+  getAccountDashboard,
+  getAccountShops,
+  listDashboards,
+  updateDashboard,
+} from "@/api/generated";
+import { defaultDashboard } from "@/helpers/dashboard";
+
+const customer = {
+  id: "customer",
+  name: "Customer",
+  allShops: false,
+  shopIds: [2],
+  widgets: [
+    { type: "shops", width: "full" },
+    { type: "status", width: "half" },
+  ],
+};
+
+function answer(data?: unknown, error?: unknown) {
+  return { data, error, response: new Response() } as any;
+}
+
+function mockDashboards(canManage: boolean, ...custom: unknown[]) {
+  vi.mocked(listDashboards).mockResolvedValue(
+    answer({ canManage, dashboards: [defaultDashboard(), ...custom] }),
+  );
+}
 
 describe("Dashboard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    mockRoute.query = {};
+    mockDashboards(false);
     mockActiveOrganizationId.value = null;
     // Populate the environments ref for useAccountEnvironments mock
     mockEnvironmentsRef.value = mockEnvironments;
@@ -334,22 +384,22 @@ describe("Dashboard", () => {
     const wrapper = mountComponent();
     await flushPromises();
 
-    const errorFilter = wrapper
-      .findAll("button")
-      .find((b) => b.text().includes("Errors") && b.attributes("aria-pressed") !== undefined);
-    expect(errorFilter).toBeTruthy();
-    await errorFilter!.trigger("click");
+    const errorFilter = () =>
+      wrapper
+        .findAll("button")
+        .find((b) => b.text().includes("Errors") && b.attributes("aria-pressed") !== undefined)!;
+    await errorFilter().trigger("click");
     await flushPromises();
-    expect(errorFilter!.attributes("aria-pressed")).toBe("true");
-    const shopGrid = wrapper.find("section");
-    expect(shopGrid.text()).not.toContain("Test Shop 1");
-    expect(shopGrid.text()).toContain("Test Shop 2");
+    expect(errorFilter().attributes("aria-pressed")).toBe("true");
+    const shopGrid = () => wrapper.find("section");
+    expect(shopGrid().text()).not.toContain("Test Shop 1");
+    expect(shopGrid().text()).toContain("Test Shop 2");
 
     mockActiveOrganizationId.value = "org-2";
     await flushPromises();
-    expect(errorFilter!.attributes("aria-pressed")).toBe("false");
-    expect(shopGrid.text()).toContain("Test Shop 1");
-    expect(shopGrid.text()).toContain("Test Shop 2");
+    expect(errorFilter().attributes("aria-pressed")).toBe("false");
+    expect(shopGrid().text()).toContain("Test Shop 1");
+    expect(shopGrid().text()).toContain("Test Shop 2");
   });
 
   it("ignores stale dashboard responses after an organization switch", async () => {
@@ -409,5 +459,98 @@ describe("Dashboard", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("Later Org Shop");
     expect(wrapper.text()).not.toContain("Stale Org Shop");
+  });
+
+  function button(wrapper: ReturnType<typeof mountComponent>, label: string) {
+    return wrapper
+      .findAll("button")
+      .find((b) => b.text() === label || b.attributes("aria-label") === label);
+  }
+
+  it("shows only the shops and widgets of the dashboard in the address", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockRoute.query = { dashboard: "customer" };
+    mockDashboards(false, customer);
+    const wrapper = mountComponent();
+    await flushPromises();
+
+    expect(vi.mocked(getAccountDashboard)).toHaveBeenCalledWith({
+      query: { dashboardId: "customer" },
+    });
+    expect(wrapper.text()).toContain("Test Shop 2");
+    expect(wrapper.text()).not.toContain("Test Shop 1");
+    expect(wrapper.text()).not.toContain("Needs attention");
+    // Members can look but not change anything.
+    expect(button(wrapper, "Customize")).toBeUndefined();
+    expect(wrapper.text()).not.toContain("New dashboard");
+  });
+
+  it("falls back to the default dashboard when the one in the address is gone", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockRoute.query = { dashboard: "deleted" };
+    const wrapper = mountComponent();
+    await flushPromises();
+    expect(mockRoute.query).toEqual({});
+    expect(vi.mocked(getAccountDashboard)).toHaveBeenLastCalledWith({ query: undefined });
+    expect(wrapper.text()).toContain("Test Shop 1");
+  });
+
+  it("previews layout changes and drops them on cancel", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockDashboards(true);
+    const wrapper = mountComponent();
+    await flushPromises();
+    await button(wrapper, "Customize")!.trigger("click");
+    // The default dashboard has no name and always all shops.
+    expect(wrapper.find("form input").exists()).toBe(false);
+
+    await button(wrapper, "Remove Needs attention")!.trigger("click");
+    expect(wrapper.text()).not.toContain("Admin worker");
+    await button(wrapper, "Cancel")!.trigger("click");
+    expect(wrapper.text()).toContain("Admin worker");
+
+    await button(wrapper, "Customize")!.trigger("click");
+    await button(wrapper, "Move Shop status down")!.trigger("click");
+    vi.mocked(updateDashboard).mockResolvedValue(answer());
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    const call = vi.mocked(updateDashboard).mock.calls[0][0];
+    expect(call.path).toEqual({ orgId: "org-1", dashboardId: "default" });
+    expect(call.body.widgets.slice(0, 2).map((widget) => widget.type)).toEqual([
+      "extensionUpdates",
+      "status",
+    ]);
+    expect(wrapper.find("form").exists()).toBe(false);
+  });
+
+  it("creates a dashboard for chosen shops and opens it", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockDashboards(true);
+    const wrapper = mountComponent();
+    await flushPromises();
+    await button(wrapper, "+ New dashboard")!.trigger("click");
+    await wrapper.find("form input[maxlength]").setValue("Customer");
+    await wrapper.findAll("form input[type=radio]")[1].setValue();
+    expect(button(wrapper, "Save")!.attributes("disabled")).toBeDefined();
+    await wrapper.findAll("form input[type=checkbox]")[1].setValue(true);
+
+    vi.mocked(createDashboard).mockResolvedValueOnce(answer(undefined, { message: "Nope" }));
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.find("form").text()).toContain("Nope");
+
+    vi.mocked(createDashboard).mockResolvedValueOnce(answer({ id: "customer" }));
+    mockDashboards(true, customer);
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(vi.mocked(createDashboard).mock.lastCall![0].body).toMatchObject({
+      name: "Customer",
+      allShops: false,
+      shopIds: [2],
+    });
+    expect(mockRoute.query).toEqual({ dashboard: "customer" });
+    expect(wrapper.find("[aria-current=page]").text()).toBe("Customer");
+    expect(wrapper.text()).not.toContain("Test Shop 1");
+    expect(vi.mocked(deleteDashboard)).not.toHaveBeenCalled();
   });
 });

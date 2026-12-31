@@ -437,6 +437,40 @@ type DashboardStatusDay struct {
 	Red    int    `json:"red"`
 }
 
+// DashboardWidget is one block of a dashboard; the list order is the layout.
+type DashboardWidget struct {
+	Type  string `json:"type" enum:"status,extensionUpdates,attention,advisories,statusHistory,shopwareVersions,phpVersions,recentChanges,shops"`
+	Width string `json:"width" enum:"third,half,twoThirds,full"`
+}
+
+// Dashboard is a saved selection of shops and widgets.
+type Dashboard struct {
+	Id       string            `json:"id" doc:"\"default\" for the built-in dashboard, which has no name"`
+	Name     string            `json:"name"`
+	AllShops bool              `json:"allShops"`
+	ShopIds  []int             `json:"shopIds" doc:"Empty when allShops is true"`
+	Widgets  []DashboardWidget `json:"widgets"`
+}
+
+// DashboardList defines model for DashboardList.
+type DashboardList struct {
+	CanManage  bool        `json:"canManage"`
+	Dashboards []Dashboard `json:"dashboards"`
+}
+
+// SaveDashboardRequest defines model for SaveDashboardRequest.
+type SaveDashboardRequest struct {
+	Name     string            `json:"name" maxLength:"60"`
+	AllShops bool              `json:"allShops"`
+	ShopIds  []int             `json:"shopIds" maxItems:"5000"`
+	Widgets  []DashboardWidget `json:"widgets" maxItems:"20"`
+}
+
+// CreateDashboardResponse defines model for CreateDashboardResponse.
+type CreateDashboardResponse struct {
+	Id string `json:"id"`
+}
+
 // AccountEnvironment defines model for AccountEnvironment.
 type AccountEnvironment struct {
 	Favicon          *string    `json:"favicon"`

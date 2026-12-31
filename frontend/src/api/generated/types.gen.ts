@@ -774,6 +774,10 @@ export type CreateCliDeploymentResponse = {
     url: string;
 };
 
+export type CreateDashboardResponse = {
+    id: string;
+};
+
 export type CreateEnvironmentOutputBody = {
     id: number;
 };
@@ -823,6 +827,20 @@ export type CurrentSessionResponse = {
     userId: string;
 };
 
+export type Dashboard = {
+    allShops: boolean;
+    /**
+     * "default" for the built-in dashboard, which has no name
+     */
+    id: string;
+    name: string;
+    /**
+     * Empty when allShops is true
+     */
+    shopIds: Array<number>;
+    widgets: Array<DashboardWidget>;
+};
+
 export type DashboardAdvisory = {
     cve: string | null;
     environmentIds: Array<number>;
@@ -846,11 +864,21 @@ export type DashboardAttentionItem = {
     };
 };
 
+export type DashboardList = {
+    canManage: boolean;
+    dashboards: Array<Dashboard>;
+};
+
 export type DashboardStatusDay = {
     date: string;
     green: number;
     red: number;
     yellow: number;
+};
+
+export type DashboardWidget = {
+    type: 'status' | 'extensionUpdates' | 'attention' | 'advisories' | 'statusHistory' | 'shopwareVersions' | 'phpVersions' | 'recentChanges' | 'shops';
+    width: 'third' | 'half' | 'twoThirds' | 'full';
 };
 
 export type DeletePasskeyRequest = {
@@ -1292,6 +1320,13 @@ export type RevokeSessionRequest = {
     sessionId: string;
 };
 
+export type SaveDashboardRequest = {
+    allShops: boolean;
+    name: string;
+    shopIds: Array<number>;
+    widgets: Array<DashboardWidget>;
+};
+
 export type SaveNotificationDestinationRequest = {
     /**
      * Notification DSN. Leave empty on update to keep existing credentials.
@@ -1547,7 +1582,12 @@ export type UserProfile = {
 export type GetAccountChangelogsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Only cover the shops of this saved dashboard
+         */
+        dashboardId?: string;
+    };
     url: '/account/changelogs';
 };
 
@@ -1556,6 +1596,10 @@ export type GetAccountChangelogsErrors = {
      * Unauthorized
      */
     401: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
     /**
      * Internal Server Error
      */
@@ -1576,7 +1620,12 @@ export type GetAccountChangelogsResponse = GetAccountChangelogsResponses[keyof G
 export type GetAccountDashboardData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Only cover the shops of this saved dashboard
+         */
+        dashboardId?: string;
+    };
     url: '/account/dashboard';
 };
 
@@ -1585,6 +1634,10 @@ export type GetAccountDashboardErrors = {
      * Unauthorized
      */
     401: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
     /**
      * Internal Server Error
      */
@@ -5735,6 +5788,184 @@ export type DeleteNotificationResponses = {
 };
 
 export type DeleteNotificationResponse = DeleteNotificationResponses[keyof DeleteNotificationResponses];
+
+export type ListDashboardsData = {
+    body?: never;
+    path: {
+        orgId: string;
+    };
+    query?: never;
+    url: '/organizations/{orgId}/dashboards';
+};
+
+export type ListDashboardsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+};
+
+export type ListDashboardsError = ListDashboardsErrors[keyof ListDashboardsErrors];
+
+export type ListDashboardsResponses = {
+    /**
+     * OK
+     */
+    200: DashboardList;
+};
+
+export type ListDashboardsResponse = ListDashboardsResponses[keyof ListDashboardsResponses];
+
+export type CreateDashboardData = {
+    body: SaveDashboardRequest;
+    path: {
+        orgId: string;
+    };
+    query?: never;
+    url: '/organizations/{orgId}/dashboards';
+};
+
+export type CreateDashboardErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+};
+
+export type CreateDashboardError = CreateDashboardErrors[keyof CreateDashboardErrors];
+
+export type CreateDashboardResponses = {
+    /**
+     * Created
+     */
+    201: CreateDashboardResponse;
+};
+
+export type CreateDashboardResponse2 = CreateDashboardResponses[keyof CreateDashboardResponses];
+
+export type DeleteDashboardData = {
+    body?: never;
+    path: {
+        orgId: string;
+        dashboardId: string;
+    };
+    query?: never;
+    url: '/organizations/{orgId}/dashboards/{dashboardId}';
+};
+
+export type DeleteDashboardErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+};
+
+export type DeleteDashboardError = DeleteDashboardErrors[keyof DeleteDashboardErrors];
+
+export type DeleteDashboardResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteDashboardResponse = DeleteDashboardResponses[keyof DeleteDashboardResponses];
+
+export type UpdateDashboardData = {
+    body: SaveDashboardRequest;
+    path: {
+        orgId: string;
+        dashboardId: string;
+    };
+    query?: never;
+    url: '/organizations/{orgId}/dashboards/{dashboardId}';
+};
+
+export type UpdateDashboardErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+};
+
+export type UpdateDashboardError = UpdateDashboardErrors[keyof UpdateDashboardErrors];
+
+export type UpdateDashboardResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type UpdateDashboardResponse = UpdateDashboardResponses[keyof UpdateDashboardResponses];
 
 export type GetOrganizationEnvironmentsData = {
     body?: never;
