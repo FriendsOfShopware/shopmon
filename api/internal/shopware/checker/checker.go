@@ -3,6 +3,7 @@ package checker
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -133,8 +134,12 @@ type Input struct {
 	QueueInfo      []QueueInfo
 	CacheInfo      CacheInfo
 	Client         HTTPClient
-	Ignores        []string
-	Missing        MissingData
+	// WebClient makes unauthenticated requests to the shop's public URL. It
+	// must carry the shop network guard (shopware.NewHTTPClient). Nil skips
+	// the checks that need it.
+	WebClient *http.Client
+	Ignores   []string
+	Missing   MissingData
 	// TaskGrace is how long a scheduled task may run past its next
 	// execution time before it counts as overdue. Configured per environment;
 	// zero means a task is overdue the moment its due time passes.
@@ -366,6 +371,7 @@ func RunAll(ctx context.Context, input Input) Result {
 		checkTasks,
 		checkFroshTools,
 		checkHTTPS,
+		checkWebInstaller,
 	}
 
 	wg.Add(len(checkers))
