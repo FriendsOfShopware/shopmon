@@ -1,0 +1,118 @@
+package uptime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/friendsofshopware/shopmon/api/internal/httputil"
+)
+
+// HealthCheckPath is Shopware's unauthenticated API health check. It answers
+// without rendering a storefront page, so checking it often costs the shop
+// next to nothing, and storefront maintenance mode does not affect it.
+const HealthCheckPath = "/api/_info/health-check"
+
+const (
+	maxBodyRead    = 64 << 10
+	maxErrorLength = 200
+)
+
+// Result is one check outcome. Err is empty on success.
+type Result struct {
+	OK         bool
+	StatusCode int
+	Latency    time.Duration
+	Err        string
+}
+
+// Prober checks one environment.
+type Prober interface {
+	Probe(ctx context.Context, environmentURL string) Result
+}
+
+// HTTPProber checks the Shopware API health endpoint with one shared client.
+type HTTPProber struct {
+	client  *http.Client
+	timeout time.Duration
+}
+
+// NewHTTPProber returns a prober using client, which should carry the shop
+// network guard (shopware.NewUntracedHTTPClient).
+func NewHTTPProber(client *http.Client, timeout time.Duration) *HTTPProber {
+	return &HTTPProber{client: client, timeout: timeout}
+}
+
+// HealthCheckURL joins the environment's API URL and the health check path.
+func HealthCheckURL(environmentURL string) string {
+	return strings.TrimRight(environmentURL, "/") + HealthCheckPath
+}
+
+func (p *HTTPProber) Probe(ctx context.Context, environmentURL string) Result {
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, HealthCheckURL(environmentURL), nil)
+	if err != nil {
+		return Result{Err: truncate(fmt.Sprintf("invalid URL: %v", err))}
+	}
+	req.Header.Set("User-Agent", httputil.UserAgentString())
+
+	start := time.Now()
+	resp, err := p.client.Do(req)
+	latency := time.Since(start)
+	if err != nil {
+		return Result{Latency: latency, Err: classifyError(err)}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	// Drain a little so the connection can be reused; ignore the content.
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyRead))
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return Result{StatusCode: resp.StatusCode, Latency: latency, Err: fmt.Sprintf("HTTP %d", resp.StatusCode)}
+	}
+	return Result{OK: true, StatusCode: resp.StatusCode, Latency: latency}
+}
+
+// classifyError turns transport errors into short reasons an owner can act on.
+func classifyError(err error) string {
+	msg := err.Error()
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case strings.Contains(msg, "non-public address"):
+		return "address is not public"
+	case strings.Contains(msg, "non-HTTPS scheme"):
+		return "redirects to HTTP"
+	case strings.Contains(msg, "too many redirects"):
+		return "too many redirects"
+	}
+
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return "DNS lookup failed"
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "dial" {
+		if opErr.Timeout() {
+			return "connect timeout"
+		}
+		return "connection refused or unreachable"
+	}
+	if strings.Contains(msg, "tls:") || strings.Contains(msg, "x509:") || strings.Contains(msg, "certificate") {
+		return "TLS error"
+	}
+	return truncate(msg)
+}
+
+func truncate(msg string) string {
+	if len(msg) > maxErrorLength {
+		return msg[:maxErrorLength]
+	}
+	return msg
+}

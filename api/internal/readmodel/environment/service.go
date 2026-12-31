@@ -106,6 +106,7 @@ type detailAggregate struct {
 	tasks          []queries.EnvironmentScheduledTask
 	queues         []queries.EnvironmentQueue
 	cache          *queries.EnvironmentCache
+	uptime         *queries.EnvironmentUptime
 	checks         []queries.EnvironmentCheck
 	scrapeIssues   []queries.EnvironmentScrapeIssue
 	sitespeeds     []queries.EnvironmentSitespeed
@@ -153,6 +154,17 @@ func (s *Service) loadAggregate(ctx context.Context, environmentID int32, langua
 			return fmt.Errorf("get environment cache: %w", err)
 		}
 		aggregate.cache = &row
+		return nil
+	})
+	group.Go(func() error {
+		row, err := s.queries.GetEnvironmentUptime(groupCtx, environmentID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("get environment uptime: %w", err)
+		}
+		aggregate.uptime = &row
 		return nil
 	})
 	group.Go(func() error {
@@ -321,6 +333,7 @@ func (s *Service) buildDetail(environment *queries.GetEnvironmentByIDRow, aggreg
 		ScheduledTasks:           mapEnvironmentScheduledTasks(aggregate.tasks),
 		Queues:                   mapEnvironmentQueues(aggregate.queues),
 		Cache:                    mapEnvironmentCache(aggregate.cache),
+		Uptime:                   mapEnvironmentUptime(aggregate.uptime),
 		Checks:                   mapEnvironmentChecks(aggregate.checks),
 		ScrapeIssues:             mapEnvironmentScrapeIssues(aggregate.scrapeIssues),
 		Sitespeeds:               mapEnvironmentSitespeeds(aggregate.sitespeeds),
@@ -330,6 +343,20 @@ func (s *Service) buildDetail(environment *queries.GetEnvironmentByIDRow, aggreg
 		LastChangelog:            lastChangelog,
 		Subscribed:               aggregate.subscribed,
 	}, nil
+}
+
+func mapEnvironmentUptime(row *queries.EnvironmentUptime) *api.EnvironmentUptime {
+	if row == nil || !row.LastCheckedAt.Valid {
+		return nil
+	}
+	return &api.EnvironmentUptime{
+		Status:          row.Status,
+		LastCheckedAt:   database.TimePtr(row.LastCheckedAt),
+		LastStatusCode:  int32PointerToInt(row.LastStatusCode),
+		LastLatencyMs:   int32PointerToInt(row.LastLatencyMs),
+		LastError:       row.LastError,
+		StatusChangedAt: database.TimePtr(row.StatusChangedAt),
+	}
 }
 
 func sitespeedDetailURL(cfg *config.Config, environmentID int32, enabled bool) *string {

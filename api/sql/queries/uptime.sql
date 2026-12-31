@@ -1,0 +1,59 @@
+-- name: EnsureUptimeMonitors :exec
+-- Creates the state row for every environment that has none yet. The first
+-- check is spread randomly over one interval so a fresh install or a batch of
+-- new shops does not get checked in the same second.
+INSERT INTO environment_uptime (environment_id, next_check_at)
+SELECT e.id, sqlc.arg(now)::timestamp + make_interval(secs => random() * sqlc.arg(spread_seconds)::double precision)
+FROM environment e
+ON CONFLICT (environment_id) DO NOTHING;
+
+-- name: GetOldestUptimeCheckDue :one
+-- The oldest due time; how far it lies in the past is the loop's lag.
+SELECT min(next_check_at)::timestamp AS oldest FROM environment_uptime;
+
+-- name: ClaimDueUptimeMonitors :many
+-- Claims due monitors and moves their next check one interval ahead in the
+-- same statement. SKIP LOCKED lets any number of workers claim side by side
+-- without probing the same environment twice.
+WITH due AS (
+  SELECT u.environment_id
+  FROM environment_uptime u
+  WHERE u.next_check_at <= sqlc.arg(now)::timestamp
+  ORDER BY u.next_check_at
+  LIMIT sqlc.arg(batch_size)::int
+  FOR UPDATE SKIP LOCKED
+)
+UPDATE environment_uptime u
+SET next_check_at = sqlc.arg(now)::timestamp + make_interval(secs => sqlc.arg(interval_seconds)::double precision)
+FROM due, environment e
+LEFT JOIN deployment d ON d.id = e.active_deployment_id
+WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
+RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end;
+
+-- name: RecordUptimeCheck :exec
+-- Stores one check result. next_check_at only moves when a recheck is wanted
+-- sooner than the claimed schedule.
+UPDATE environment_uptime
+SET status = sqlc.arg(status),
+    consecutive_failures = sqlc.arg(consecutive_failures),
+    consecutive_successes = sqlc.arg(consecutive_successes),
+    last_checked_at = sqlc.arg(checked_at)::timestamp,
+    last_status_code = sqlc.narg(last_status_code),
+    last_latency_ms = sqlc.narg(last_latency_ms),
+    last_error = sqlc.narg(last_error),
+    status_changed_at = CASE WHEN status <> sqlc.arg(status) THEN sqlc.arg(checked_at)::timestamp ELSE status_changed_at END,
+    next_check_at = LEAST(next_check_at, COALESCE(sqlc.narg(next_check_at)::timestamp, next_check_at))
+WHERE environment_id = sqlc.arg(environment_id);
+
+-- name: OpenUptimeIncident :exec
+INSERT INTO environment_uptime_incident (environment_id, started_at, status_code, error)
+VALUES (sqlc.arg(environment_id), sqlc.arg(started_at)::timestamp, sqlc.narg(status_code), sqlc.narg(error))
+ON CONFLICT (environment_id) WHERE resolved_at IS NULL DO NOTHING;
+
+-- name: ResolveUptimeIncident :exec
+UPDATE environment_uptime_incident
+SET resolved_at = sqlc.arg(resolved_at)::timestamp
+WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL;
+
+-- name: GetEnvironmentUptime :one
+SELECT * FROM environment_uptime WHERE environment_id = $1;

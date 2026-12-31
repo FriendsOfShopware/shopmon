@@ -1027,6 +1027,18 @@ type ApiKeyScope struct {
 	Value       string `json:"value"`
 }
 
+// EnvironmentUptime is the latest uptime check of an environment's API health
+// endpoint.
+type EnvironmentUptime struct {
+	// Status is up, down, or unknown before enough checks ran.
+	Status          string     `json:"status" enum:"unknown,up,down"`
+	LastCheckedAt   *time.Time `json:"lastCheckedAt"`
+	LastStatusCode  *int       `json:"lastStatusCode"`
+	LastLatencyMs   *int       `json:"lastLatencyMs"`
+	LastError       *string    `json:"lastError"`
+	StatusChangedAt *time.Time `json:"statusChangedAt"`
+}
+
 // CacheInfo defines model for CacheInfo.
 type CacheInfo struct {
 	CacheAdapter *string `json:"cacheAdapter,omitempty"`
@@ -1333,6 +1345,9 @@ type EnvironmentDetail struct {
 	ShopwareVersion    string                   `json:"shopwareVersion"`
 	SitespeedDetailUrl *string                  `json:"sitespeedDetailUrl"`
 	SitespeedEnabled   bool                     `json:"sitespeedEnabled"`
+
+	// Uptime is the latest uptime check, or null before the first one.
+	Uptime *EnvironmentUptime `json:"uptime"`
 
 	// OpenAccountFindings is the number of account changes awaiting review.
 	OpenAccountFindings int `json:"openAccountFindings"`

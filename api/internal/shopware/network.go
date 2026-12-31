@@ -33,3 +33,13 @@ func NewHTTPClient(timeout time.Duration) *http.Client {
 	}
 	return httputil.NewSSRFSafeHTTPClient(timeout)
 }
+
+// NewUntracedHTTPClient is NewHTTPClient without HTTP client spans, for
+// requests so frequent that a span each would flood tracing (uptime checks
+// run every few seconds across all shops). The network guard is the same.
+func NewUntracedHTTPClient(timeout time.Duration) *http.Client {
+	if allowPrivateNetworks.Load() {
+		return &http.Client{Timeout: timeout, Transport: http.DefaultTransport.(*http.Transport).Clone()}
+	}
+	return httputil.NewSecretHTTPClient(timeout)
+}

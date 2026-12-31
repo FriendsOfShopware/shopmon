@@ -14,12 +14,15 @@ import (
 	"github.com/friendsofshopware/shopmon/api/internal/config"
 	"github.com/friendsofshopware/shopmon/api/internal/database"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
+	"github.com/friendsofshopware/shopmon/api/internal/httputil"
 	"github.com/friendsofshopware/shopmon/api/internal/jobs"
 	jobspostgres "github.com/friendsofshopware/shopmon/api/internal/jobs/postgres"
 	"github.com/friendsofshopware/shopmon/api/internal/mail"
 	"github.com/friendsofshopware/shopmon/api/internal/maintenance"
 	monitoringscrape "github.com/friendsofshopware/shopmon/api/internal/monitoring/scrape"
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring/sitespeed"
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
+	uptimepostgres "github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime/postgres"
 	"github.com/friendsofshopware/shopmon/api/internal/notify"
 	"github.com/friendsofshopware/shopmon/api/internal/shopware"
 	"github.com/friendsofshopware/shopmon/api/internal/shopwarepackages"
@@ -160,6 +163,24 @@ func runWorker(cmd *cobra.Command, args []string) error {
 		},
 	})
 
+	// Uptime checks run in their own loop, not through the queue: they are
+	// frequent and worthless minutes later, so they would only flood it.
+	var uptimeLoop *uptime.Loop
+	if cfg.UptimeEnabled {
+		const uptimeTimeout = 10 * time.Second
+		uptimeLoop = uptime.NewLoop(uptime.Config{
+			Interval:         cfg.UptimeInterval,
+			Timeout:          uptimeTimeout,
+			MaxConcurrent:    cfg.UptimeMaxConcurrent,
+			DeploymentSettle: cfg.DeploymentScrapeDelay,
+		},
+			uptimepostgres.NewRepository(pool, q),
+			uptime.NewHTTPProber(shopware.NewUntracedHTTPClient(uptimeTimeout), uptimeTimeout),
+			uptime.NewHTTPCanaries(uptime.CanaryURLs(cfg.UptimeCanaryURLs), httputil.NewSecretHTTPClient(5*time.Second), 30*time.Second),
+		)
+		uptimeLoop.Start(ctx)
+	}
+
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
@@ -174,6 +195,10 @@ func runWorker(cmd *cobra.Command, args []string) error {
 
 	// Stop scheduling new tasks and wait for any active schedule to finish.
 	schedulerCtx := scheduler.Stop()
+
+	if uptimeLoop != nil {
+		uptimeLoop.Stop()
+	}
 
 	// worker.Run drains in-flight jobs (bounded by ShutdownTimeout) once ctx is
 	// cancelled. Wait for it to finish before deferred resources (pool, otel) are

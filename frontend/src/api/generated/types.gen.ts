@@ -953,6 +953,7 @@ export type EnvironmentDetail = {
     status: string;
     subscribed: boolean;
     taskGraceMinutes: number;
+    uptime: EnvironmentUptime;
     url: string;
 };
 
@@ -1001,6 +1002,15 @@ export type EnvironmentScrapeIssue = {
     params?: {
         [key: string]: unknown;
     };
+};
+
+export type EnvironmentUptime = {
+    lastCheckedAt: string | null;
+    lastError: string | null;
+    lastLatencyMs: number | null;
+    lastStatusCode: number | null;
+    status: 'unknown' | 'up' | 'down';
+    statusChangedAt: string | null;
 };
 
 export type ErrorResponse = {

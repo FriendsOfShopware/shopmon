@@ -204,7 +204,7 @@ func newSSRFSafeHTTPClient(timeout time.Duration, trace bool) *http.Client {
 			}
 
 			// Pin to a vetted IP to avoid DNS-rebinding between check and dial.
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+			return dialVetted(ctx, dialer.DialContext, network, ips, port)
 		},
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          10,
@@ -237,6 +237,25 @@ func newSSRFSafeHTTPClient(timeout time.Duration, trace bool) *http.Client {
 			return nil
 		},
 	}
+}
+
+// dialVetted connects to the first vetted address that answers, in resolver
+// order. Browsers fall back to the next address the same way, so a shop whose
+// first address is dead (a failed load balancer node, an IPv6 address on a
+// host without an IPv6 route) must not look unreachable here.
+func dialVetted(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), network string, ips []net.IPAddr, port string) (net.Conn, error) {
+	var lastErr error
+	for _, ip := range ips {
+		conn, err := dial(ctx, network, net.JoinHostPort(ip.IP.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, lastErr
 }
 
 // IsLoopbackURL reports whether rawURL targets the local machine — host exactly
