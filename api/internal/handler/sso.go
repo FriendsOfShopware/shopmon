@@ -93,6 +93,9 @@ func (h *Handler) UpdateSsoProvider(ctx context.Context, input *updateSsoProvide
 	if err != nil {
 		return nil, err
 	}
+	if err := requireRecentSignIn(ctx); err != nil {
+		return nil, err
+	}
 
 	err = h.sso.Update(ctx, organizationsso.UpdateCommand{
 		UserID:         user.ID,
@@ -119,6 +122,9 @@ func (h *Handler) UpdateSsoProvider(ctx context.Context, input *updateSsoProvide
 func (h *Handler) DeleteSsoProvider(ctx context.Context, input *ssoProviderPathInput) (*struct{}, error) {
 	user, err := h.requireUser(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireRecentSignIn(ctx); err != nil {
 		return nil, err
 	}
 
