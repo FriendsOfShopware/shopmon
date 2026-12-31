@@ -7,6 +7,8 @@ defineProps<{
   value: string | number;
   label: string;
   title?: string;
+  /** Smaller value, for text such as a date that would not fit otherwise. */
+  compact?: boolean;
   color?: "primary" | "success" | "warning" | "destructive" | "muted";
 }>();
 
@@ -29,7 +31,11 @@ const colorClasses: Record<string, { bg: string; text: string }> = {
         <component :is="icon" class="size-4" :class="colorClasses[color ?? 'primary'].text" />
       </div>
       <div class="min-w-0 flex-1">
-        <div class="truncate text-2xl font-bold tabular-nums" :title="title ?? String(value)">
+        <div
+          class="truncate font-bold tabular-nums"
+          :class="compact ? 'text-base' : 'text-2xl'"
+          :title="title ?? String(value)"
+        >
           {{ value }}
         </div>
         <div class="truncate text-xs text-muted-foreground">{{ label }}</div>

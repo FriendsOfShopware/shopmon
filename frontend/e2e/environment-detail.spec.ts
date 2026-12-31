@@ -12,13 +12,13 @@ test.describe("environment detail tabs", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(BASE);
     // Wait for the tab bar so we don't race the session guard / initial load.
-    await expect(tab(page, /Environment information/)).toBeVisible();
+    await expect(tab(page, /^Overview/)).toBeVisible();
   });
 
-  test("loads the environment information tab", async ({ page }) => {
+  test("loads the overview", async ({ page }) => {
     await expect(page).toHaveURL(new RegExp(`${BASE}$`));
-    await expect(tab(page, /Environment information/)).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Security & Health Checks" })).toBeVisible();
+    await expect(tab(page, /^Overview/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
   });
 
   // Each tab is a link whose href is the tab's route segment.
