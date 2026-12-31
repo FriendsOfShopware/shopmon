@@ -191,3 +191,20 @@ func TestBuildOrgInviteEmailExplainsSignup(t *testing.T) {
 	assert.Contains(t, email.Text, "No Shopmon account yet?")
 	assert.Contains(t, email.HTML, "https://app.example.com/accept/1")
 }
+
+func TestBuildEmailKeepsQuotesReadable(t *testing.T) {
+	rec := mailertest.NewRecordingTransport("")
+	svc, err := NewServiceWithTransport(rec, "sender@example.com", "", "https://app.example.test")
+	require.NoError(t, err)
+
+	email := svc.BuildAlertEmail("Alice", "Subject", `Shop "Demo" didn't respond & <b>failed</b>`, "**Check** it", nil)
+
+	// blackfriday turns straight quotes into typographic ones.
+	assert.Contains(t, email.HTML, "Shop “Demo” didn’t respond &amp; &lt;b&gt;failed&lt;/b&gt;")
+	assert.NotContains(t, email.HTML, "&amp;#")
+	assert.NotContains(t, email.HTML, "<b>failed</b>")
+	assert.Contains(t, email.HTML, "<strong")
+
+	confirmation := svc.BuildConfirmationEmail("Alice", "https://app.example.test/account/confirm/tok")
+	assert.NotContains(t, confirmation.HTML, "&amp;#39;")
+}
