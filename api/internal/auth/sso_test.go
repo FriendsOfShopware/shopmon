@@ -166,8 +166,8 @@ func seedSSOProvider(t *testing.T, env *testutil.TestEnv, providerID, domain, or
 	}`, idpURL, idpURL, idpURL)
 
 	_, err := env.Pool.Exec(t.Context(), `
-		INSERT INTO sso_provider (id, issuer, oidc_config, provider_id, organization_id, domain)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO sso_provider (id, issuer, oidc_config, provider_id, organization_id, domain, domain_verified_at)
+		VALUES ($1, $2, $3, $4, $5, $6, NOW())
 	`, "sso-"+providerID, idpURL, oidcConfig, providerID, orgID, domain)
 	require.NoError(t, err)
 }
@@ -638,8 +638,8 @@ func TestSSOCallback_RejectsInsecureStoredEndpoint(t *testing.T) {
 		"clientSecret": "test-client-secret"
 	}`, idp.server.URL, idp.server.URL)
 	_, err := env.Pool.Exec(t.Context(), `
-		INSERT INTO sso_provider (id, issuer, oidc_config, provider_id, organization_id, domain)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO sso_provider (id, issuer, oidc_config, provider_id, organization_id, domain, domain_verified_at)
+		VALUES ($1, $2, $3, $4, $5, $6, NOW())
 	`, "sso-evilcorp-oidc", idp.server.URL, oidcConfig, "evilcorp-oidc", orgID, "evilcorp.com")
 	require.NoError(t, err)
 

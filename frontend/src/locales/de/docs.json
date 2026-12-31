@@ -63,7 +63,7 @@
       },
       "sso": {
         "title": "Single Sign-On (SSO)",
-        "content": "<p>Organisationen können OIDC-basiertes SSO konfigurieren. Auto-Discovery über <code>/.well-known/openid-configuration</code> wird unterstützt – geben Sie einfach die Aussteller-URL an. Benutzer mit passenden E-Mail-Domains werden automatisch weitergeleitet.</p>"
+        "content": "<p>Organisationen können OIDC-basiertes SSO konfigurieren. Auto-Discovery über <code>/.well-known/openid-configuration</code> wird unterstützt – geben Sie einfach die Aussteller-URL an. Benutzer mit passenden E-Mail-Domains werden automatisch weitergeleitet. Bevor die Anmeldung funktioniert, muss ein Organisations-Admin die Kontrolle über die Domain nachweisen, indem er den auf der SSO-Seite angezeigten DNS-TXT-Eintrag veröffentlicht. Jede Domain kann nur von einer Organisation verifiziert werden, der Identitätsanbieter darf nur Adressen genau dieser Domain anmelden, und öffentliche E-Mail-Domains wie gmail.com sind nicht erlaubt.</p>"
       },
       "scraping": {
         "title": "So funktioniert Scraping",

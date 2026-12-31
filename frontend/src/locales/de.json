@@ -918,7 +918,7 @@
     "noProvidersHint": "Fügen Sie einen SSO-Anbieter hinzu, um Single Sign-On für Ihre Organisation zu aktivieren.",
     "editProvider": "SSO-Anbieter bearbeiten",
     "addProviderTitle": "SSO-Anbieter hinzufügen",
-    "domainHelp": "Benutzer mit E-Mail-Adressen dieser Domain verwenden diesen SSO-Anbieter",
+    "domainHelp": "Benutzer mit E-Mail-Adressen dieser Domain verwenden diesen SSO-Anbieter. Die Domain muss per DNS verifiziert werden, bevor die Anmeldung funktioniert.",
     "issuerUrl": "Aussteller-URL",
     "discover": "Erkennen",
     "issuerHelp": "Die Aussteller-URL Ihres Identitätsanbieters",
@@ -944,7 +944,16 @@
     "providerUpdated": "SSO-Anbieter erfolgreich aktualisiert",
     "providerAdded": "SSO-Anbieter erfolgreich hinzugefügt",
     "providerDeleted": "SSO-Anbieter erfolgreich gelöscht",
-    "failedDiscover": "OpenID-Konfiguration konnte nicht ermittelt werden"
+    "failedDiscover": "OpenID-Konfiguration konnte nicht ermittelt werden",
+    "domainVerified": "Verifiziert",
+    "domainUnverified": "Domain nicht verifiziert",
+    "verifyDomainHelp": "Die Anmeldung über diesen Anbieter bleibt deaktiviert, bis Sie nachweisen, dass Sie diese Domain kontrollieren. Legen Sie diesen TXT-Eintrag in Ihrem DNS an und klicken Sie dann auf „Domain verifizieren“.",
+    "txtRecordName": "Name des TXT-Eintrags",
+    "txtRecordValue": "Wert des TXT-Eintrags",
+    "verifyDomain": "Domain verifizieren",
+    "domainVerifiedSuccess": "Domain verifiziert. Benutzer dieser Domain können sich jetzt per SSO anmelden.",
+    "domainVerifyFailed": "Domain-Verifizierung fehlgeschlagen",
+    "callbackAfterSave": "Die Callback-URL wird nach dem Speichern des Anbieters angezeigt. Tragen Sie sie bei Ihrem Identitätsanbieter ein und verifizieren Sie danach Ihre Domain."
   },
   "shopDetail": {
     "shopInfo": "Umgebungs-Informationen",

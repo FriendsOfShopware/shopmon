@@ -484,12 +484,14 @@ type ShopwareVersion struct {
 }
 
 type SsoProvider struct {
-	ID             string  `json:"id"`
-	Issuer         string  `json:"issuer"`
-	OidcConfig     *string `json:"oidc_config"`
-	ProviderID     string  `json:"provider_id"`
-	OrganizationID *string `json:"organization_id"`
-	Domain         string  `json:"domain"`
+	ID                      string           `json:"id"`
+	Issuer                  string           `json:"issuer"`
+	OidcConfig              *string          `json:"oidc_config"`
+	ProviderID              string           `json:"provider_id"`
+	OrganizationID          *string          `json:"organization_id"`
+	Domain                  string           `json:"domain"`
+	DomainVerificationToken string           `json:"domain_verification_token"`
+	DomainVerifiedAt        pgtype.Timestamp `json:"domain_verified_at"`
 }
 
 type StoreExtension struct {

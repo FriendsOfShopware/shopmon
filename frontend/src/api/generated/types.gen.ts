@@ -1340,10 +1340,14 @@ export type SsoProvider = {
     authorizationEndpoint: string;
     clientId: string;
     domain: string;
+    domainVerified: boolean;
+    domainVerifiedAt?: string;
     id: string;
     issuer: string;
     jwksEndpoint: string;
     tokenEndpoint: string;
+    verificationRecordName: string;
+    verificationRecordValue: string;
 };
 
 export type SsoSignInRequest = {
@@ -6848,6 +6852,58 @@ export type UpdateSsoProviderResponses = {
 };
 
 export type UpdateSsoProviderResponse = UpdateSsoProviderResponses[keyof UpdateSsoProviderResponses];
+
+export type VerifySsoProviderDomainData = {
+    body?: never;
+    path: {
+        orgId: string;
+        providerId: string;
+    };
+    query?: never;
+    url: '/organizations/{orgId}/sso-providers/{providerId}/verify-domain';
+};
+
+export type VerifySsoProviderDomainErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Conflict
+     */
+    409: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+};
+
+export type VerifySsoProviderDomainError = VerifySsoProviderDomainErrors[keyof VerifySsoProviderDomainErrors];
+
+export type VerifySsoProviderDomainResponses = {
+    /**
+     * OK
+     */
+    200: SsoProvider;
+};
+
+export type VerifySsoProviderDomainResponse = VerifySsoProviderDomainResponses[keyof VerifySsoProviderDomainResponses];
 
 export type GetPackagesTokenConfigurationData = {
     body?: never;
