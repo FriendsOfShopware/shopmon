@@ -96,6 +96,9 @@ func (h *Handler) CreateApiKey(ctx context.Context, input *createApiKeyInput) (*
 	if err != nil {
 		return nil, err
 	}
+	if err := requireRecentSignIn(ctx); err != nil {
+		return nil, err
+	}
 	key, err := h.deployments.CreateAPIKey(ctx, deployment.CreateAPIKeyCommand{
 		UserID:         user.ID,
 		OrganizationID: input.OrgID,

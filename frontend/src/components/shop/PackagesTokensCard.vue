@@ -9,7 +9,12 @@
           </CardTitle>
           <CardDescription class="mt-1">{{ $t("packages.description") }}</CardDescription>
         </div>
-        <Button size="sm" class="w-full sm:w-auto" @click="showAddPackagesTokenModal = true">
+        <Button
+          v-if="canManage"
+          size="sm"
+          class="w-full sm:w-auto"
+          @click="showAddPackagesTokenModal = true"
+        >
           <icon-fa6-solid:plus class="mr-1.5 size-3" />
           {{ $t("packages.addToken") }}
         </Button>
@@ -67,6 +72,7 @@
                 <icon-line-md:loading-twotone-loop v-else class="size-3.5" />
               </Button>
               <Button
+                v-if="canManage"
                 variant="ghost"
                 size="icon"
                 class="size-8 text-muted-foreground hover:text-destructive"
@@ -144,6 +150,7 @@
 
 <script setup lang="ts">
 import DeleteConfirmationModal from "@/components/modal/DeleteConfirmationModal.vue";
+import { useCanManageOrganization } from "@/composables/useCanManageOrganization";
 import AddPackagesTokenModal from "@/components/shop/AddPackagesTokenModal.vue";
 import { useAlert } from "@/composables/useAlert";
 import { timeAgo } from "@/helpers/formatter";
@@ -167,6 +174,7 @@ const props = defineProps<{
 
 const { t } = useI18n();
 const alert = useAlert();
+const canManage = useCanManageOrganization(() => props.orgId);
 
 const isPackagesConfigured = ref(false);
 const packagesComposerUrl = ref<string | null>(null);

@@ -113,6 +113,19 @@ func (a *Authorizer) IsMember(ctx context.Context, userID, organizationID string
 	return true, nil
 }
 
+// CanManage reports whether the user is an owner or admin of the
+// organization. Non-members get false without an error.
+func (a *Authorizer) CanManage(ctx context.Context, userID, organizationID string) (bool, error) {
+	role, err := a.Membership(ctx, userID, organizationID)
+	if errors.Is(err, ErrMembershipNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return role == RoleOwner || role == RoleAdmin, nil
+}
+
 // RequireRole returns the user's role when it is one of the allowed roles.
 func (a *Authorizer) RequireRole(ctx context.Context, userID, organizationID string, allowedRoles ...Role) (Role, error) {
 	role, err := a.Membership(ctx, userID, organizationID)

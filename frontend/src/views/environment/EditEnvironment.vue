@@ -282,7 +282,7 @@
     </Card>
 
     <!-- Danger zone -->
-    <Card class="border-destructive/30">
+    <Card v-if="canManage" class="border-destructive/30">
       <CardHeader class="px-4 pb-3 sm:px-6">
         <CardTitle class="flex items-center gap-2 text-base text-destructive">
           <icon-fa6-solid:triangle-exclamation class="size-4" />
@@ -356,6 +356,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import DeleteConfirmationModal from "@/components/modal/DeleteConfirmationModal.vue";
+import { useCanManageOrganization } from "@/composables/useCanManageOrganization";
 import PluginConnectionModal from "@/components/modal/PluginConnectionModal.vue";
 import { parsePluginData } from "@/helpers/pluginData";
 
@@ -365,6 +366,7 @@ const { config: instanceConfig } = useInstanceConfig();
 const router = useRouter();
 const route = useRoute();
 const environment = ref<EnvironmentDetail | null>(null);
+const canManage = useCanManageOrganization(() => environment.value?.organizationId);
 const isLoading = ref(false);
 const shops = ref<AccountShop[]>([]);
 const selectedShopId = ref<number>(0);

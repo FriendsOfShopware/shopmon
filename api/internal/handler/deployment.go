@@ -164,6 +164,8 @@ func (h *Handler) writeDeploymentError(ctx context.Context, operation string, er
 		return huma.Error401Unauthorized("invalid api key")
 	case errors.Is(err, deployment.ErrDeploymentScopeRequired):
 		return huma.Error403Forbidden("api key does not have deployments scope")
+	case errors.Is(err, deployment.ErrManagerRequired):
+		return huma.Error403Forbidden(errManagerRequired)
 	case errors.Is(err, deployment.ErrNotAuthorized):
 		return huma.Error403Forbidden("not a member of this organization")
 	case errors.Is(err, deployment.ErrShopOrganizationMismatch):

@@ -6,7 +6,7 @@
           <icon-fa6-solid:key class="size-4 text-muted-foreground" />
           {{ $t("shop.apiKeys") }}
         </CardTitle>
-        <Button size="sm" class="w-full sm:w-auto" @click="showAddKeyModal = true">
+        <Button v-if="canManage" size="sm" class="w-full sm:w-auto" @click="showAddKeyModal = true">
           <icon-fa6-solid:plus class="mr-1.5 size-3" />
           {{ $t("shop.createApiKey") }}
         </Button>
@@ -62,6 +62,7 @@
             </div>
           </div>
           <Button
+            v-if="canManage"
             variant="ghost"
             size="icon"
             class="size-8 shrink-0 text-muted-foreground hover:text-destructive"
@@ -125,6 +126,7 @@
 <script setup lang="ts">
 import DeleteConfirmationModal from "@/components/modal/DeleteConfirmationModal.vue";
 import AddApiKeyModal from "@/components/shop/AddApiKeyModal.vue";
+import { useCanManageOrganization } from "@/composables/useCanManageOrganization";
 import { useAlert } from "@/composables/useAlert";
 import { formatDate } from "@/helpers/formatter";
 import {
@@ -157,6 +159,7 @@ const props = defineProps<{
 const { t } = useI18n();
 const route = useRoute();
 const alert = useAlert();
+const canManage = useCanManageOrganization(() => props.orgId);
 
 const apiKeys = ref<ApiKey[]>([]);
 const availableScopes = ref<AvailableScope[]>([]);
