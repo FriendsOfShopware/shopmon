@@ -7,7 +7,10 @@ import (
 )
 
 var (
-	ErrNotConfigured            = errors.New("packages API not configured")
+	ErrNotConfigured = errors.New("packages API not configured")
+	// ErrManagerRequired marks an action that only organization owners
+	// and admins may take.
+	ErrManagerRequired          = errors.New("organization owner or admin required")
 	ErrNotAuthorized            = errors.New("not authorized for organization")
 	ErrShopNotFound             = errors.New("shop not found")
 	ErrShopOrganizationMismatch = errors.New("shop does not belong to organization")
@@ -53,6 +56,8 @@ type ShopRepository interface {
 
 type MembershipAuthorizer interface {
 	IsMember(ctx context.Context, userID, organizationID string) (bool, error)
+	// CanManage reports whether the user is an owner or admin.
+	CanManage(ctx context.Context, userID, organizationID string) (bool, error)
 }
 
 type Gateway interface {
@@ -109,6 +114,9 @@ func (s *Service) Create(ctx context.Context, cmd CreateCommand) error {
 	if err := s.authorizeShop(ctx, cmd.ShopCommand); err != nil {
 		return err
 	}
+	if err := s.requireManager(ctx, cmd.UserID, cmd.OrganizationID); err != nil {
+		return err
+	}
 	if cmd.Token == "" {
 		return ErrTokenRequired
 	}
@@ -125,6 +133,9 @@ type TokenCommand struct {
 
 func (s *Service) Delete(ctx context.Context, cmd TokenCommand) error {
 	if err := s.authorizeToken(ctx, cmd); err != nil {
+		return err
+	}
+	if err := s.requireManager(ctx, cmd.UserID, cmd.OrganizationID); err != nil {
 		return err
 	}
 	if err := s.gateway.Delete(ctx, cmd.TokenID); err != nil {
@@ -183,4 +194,15 @@ func (s *Service) authorizeShop(ctx context.Context, cmd ShopCommand) error {
 // source retains compatibility with tokens created by the previous handler implementation.
 func source(shopID int32) string {
 	return fmt.Sprintf("shopmon-project-%d", shopID)
+}
+
+func (s *Service) requireManager(ctx context.Context, userID, organizationID string) error {
+	allowed, err := s.authorizer.CanManage(ctx, userID, organizationID)
+	if err != nil {
+		return fmt.Errorf("authorize organization management: %w", err)
+	}
+	if !allowed {
+		return ErrManagerRequired
+	}
+	return nil
 }

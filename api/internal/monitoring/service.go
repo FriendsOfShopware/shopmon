@@ -15,6 +15,9 @@ import (
 )
 
 var (
+	// ErrManagerRequired marks an action that only organization owners
+	// and admins may take.
+	ErrManagerRequired            = errors.New("organization owner or admin required")
 	ErrNotAuthorized              = errors.New("not authorized for organization")
 	ErrShopNotFound               = errors.New("shop not found")
 	ErrEnvironmentNotFound        = errors.New("environment not found")
@@ -120,6 +123,8 @@ type Repository interface {
 
 type MembershipAuthorizer interface {
 	IsMember(ctx context.Context, userID, organizationID string) (bool, error)
+	// CanManage reports whether the user is an owner or admin.
+	CanManage(ctx context.Context, userID, organizationID string) (bool, error)
 }
 
 type ConnectionCredentials struct {
@@ -363,6 +368,9 @@ func (s *Service) DeleteShop(ctx context.Context, userID, organizationID string,
 	if err := s.authorize(ctx, userID, organizationID); err != nil {
 		return err
 	}
+	if err := s.requireManager(ctx, userID, organizationID); err != nil {
+		return err
+	}
 	shop, err := s.repository.FindShop(ctx, shopID)
 	if err != nil {
 		return err
@@ -424,6 +432,11 @@ func (s *Service) UpdateEnvironment(ctx context.Context, cmd UpdateEnvironmentCo
 	if targetChanged && (cmd.ClientSecret == nil || *cmd.ClientSecret == "") {
 		return ErrClientSecretRequired
 	}
+	if targetChanged || (cmd.ClientSecret != nil && *cmd.ClientSecret != "") {
+		if err := s.requireManager(ctx, cmd.UserID, environment.OrganizationID); err != nil {
+			return err
+		}
+	}
 	if cmd.URL != nil {
 		environment.URL = *cmd.URL
 	}
@@ -462,7 +475,11 @@ func (s *Service) UpdateEnvironment(ctx context.Context, cmd UpdateEnvironmentCo
 }
 
 func (s *Service) DeleteEnvironment(ctx context.Context, userID string, environmentID int32) error {
-	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {
+	environment, err := s.authorizedEnvironment(ctx, userID, environmentID)
+	if err != nil {
+		return err
+	}
+	if err := s.requireManager(ctx, userID, environment.OrganizationID); err != nil {
 		return err
 	}
 
@@ -601,4 +618,15 @@ func storedCredentials(environment Environment) StoredCredentials {
 		EncryptedClientSecret: environment.EncryptedClientSecret,
 		EnvironmentToken:      environment.EnvironmentToken,
 	}
+}
+
+func (s *Service) requireManager(ctx context.Context, userID, organizationID string) error {
+	allowed, err := s.authorizer.CanManage(ctx, userID, organizationID)
+	if err != nil {
+		return fmt.Errorf("authorize organization management: %w", err)
+	}
+	if !allowed {
+		return ErrManagerRequired
+	}
+	return nil
 }

@@ -109,6 +109,10 @@ func (h *Handler) requireUser(ctx context.Context) (*access.User, error) {
 
 // requireRecentSignIn guards sensitive actions with the same check, and the
 // same answer for the client, as the auth endpoints.
+// errManagerRequired is returned for shop actions that only organization
+// owners and admins may take.
+const errManagerRequired = "only organization owners and admins can do this"
+
 func requireRecentSignIn(ctx context.Context) error {
 	principal := access.PrincipalFromContext(ctx)
 	if principal == nil {

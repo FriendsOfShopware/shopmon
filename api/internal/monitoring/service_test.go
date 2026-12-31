@@ -153,8 +153,14 @@ func (r *stubRepository) SetAccountMonitoring(_ context.Context, environmentID i
 
 type stubAuthorizer struct {
 	member bool
-	err    error
-	calls  int
+	// plainMember makes a member without the owner or admin role.
+	plainMember bool
+	err         error
+	calls       int
+}
+
+func (a *stubAuthorizer) CanManage(context.Context, string, string) (bool, error) {
+	return a.member && !a.plainMember, a.err
 }
 
 func (a *stubAuthorizer) IsMember(context.Context, string, string) (bool, error) {
@@ -446,4 +452,49 @@ func TestUpdateSitespeedSettingsAllowsStorefrontDomains(t *testing.T) {
 
 	require.NoError(t, service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.de/", "https://shop.at/sale"}))
 	require.ErrorIs(t, service.UpdateSitespeedSettings(t.Context(), "user-1", 20, true, []string{"https://shop.fr/"}), sitespeed.ErrURLOutsideShop)
+}
+
+func TestShopChangesThatNeedOwnerOrAdmin(t *testing.T) {
+	newURL := "https://new.example.com"
+	secret := "new-secret"
+	name := "Renamed"
+	newService := func() (*Service, *stubRepository, *stubEnvironmentGateway) {
+		repository := &stubRepository{
+			shop: Shop{ID: 10, OrganizationID: "org-1"},
+			environment: Environment{
+				ID: 20, OrganizationID: "org-1", ShopID: 10,
+				URL: "https://old.example.com", ClientID: "old-client", EncryptedClientSecret: "old-encrypted",
+			},
+		}
+		gateway := &stubEnvironmentGateway{encryptedSecret: "new-encrypted"}
+		return NewService(repository, &stubAuthorizer{member: true, plainMember: true}, gateway, &stubJobDispatcher{}, nil), repository, gateway
+	}
+
+	t.Run("delete shop", func(t *testing.T) {
+		service, repository, _ := newService()
+		require.ErrorIs(t, service.DeleteShop(t.Context(), "user-1", "org-1", 10), ErrManagerRequired)
+		assert.Equal(t, 0, repository.deleteShopCalls)
+	})
+	t.Run("delete environment", func(t *testing.T) {
+		service, repository, _ := newService()
+		require.ErrorIs(t, service.DeleteEnvironment(t.Context(), "user-1", 20), ErrManagerRequired)
+		assert.Equal(t, 0, repository.deleteEnvironmentCalls)
+	})
+	t.Run("change credentials", func(t *testing.T) {
+		service, repository, gateway := newService()
+		err := service.UpdateEnvironment(t.Context(), UpdateEnvironmentCommand{
+			UserID: "user-1", EnvironmentID: 20, ShopID: 10, URL: &newURL, ClientSecret: &secret,
+		})
+		require.ErrorIs(t, err, ErrManagerRequired)
+		assert.Equal(t, 0, repository.updateEnvironmentCalls)
+		assert.Equal(t, ConnectionCredentials{}, gateway.credentials, "no connection may be attempted")
+	})
+	t.Run("members can still rename", func(t *testing.T) {
+		service, repository, _ := newService()
+		err := service.UpdateEnvironment(t.Context(), UpdateEnvironmentCommand{
+			UserID: "user-1", EnvironmentID: 20, ShopID: 10, Name: &name,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 1, repository.updateEnvironmentCalls)
+	})
 }

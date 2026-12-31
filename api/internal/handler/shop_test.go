@@ -167,3 +167,29 @@ func TestDeleteShop_WithEnvironments_Fails(t *testing.T) {
 
 	assert.Equal(t, http.StatusConflict, resp.StatusCode)
 }
+
+func TestDeleteShop_MemberIsRefused(t *testing.T) {
+	env := testutil.Setup(t)
+	env.SeedUser(t, "owner-1", "Owner", "owner@example.com", "user")
+	memberToken := env.SeedUser(t, "member-1", "Member", "member@example.com", "user")
+	env.SeedOrganization(t, "org-1", "Test Org", "test-org", "owner-1")
+	env.SeedMember(t, "org-1", "member-1", "member")
+	adminToken := env.SeedUser(t, "admin-1", "Admin", "admin@example.com", "user")
+	env.SeedMember(t, "org-1", "admin-1", "admin")
+	shopID := env.SeedShop(t, "org-1", "Keep")
+	path := fmt.Sprintf("%s/api/organizations/org-1/shops/%d", env.Server.URL, shopID)
+
+	req := testutil.NewRequest(t, "DELETE", path, nil)
+	req.Header.Set("Authorization", "Bearer "+memberToken)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+	req = testutil.NewRequest(t, "DELETE", path, nil)
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	resp, err = http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
+}
