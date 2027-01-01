@@ -1242,19 +1242,12 @@
     }
   },
   "whatsNew": {
-    "title": "What's new: Packages Mirror",
-    "badge": "New in March 2026",
-    "heroTitle": "75x faster Shopware store packages via Global CDN",
-    "heroDesc": "Add your Shopware store tokens to a shop and serve packages through the Shopmon packages mirror — ~80ms instead of ~6s from packages.shopware.com.",
-    "featureCdn": "Packages are cached on a Global CDN for near-instant Composer installs.",
-    "featureSync": "Tokens sync automatically every hour — or trigger a manual sync any time.",
-    "featureValidation": "Tokens are validated against the Shopware store before being saved.",
-    "quickSetup": "Quick setup",
-    "quickSetupDesc": "Add a Shopware store token in your shop settings, then replace packages.shopware.com with the mirror URL in your composer.json. The exact snippets are shown after adding a token.",
-    "sponsors": "Sponsors",
-    "sponsorsDesc": "The public start page highlights the companies supporting ongoing Shopmon development.",
-    "openShops": "Open Shops",
-    "close": "Close"
+    "title": "What's new",
+    "description": "New features and changes in Shopmon.",
+    "new": "New",
+    "goTo": "Go to {page}",
+    "hasNew": "What's new (new entries)",
+    "sponsors": "Supported by"
   },
   "packages": {
     "title": "Packages Tokens",

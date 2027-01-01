@@ -1,56 +1,100 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { whatsNewEntries } from "@/data/whatsNew";
+
+const KEY = "shopmon-whats-new";
+const latest = whatsNewEntries[0].id;
 
 describe("useWhatsNew", () => {
+  let store: Map<string, string>;
+
   beforeEach(() => {
     vi.resetModules();
-
-    const store = new Map<string, string>();
+    store = new Map();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => store.set(key, String(value)),
-      removeItem: (key: string) => store.delete(key),
-      clear: () => store.clear(),
+      setItem: (key: string, value: string) => store.set(key, value),
     });
   });
 
-  it("shows the current release when it has not been seen yet", async () => {
+  async function setup() {
     const { useWhatsNew } = await import("./useWhatsNew");
+    const whatsNew = useWhatsNew();
+    await whatsNew.load();
+    return whatsNew;
+  }
 
-    const { isOpen } = useWhatsNew();
+  it("marks newer entries without opening on its own", async () => {
+    store.set(KEY, whatsNewEntries[2].id);
+    const { isOpen, hasUnseen } = await setup();
 
-    expect(isOpen.value).toBe(true);
-  });
-
-  it("keeps the modal closed when the current release was already seen", async () => {
-    const { WHATS_NEW_VERSION } = await import("./useWhatsNew");
-
-    localStorage.setItem("shopmon-whats-new", WHATS_NEW_VERSION);
-
-    vi.resetModules();
-
-    const reloadedComposable = await import("./useWhatsNew");
-    const { isOpen } = reloadedComposable.useWhatsNew();
-
+    expect(hasUnseen.value).toBe(true);
     expect(isOpen.value).toBe(false);
   });
 
-  it("stores the current release when dismissed", async () => {
-    const { WHATS_NEW_VERSION, useWhatsNew } = await import("./useWhatsNew");
+  it("recognizes what the former dialog stored", async () => {
+    store.set(KEY, "2026-03-packages-mirror");
+    const { hasUnseen, newIds, open } = await setup();
 
-    const { isOpen, dismiss } = useWhatsNew();
-    dismiss();
-
-    expect(isOpen.value).toBe(false);
-    expect(localStorage.getItem("shopmon-whats-new")).toBe(WHATS_NEW_VERSION);
+    expect(hasUnseen.value).toBe(true);
+    await open();
+    expect(newIds.value).not.toContain("2026-03-packages-mirror");
   });
 
-  it("can be reopened manually after dismissal", async () => {
-    const { useWhatsNew } = await import("./useWhatsNew");
+  it("shows nothing as new on the first visit", async () => {
+    const { hasUnseen } = await setup();
 
-    const { isOpen, dismiss, open } = useWhatsNew();
-    dismiss();
-    open();
+    expect(hasUnseen.value).toBe(false);
+    expect(store.get(KEY)).toBe(latest);
+  });
+
+  it("shows nothing as new for an unknown stored entry", async () => {
+    store.set(KEY, "gone");
+    const { hasUnseen } = await setup();
+
+    expect(hasUnseen.value).toBe(false);
+  });
+
+  it("marks entries as seen on opening but still labels them", async () => {
+    store.set(KEY, whatsNewEntries[2].id);
+    const { isOpen, hasUnseen, newIds, open } = await setup();
+    await open();
 
     expect(isOpen.value).toBe(true);
+    expect(hasUnseen.value).toBe(false);
+    expect(newIds.value).toEqual([whatsNewEntries[0].id, whatsNewEntries[1].id]);
+    expect(store.get(KEY)).toBe(latest);
+  });
+
+  it("keeps the entries new when the panel fails to load", async () => {
+    store.set(KEY, whatsNewEntries[2].id);
+    vi.doMock("@/components/layout/WhatsNewPanel.vue", () => {
+      throw new Error("offline");
+    });
+    const { isOpen, hasUnseen, open } = await setup();
+    await open();
+
+    expect(isOpen.value).toBe(false);
+    expect(hasUnseen.value).toBe(true);
+    expect(store.get(KEY)).toBe(whatsNewEntries[2].id);
+
+    vi.doUnmock("@/components/layout/WhatsNewPanel.vue");
+    await open();
+    expect(isOpen.value).toBe(true);
+  });
+
+  it("works without storage", async () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    });
+    const { isOpen, hasUnseen, open } = await setup();
+    await open();
+
+    expect(isOpen.value).toBe(true);
+    expect(hasUnseen.value).toBe(false);
   });
 });

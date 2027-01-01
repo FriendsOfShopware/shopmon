@@ -145,6 +145,10 @@ When adding or modifying API endpoints:
 
 Do not commit or hand-edit `openapi/spec.yaml` — it is a local generate input. The reviewable client is `frontend/src/api/generated/`.
 
+### What's New
+
+When a change adds or alters something people using Shopmon will notice, add an entry at the top of `frontend/src/data/whatsNew.ts` in the same pull request, in English and German. Say what they can do now and where to find it. Skip refactorings, internal hardening and small fixes.
+
 ## CLI Commands
 
 ```
