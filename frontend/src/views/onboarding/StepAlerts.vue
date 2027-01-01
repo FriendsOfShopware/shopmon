@@ -112,11 +112,16 @@ const watching = ref(false);
 const saving = ref(false);
 
 // Somebody who comes back to this step may have turned them on already.
-void getEnvironment({ path: { environmentId: props.environmentId } })
-  .then(({ data }) => {
-    if (data?.subscribed) watching.value = true;
-  })
-  .catch(() => {});
+async function load() {
+  try {
+    const { data, error } = await getEnvironment({ path: params });
+    if (error) showError(apiErrorMessage(error, t("onboarding.failed")));
+    else if (data?.subscribed) watching.value = true;
+  } catch {
+    showError(t("onboarding.failed"));
+  }
+}
+void load();
 
 async function turnOn() {
   saving.value = true;

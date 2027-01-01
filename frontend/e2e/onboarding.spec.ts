@@ -5,6 +5,8 @@ import { FAKE_SHOP, PASSWORD, USERS } from "./support/constants";
 // Signs in as the user without an organization, so no shared session.
 test.use({ storageState: { cookies: [], origins: [] } });
 
+const ORGANIZATION = "Onboarding E2E";
+
 const setupCode = (clientSecret: string) =>
   btoa(JSON.stringify({ url: FAKE_SHOP.url, clientId: FAKE_SHOP.clientId, clientSecret }));
 
@@ -17,20 +19,26 @@ async function signIn(page: Page) {
 }
 
 // A retry or a second local run finds the organization of the run before. Its
-// environments have to go first.
-async function deleteOrganizations(page: Page) {
+// environments have to go first. Anything else in the account isn't ours: stop
+// before deleting, because the test needs a user without an organization.
+async function deletePreviousRun(page: Page) {
   const token = await page.evaluate(() => localStorage.getItem("shopmon_token"));
   const headers = { Authorization: `Bearer ${token}` };
   const list = async (path: string) => {
     const response = await page.request.get(`/api${path}`, { headers });
     expect(response.ok()).toBe(true);
-    return (await response.json()) as { id: string | number }[];
+    return (await response.json()) as { id: string | number; name: string }[];
   };
   const remove = async (path: string) => {
     const response = await page.request.delete(`/api${path}`, { headers });
     expect(response.ok()).toBe(true);
   };
-  for (const organization of await list("/account/organizations")) {
+  const organizations = await list("/account/organizations");
+  expect(
+    organizations.filter(({ name }) => name !== ORGANIZATION).map(({ name }) => name),
+    `${USERS.regular.email} must not be in any other organization`,
+  ).toEqual([]);
+  for (const organization of organizations) {
     for (const environment of await list(`/organizations/${organization.id}/environments`)) {
       await remove(`/environments/${environment.id}`);
     }
@@ -39,8 +47,10 @@ async function deleteOrganizations(page: Page) {
 }
 
 test("guides a new user from no organization to a watched shop", async ({ page }) => {
+  // Longer than the wait for the first check, which is a real job on the worker.
+  test.setTimeout(90_000);
   await signIn(page);
-  await deleteOrganizations(page);
+  await deletePreviousRun(page);
   // Start over as somebody new: the browser still remembers the old session.
   await page.evaluate(() => localStorage.clear());
   await signIn(page);
@@ -48,7 +58,7 @@ test("guides a new user from no organization to a watched shop", async ({ page }
 
   // 1. Organization: opens by itself, because nothing works without one.
   await expect(page.getByRole("heading", { name: "Create your organization" })).toBeVisible();
-  await page.getByLabel("Organization name").fill("Onboarding Inc");
+  await page.getByLabel("Organization name").fill(ORGANIZATION);
   await page.getByRole("button", { name: "Create organization" }).click();
 
   // 2. Shop: leaving is fine, the dashboard leads back.

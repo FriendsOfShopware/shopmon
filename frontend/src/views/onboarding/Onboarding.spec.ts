@@ -9,6 +9,7 @@ import {
   refreshEnvironment,
   subscribeToEnvironment,
 } from "@/api/generated";
+import { useAlert } from "@/composables/useAlert";
 import { useOnboarding } from "@/composables/useOnboarding";
 
 const route = reactive<{ query: Record<string, string> }>({ query: {} });
@@ -243,5 +244,12 @@ describe("Onboarding", () => {
       name: "account.environments.detail",
       params: { environmentId: 7 },
     });
+  });
+
+  it("says so when it cannot tell whether alerts are on", async () => {
+    vi.mocked(getEnvironment).mockRejectedValue(new TypeError("offline"));
+    await open({ environment: "7", step: "alerts" });
+    expect(useAlert().alert.value?.message).toContain("Check your connection");
+    expect(wrapper.text()).toContain("Turn on alerts");
   });
 });
