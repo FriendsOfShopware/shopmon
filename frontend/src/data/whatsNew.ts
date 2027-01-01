@@ -21,6 +21,20 @@ export interface WhatsNewEntry {
 // notice, not refactorings or internal hardening.
 export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
   {
+    id: "2027-01-uptime-settings",
+    date: "2027-01-01",
+    content: {
+      en: {
+        title: "Check shops every minute and plan maintenance",
+        text: "On a shop's Uptime page you can now check the shop as often as every minute and plan maintenance windows. During a window, failed checks don't count as downtime and no outage alert is sent.",
+      },
+      de: {
+        title: "Shops jede Minute prüfen und Wartung planen",
+        text: "Auf der Uptime-Seite eines Shops können Sie den Shop jetzt bis zu jede Minute prüfen lassen und Wartungsfenster planen. Während eines Fensters zählen fehlgeschlagene Prüfungen nicht als Ausfall, und es wird keine Ausfallmeldung verschickt.",
+      },
+    },
+  },
+  {
     id: "2027-01-uptime-history",
     date: "2027-01-01",
     content: {

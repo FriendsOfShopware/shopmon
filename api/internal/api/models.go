@@ -1085,6 +1085,48 @@ type EnvironmentUptimeHistory struct {
 	// Enabled is false while the uptime checks are switched off on this
 	// instance; the history then ends at the last check.
 	Enabled bool `json:"enabled"`
+	// IntervalSeconds is the environment's check interval, or null for the
+	// default.
+	IntervalSeconds        *int  `json:"intervalSeconds"`
+	DefaultIntervalSeconds int   `json:"defaultIntervalSeconds"`
+	IntervalChoices        []int `json:"intervalChoices"`
+	// Maintenance lists the windows that are running or still to come,
+	// soonest first.
+	Maintenance []UptimeMaintenance `json:"maintenance"`
+	// InMaintenance is true while a window is running.
+	InMaintenance bool `json:"inMaintenance"`
+	// ServerTime is when the server read this history. Pages compare the
+	// maintenance windows against it, not against the browser's clock, which
+	// may be off.
+	ServerTime time.Time `json:"serverTime"`
+}
+
+// UptimeMaintenance is a planned window during which failed checks do not
+// count as downtime.
+type UptimeMaintenance struct {
+	Id            int       `json:"id"`
+	StartsAt      time.Time `json:"startsAt"`
+	EndsAt        time.Time `json:"endsAt"`
+	Reason        *string   `json:"reason"`
+	CreatedByName *string   `json:"createdByName"`
+}
+
+// UptimeSettingsRequest changes an environment's check interval.
+type UptimeSettingsRequest struct {
+	// IntervalSeconds is 60, 120, 300 or 600, or null for the default.
+	IntervalSeconds *int `json:"intervalSeconds" nullable:"true"`
+}
+
+// UptimeMaintenanceRequest plans a maintenance window of at most 7 days.
+type UptimeMaintenanceRequest struct {
+	StartsAt time.Time `json:"startsAt"`
+	EndsAt   time.Time `json:"endsAt"`
+	Reason   *string   `json:"reason,omitempty" maxLength:"200"`
+}
+
+// UptimeMaintenanceCreated is the id of a new maintenance window.
+type UptimeMaintenanceCreated struct {
+	Id int `json:"id"`
 }
 
 // UptimeDay is one day of the 90-day bar.

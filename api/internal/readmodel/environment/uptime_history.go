@@ -63,6 +63,14 @@ func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentI
 	if err != nil {
 		return nil, fmt.Errorf("list uptime incidents: %w", err)
 	}
+	maintenance, err := s.queries.ListUptimeMaintenance(ctx, queries.ListUptimeMaintenanceParams{
+		EnvironmentID: environmentID,
+		Since:         pgtype.Timestamp{Time: now, Valid: true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list uptime maintenance: %w", err)
+	}
+	var intervalSeconds *int
 	// While nobody checks (switched off here, or the worker's checks stopped
 	// or were switched off), nothing closes an open outage, so it ends at
 	// the last check instead of growing until now.
@@ -74,17 +82,43 @@ func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentI
 		historySince = state.HistorySince.Time.UTC()
 	}
 	switch {
-	case err == nil && state.LastCheckedAt.Valid:
-		last := state.LastCheckedAt.Time.UTC()
-		if !enabled || uptime.Stale(last, now) {
-			openUntil = minTime(last, now)
-			enabled = false
+	case err == nil:
+		intervalSeconds = int32PointerToInt(state.IntervalSeconds)
+		if state.LastCheckedAt.Valid {
+			last := state.LastCheckedAt.Time.UTC()
+			if !enabled || uptime.Stale(last, now) {
+				openUntil = minTime(last, now)
+				enabled = false
+			}
 		}
-	case err != nil && !errors.Is(err, pgx.ErrNoRows):
+	case !errors.Is(err, pgx.ErrNoRows):
 		return nil, fmt.Errorf("get environment uptime: %w", err)
 	}
+
 	history := buildUptimeHistory(now, openUntil, historySince, days, hours, incidents)
+	history.ServerTime = now
 	history.Enabled = enabled
+	history.IntervalSeconds = intervalSeconds
+	defaultInterval := 5 * time.Minute
+	if s.config != nil && s.config.UptimeInterval > 0 {
+		defaultInterval = s.config.UptimeInterval
+	}
+	history.DefaultIntervalSeconds = int(defaultInterval / time.Second)
+	history.IntervalChoices = uptime.IntervalChoices
+	history.Maintenance = make([]api.UptimeMaintenance, 0, len(maintenance))
+	for _, row := range maintenance {
+		window := api.UptimeMaintenance{
+			Id:            int(row.ID),
+			StartsAt:      row.StartsAt.Time.UTC(),
+			EndsAt:        row.EndsAt.Time.UTC(),
+			Reason:        row.Reason,
+			CreatedByName: row.CreatedByName,
+		}
+		if !window.StartsAt.After(now) && window.EndsAt.After(now) {
+			history.InMaintenance = true
+		}
+		history.Maintenance = append(history.Maintenance, window)
+	}
 	return history, nil
 }
 

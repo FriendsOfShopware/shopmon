@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring/sitespeed"
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
 )
 
 var (
@@ -103,6 +104,15 @@ type Repository interface {
 	DeleteEnvironment(ctx context.Context, environmentID int32) error
 	ListDeploymentIDs(ctx context.Context, environmentID int32) ([]int32, error)
 	UpdateSitespeedSettings(ctx context.Context, environmentID int32, enabled bool, urls []string) error
+	// SetUptimeInterval stores the environment's check interval; nil keeps
+	// the worker default.
+	SetUptimeInterval(ctx context.Context, environmentID int32, seconds *int, defaultInterval time.Duration, now time.Time) error
+	// CreateUptimeMaintenance adds a window, or returns
+	// uptime.ErrTooManyMaintenance when maxUpcoming windows have not ended.
+	CreateUptimeMaintenance(ctx context.Context, environmentID int32, window uptime.Maintenance, userID string, now time.Time, maxUpcoming int) (int32, error)
+	// DeleteUptimeMaintenance returns uptime.ErrMaintenanceNotFound when the
+	// window does not belong to the environment.
+	DeleteUptimeMaintenance(ctx context.Context, environmentID, windowID int32) error
 	SubscribeEnvironment(ctx context.Context, userID string, environmentID int32) error
 	UnsubscribeEnvironment(ctx context.Context, userID string, environmentID int32) error
 	IsEnvironmentSubscribed(ctx context.Context, userID string, environmentID int32) (bool, error)
@@ -166,11 +176,13 @@ type DeploymentOutputStore interface {
 }
 
 type Service struct {
-	repository   Repository
-	authorizer   MembershipAuthorizer
-	environments EnvironmentGateway
-	jobs         JobDispatcher
-	outputs      DeploymentOutputStore
+	// uptimeInterval is the worker's default check interval.
+	uptimeInterval time.Duration
+	repository     Repository
+	authorizer     MembershipAuthorizer
+	environments   EnvironmentGateway
+	jobs           JobDispatcher
+	outputs        DeploymentOutputStore
 }
 
 func NewService(repository Repository, authorizer MembershipAuthorizer, environments EnvironmentGateway, jobs JobDispatcher, outputs DeploymentOutputStore) *Service {
@@ -559,6 +571,59 @@ func (s *Service) UpdateSitespeedSettings(ctx context.Context, userID string, en
 
 	if err := s.repository.UpdateSitespeedSettings(ctx, environmentID, enabled, urls); err != nil {
 		return fmt.Errorf("update sitespeed settings: %w", err)
+	}
+	return nil
+}
+
+// SetUptimeDefaultInterval tells the service the worker's default interval,
+// so that a shorter interval pulls the next check forward correctly.
+func (s *Service) SetUptimeDefaultInterval(interval time.Duration) {
+	s.uptimeInterval = interval
+}
+
+func (s *Service) UpdateUptimeInterval(ctx context.Context, userID string, environmentID int32, seconds *int) error {
+	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {
+		return err
+	}
+	if err := uptime.ValidateInterval(seconds); err != nil {
+		return err
+	}
+	interval := s.uptimeInterval
+	if interval <= 0 {
+		interval = 5 * time.Minute
+	}
+	if err := s.repository.SetUptimeInterval(ctx, environmentID, seconds, interval, time.Now().UTC()); err != nil {
+		return fmt.Errorf("set uptime interval: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) CreateUptimeMaintenance(ctx context.Context, userID string, environmentID int32, window uptime.Maintenance) (int32, error) {
+	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {
+		return 0, err
+	}
+	now := time.Now().UTC()
+	window, err := window.Normalize(now)
+	if err != nil {
+		return 0, err
+	}
+	id, err := s.repository.CreateUptimeMaintenance(ctx, environmentID, window, userID, now, uptime.MaxUpcomingMaintenance)
+	if err != nil {
+		if errors.Is(err, uptime.ErrTooManyMaintenance) {
+			return 0, err
+		}
+		return 0, fmt.Errorf("create uptime maintenance: %w", err)
+	}
+	return id, nil
+}
+
+func (s *Service) DeleteUptimeMaintenance(ctx context.Context, userID string, environmentID, windowID int32) error {
+	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {
+		return err
+	}
+	if err := s.repository.DeleteUptimeMaintenance(ctx, environmentID, windowID); err != nil {
+		// %w keeps not-found sentinels visible to errors.Is.
+		return fmt.Errorf("delete uptime maintenance: %w", err)
 	}
 	return nil
 }

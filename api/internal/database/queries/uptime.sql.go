@@ -101,7 +101,7 @@ WITH due AS (
   FOR UPDATE SKIP LOCKED
 )
 UPDATE environment_uptime u
-SET next_check_at = $1::timestamp + make_interval(secs => $2::double precision),
+SET next_check_at = $1::timestamp + make_interval(secs => COALESCE(u.interval_seconds::double precision, $2::double precision)),
     history_since = CASE
       WHEN u.history_since IS NULL AND due.due_at < $3::timestamp
         THEN COALESCE(u.last_checked_at, due.due_at)
@@ -169,6 +169,49 @@ func (q *Queries) ClaimDueUptimeMonitors(ctx context.Context, arg ClaimDueUptime
 	return items, nil
 }
 
+const countUpcomingUptimeMaintenance = `-- name: CountUpcomingUptimeMaintenance :one
+SELECT count(*)::int FROM environment_uptime_maintenance WHERE environment_id = $1 AND ends_at > $2::timestamp
+`
+
+type CountUpcomingUptimeMaintenanceParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	Now           pgtype.Timestamp `json:"now"`
+}
+
+func (q *Queries) CountUpcomingUptimeMaintenance(ctx context.Context, arg CountUpcomingUptimeMaintenanceParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countUpcomingUptimeMaintenance, arg.EnvironmentID, arg.Now)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const createUptimeMaintenance = `-- name: CreateUptimeMaintenance :one
+INSERT INTO environment_uptime_maintenance (environment_id, starts_at, ends_at, reason, created_by)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id
+`
+
+type CreateUptimeMaintenanceParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	StartsAt      pgtype.Timestamp `json:"starts_at"`
+	EndsAt        pgtype.Timestamp `json:"ends_at"`
+	Reason        *string          `json:"reason"`
+	CreatedBy     *string          `json:"created_by"`
+}
+
+func (q *Queries) CreateUptimeMaintenance(ctx context.Context, arg CreateUptimeMaintenanceParams) (int32, error) {
+	row := q.db.QueryRow(ctx, createUptimeMaintenance,
+		arg.EnvironmentID,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.Reason,
+		arg.CreatedBy,
+	)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
 const deleteUptimeDownCheck = `-- name: DeleteUptimeDownCheck :many
 DELETE FROM environment_check
 WHERE environment_id = $1 AND check_id = 'uptime.down'
@@ -195,6 +238,23 @@ func (q *Queries) DeleteUptimeDownCheck(ctx context.Context, environmentID int32
 		return nil, err
 	}
 	return items, nil
+}
+
+const deleteUptimeMaintenance = `-- name: DeleteUptimeMaintenance :execrows
+DELETE FROM environment_uptime_maintenance WHERE id = $1 AND environment_id = $2
+`
+
+type DeleteUptimeMaintenanceParams struct {
+	ID            int32 `json:"id"`
+	EnvironmentID int32 `json:"environment_id"`
+}
+
+func (q *Queries) DeleteUptimeMaintenance(ctx context.Context, arg DeleteUptimeMaintenanceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUptimeMaintenance, arg.ID, arg.EnvironmentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const ensureUptimeMonitors = `-- name: EnsureUptimeMonitors :exec
@@ -235,7 +295,7 @@ func (q *Queries) GetEnvironmentStatusInputs(ctx context.Context, id int32) (Get
 }
 
 const getEnvironmentUptime = `-- name: GetEnvironmentUptime :one
-SELECT environment_id, status, consecutive_failures, consecutive_successes, next_check_at, last_checked_at, last_status_code, last_latency_ms, last_error, status_changed_at, history_since FROM environment_uptime WHERE environment_id = $1
+SELECT environment_id, status, consecutive_failures, consecutive_successes, next_check_at, last_checked_at, last_status_code, last_latency_ms, last_error, status_changed_at, history_since, interval_seconds FROM environment_uptime WHERE environment_id = $1
 `
 
 func (q *Queries) GetEnvironmentUptime(ctx context.Context, environmentID int32) (EnvironmentUptime, error) {
@@ -253,6 +313,7 @@ func (q *Queries) GetEnvironmentUptime(ctx context.Context, environmentID int32)
 		&i.LastError,
 		&i.StatusChangedAt,
 		&i.HistorySince,
+		&i.IntervalSeconds,
 	)
 	return i, err
 }
@@ -301,6 +362,26 @@ func (q *Queries) InsertUptimeDownCheck(ctx context.Context, arg InsertUptimeDow
 		return nil, err
 	}
 	return items, nil
+}
+
+const isUptimeInMaintenance = `-- name: IsUptimeInMaintenance :one
+SELECT EXISTS (
+  SELECT 1 FROM environment_uptime_maintenance
+  WHERE environment_id = $1
+    AND starts_at <= $2::timestamp AND ends_at > $2::timestamp
+)::boolean
+`
+
+type IsUptimeInMaintenanceParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	At            pgtype.Timestamp `json:"at"`
+}
+
+func (q *Queries) IsUptimeInMaintenance(ctx context.Context, arg IsUptimeInMaintenanceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isUptimeInMaintenance, arg.EnvironmentID, arg.At)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const isUptimeIncidentOpen = `-- name: IsUptimeIncidentOpen :one
@@ -516,6 +597,67 @@ func (q *Queries) ListUptimeIncidentsForAlerts(ctx context.Context, arg ListUpti
 	return items, nil
 }
 
+const listUptimeMaintenance = `-- name: ListUptimeMaintenance :many
+SELECT m.id, m.starts_at, m.ends_at, m.reason, m.created_at, u.name AS created_by_name
+FROM environment_uptime_maintenance m
+LEFT JOIN "user" u ON u.id = m.created_by
+WHERE m.environment_id = $1 AND m.ends_at > $2::timestamp
+ORDER BY m.starts_at
+`
+
+type ListUptimeMaintenanceParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	Since         pgtype.Timestamp `json:"since"`
+}
+
+type ListUptimeMaintenanceRow struct {
+	ID            int32            `json:"id"`
+	StartsAt      pgtype.Timestamp `json:"starts_at"`
+	EndsAt        pgtype.Timestamp `json:"ends_at"`
+	Reason        *string          `json:"reason"`
+	CreatedAt     pgtype.Timestamp `json:"created_at"`
+	CreatedByName *string          `json:"created_by_name"`
+}
+
+// Windows that end after the given moment, soonest first.
+func (q *Queries) ListUptimeMaintenance(ctx context.Context, arg ListUptimeMaintenanceParams) ([]ListUptimeMaintenanceRow, error) {
+	rows, err := q.db.Query(ctx, listUptimeMaintenance, arg.EnvironmentID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUptimeMaintenanceRow{}
+	for rows.Next() {
+		var i ListUptimeMaintenanceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Reason,
+			&i.CreatedAt,
+			&i.CreatedByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockEnvironmentForUptimeMaintenance = `-- name: LockEnvironmentForUptimeMaintenance :exec
+SELECT id FROM environment WHERE id = $1 FOR UPDATE
+`
+
+// Serializes new maintenance windows of one environment, so the limit on
+// upcoming windows holds under parallel requests.
+func (q *Queries) LockEnvironmentForUptimeMaintenance(ctx context.Context, id int32) error {
+	_, err := q.db.Exec(ctx, lockEnvironmentForUptimeMaintenance, id)
+	return err
+}
+
 const openUptimeIncident = `-- name: OpenUptimeIncident :many
 INSERT INTO environment_uptime_incident (environment_id, started_at, status_code, error)
 VALUES ($1, $2::timestamp, $3, $4)
@@ -647,4 +789,34 @@ type SetEnvironmentStatusParams struct {
 func (q *Queries) SetEnvironmentStatus(ctx context.Context, arg SetEnvironmentStatusParams) error {
 	_, err := q.db.Exec(ctx, setEnvironmentStatus, arg.Status, arg.ID)
 	return err
+}
+
+const setUptimeInterval = `-- name: SetUptimeInterval :execrows
+INSERT INTO environment_uptime (environment_id, next_check_at, interval_seconds)
+VALUES ($1, $2::timestamp, $3)
+ON CONFLICT (environment_id) DO UPDATE
+SET interval_seconds = EXCLUDED.interval_seconds,
+    next_check_at = LEAST(environment_uptime.next_check_at, $2::timestamp + make_interval(secs => COALESCE(EXCLUDED.interval_seconds::double precision, $4::double precision)))
+`
+
+type SetUptimeIntervalParams struct {
+	EnvironmentID          int32            `json:"environment_id"`
+	Now                    pgtype.Timestamp `json:"now"`
+	IntervalSeconds        *int32           `json:"interval_seconds"`
+	DefaultIntervalSeconds float64          `json:"default_interval_seconds"`
+}
+
+// A shorter interval takes effect at once instead of after the old one. The
+// state row is created when the loop has not made it yet.
+func (q *Queries) SetUptimeInterval(ctx context.Context, arg SetUptimeIntervalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setUptimeInterval,
+		arg.EnvironmentID,
+		arg.Now,
+		arg.IntervalSeconds,
+		arg.DefaultIntervalSeconds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

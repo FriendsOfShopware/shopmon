@@ -72,6 +72,14 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 	return monitors, nil
 }
 
+func (r *Repository) InMaintenance(ctx context.Context, environmentID int32, at time.Time) (bool, error) {
+	in, err := r.queries.IsUptimeInMaintenance(ctx, queries.IsUptimeInMaintenanceParams{EnvironmentID: environmentID, At: timestamp(at)})
+	if err != nil {
+		return false, fmt.Errorf("check uptime maintenance: %w", err)
+	}
+	return in, nil
+}
+
 func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (result uptime.RecordResult, err error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

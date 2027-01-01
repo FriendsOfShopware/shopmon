@@ -68,6 +68,11 @@ function history(overrides: Record<string, unknown> = {}) {
           error: "timeout",
         },
       ],
+      intervalSeconds: null,
+      defaultIntervalSeconds: 300,
+      intervalChoices: [60, 120, 300, 600],
+      maintenance: [],
+      inMaintenance: false,
       incidentCount: 2,
       enabled: true,
       ...overrides,
@@ -120,6 +125,54 @@ describe("DetailUptime", () => {
     expect(rows[0]!.text()).toContain("HTTP 503");
     expect(rows[1]!.text()).toContain("45 min");
     expect(rows[1]!.text()).toContain("timeout");
+  });
+
+  it("says when a maintenance window is running", async () => {
+    expect((await mountView()).find('[data-test="uptime-in-maintenance"]').exists()).toBe(false);
+    const running = {
+      id: 1,
+      startsAt: new Date(Date.now() - 60_000).toISOString(),
+      endsAt: new Date(Date.now() + 60_000).toISOString(),
+      reason: null,
+      createdByName: null,
+    };
+    getEnvironmentUptimeHistory.mockResolvedValue(history({ maintenance: [running] }));
+    expect((await mountView()).find('[data-test="uptime-in-maintenance"]').exists()).toBe(true);
+  });
+
+  it("shows a window that starts while the page is open", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "Date"] });
+    try {
+      const upcoming = {
+        id: 1,
+        startsAt: new Date(Date.now() + 60_000).toISOString(),
+        endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+        reason: null,
+        createdByName: null,
+      };
+      getEnvironmentUptimeHistory.mockResolvedValue(history({ maintenance: [upcoming] }));
+      const wrapper = await mountView();
+      expect(wrapper.find('[data-test="uptime-in-maintenance"]').exists()).toBe(false);
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(wrapper.find('[data-test="uptime-in-maintenance"]').exists()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never shows one environment's settings for another", async () => {
+    const wrapper = await mountView();
+    expect(wrapper.findComponent({ name: "UptimeSettings" }).props("environmentId")).toBe(7);
+    let resolve: (v: unknown) => void = () => {};
+    getEnvironmentUptimeHistory.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    routeParams.environmentId = "8";
+    await flushPromises();
+    expect(wrapper.findComponent({ name: "UptimeSettings" }).exists()).toBe(false);
+    resolve(history());
+    await flushPromises();
+    expect(wrapper.findComponent({ name: "UptimeSettings" }).props("environmentId")).toBe(8);
+    routeParams.environmentId = "7";
+    await flushPromises();
   });
 
   it("shows the tooltip of a hovered day", async () => {
