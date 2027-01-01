@@ -97,26 +97,31 @@ WITH due AS (
   FROM environment_uptime u
   WHERE u.next_check_at <= $1::timestamp
   ORDER BY u.next_check_at
-  LIMIT $3::int
+  LIMIT $4::int
   FOR UPDATE SKIP LOCKED
 )
 UPDATE environment_uptime u
-SET next_check_at = $1::timestamp + make_interval(secs => COALESCE(u.interval_seconds::double precision, $2::double precision))
+SET next_check_at = $1::timestamp + make_interval(secs => COALESCE(u.interval_seconds::double precision, $2::double precision)),
+    history_since = CASE
+      WHEN u.history_since IS NULL AND due.due_at < $3::timestamp
+        THEN COALESCE(u.last_checked_at, due.due_at)
+      ELSE u.history_since
+    END
 FROM due, environment e
 LEFT JOIN deployment d ON d.id = e.active_deployment_id
 WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
-RETURNING u.environment_id, due.due_at::timestamp AS due_at, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end
+RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end
 `
 
 type ClaimDueUptimeMonitorsParams struct {
 	Now             pgtype.Timestamp `json:"now"`
 	IntervalSeconds float64          `json:"interval_seconds"`
+	StaleBefore     pgtype.Timestamp `json:"stale_before"`
 	BatchSize       int32            `json:"batch_size"`
 }
 
 type ClaimDueUptimeMonitorsRow struct {
 	EnvironmentID        int32            `json:"environment_id"`
-	DueAt                pgtype.Timestamp `json:"due_at"`
 	Url                  string           `json:"url"`
 	Status               string           `json:"status"`
 	ConsecutiveFailures  int32            `json:"consecutive_failures"`
@@ -126,9 +131,19 @@ type ClaimDueUptimeMonitorsRow struct {
 
 // Claims due monitors and moves their next check one interval ahead in the
 // same statement. SKIP LOCKED lets any number of workers claim side by side
-// without probing the same environment twice.
+// without probing the same environment twice. A monitor without history
+// whose check is overdue by more than stale_before (the worker was paused over
+// the upgrade) gets history starting at its last check, so the pause counts as
+// not monitored instead of as time from before history existed. This happens
+// in the claim, so a claimed check that never gets recorded does not hide the
+// pause; a check on time at a slow old interval is not a pause.
 func (q *Queries) ClaimDueUptimeMonitors(ctx context.Context, arg ClaimDueUptimeMonitorsParams) ([]ClaimDueUptimeMonitorsRow, error) {
-	rows, err := q.db.Query(ctx, claimDueUptimeMonitors, arg.Now, arg.IntervalSeconds, arg.BatchSize)
+	rows, err := q.db.Query(ctx, claimDueUptimeMonitors,
+		arg.Now,
+		arg.IntervalSeconds,
+		arg.StaleBefore,
+		arg.BatchSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +153,6 @@ func (q *Queries) ClaimDueUptimeMonitors(ctx context.Context, arg ClaimDueUptime
 		var i ClaimDueUptimeMonitorsRow
 		if err := rows.Scan(
 			&i.EnvironmentID,
-			&i.DueAt,
 			&i.Url,
 			&i.Status,
 			&i.ConsecutiveFailures,
@@ -793,45 +807,39 @@ func (q *Queries) OpenUptimeIncident(ctx context.Context, arg OpenUptimeIncident
 const recordUptimeCheck = `-- name: RecordUptimeCheck :one
 UPDATE environment_uptime
 SET status = $1,
-    history_since = COALESCE(history_since, CASE
-      WHEN $2::timestamp < $3::timestamp
-        THEN COALESCE(last_checked_at, $4::timestamp)
-      ELSE $4::timestamp
-    END),
+    history_since = COALESCE(history_since, $2::timestamp),
     consecutive_blocked = CASE
-      WHEN $5::boolean THEN consecutive_blocked + 1
-      WHEN $6::boolean THEN 0
+      WHEN $3::boolean THEN consecutive_blocked + 1
+      WHEN $4::boolean THEN 0
       ELSE consecutive_blocked
     END,
-    consecutive_failures = $7,
-    consecutive_successes = $8,
-    last_checked_at = $4::timestamp,
+    consecutive_failures = $5,
+    consecutive_successes = $6,
+    last_checked_at = $2::timestamp,
     last_status_code = CASE
-      WHEN $5::boolean AND $1 = 'down' AND last_error IS NOT NULL THEN last_status_code
-      WHEN $5::boolean AND $1 = 'down' THEN (
+      WHEN $3::boolean AND $1 = 'down' AND last_error IS NOT NULL THEN last_status_code
+      WHEN $3::boolean AND $1 = 'down' THEN (
         SELECT i.status_code FROM environment_uptime_incident i
-        WHERE i.environment_id = $9 AND i.resolved_at IS NULL)
-      WHEN NOT $6::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_status_code
+        WHERE i.environment_id = $7 AND i.resolved_at IS NULL)
+      WHEN NOT $4::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_status_code
+      ELSE $8
+    END,
+    last_latency_ms = $9,
+    last_error = CASE
+      WHEN $3::boolean AND $1 = 'down' THEN COALESCE(last_error, (
+        SELECT i.error FROM environment_uptime_incident i
+        WHERE i.environment_id = $7 AND i.resolved_at IS NULL))
+      WHEN NOT $4::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_error
       ELSE $10
     END,
-    last_latency_ms = $11,
-    last_error = CASE
-      WHEN $5::boolean AND $1 = 'down' THEN COALESCE(last_error, (
-        SELECT i.error FROM environment_uptime_incident i
-        WHERE i.environment_id = $9 AND i.resolved_at IS NULL))
-      WHEN NOT $6::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_error
-      ELSE $12
-    END,
-    status_changed_at = CASE WHEN status <> $1 THEN $4::timestamp ELSE status_changed_at END,
-    next_check_at = LEAST(next_check_at, COALESCE($13::timestamp, next_check_at))
-WHERE environment_id = $9
+    status_changed_at = CASE WHEN status <> $1 THEN $2::timestamp ELSE status_changed_at END,
+    next_check_at = LEAST(next_check_at, COALESCE($11::timestamp, next_check_at))
+WHERE environment_id = $7
 RETURNING consecutive_blocked
 `
 
 type RecordUptimeCheckParams struct {
 	Status               string           `json:"status"`
-	DueAt                pgtype.Timestamp `json:"due_at"`
-	StaleBefore          pgtype.Timestamp `json:"stale_before"`
 	CheckedAt            pgtype.Timestamp `json:"checked_at"`
 	Blocked              bool             `json:"blocked"`
 	Answered             bool             `json:"answered"`
@@ -853,16 +861,11 @@ type RecordUptimeCheckParams struct {
 // the outage's last failure: it is not evidence of the outage. If the last
 // stored check was a success (one of the two needed to recover), the open
 // incident's failure is used instead. The first check also marks when
-// history starts, in the same transaction as its rollup. When this check
-// was due before stale_before (the worker was paused over the upgrade),
-// history starts at the check before it, so the pause counts as not
-// monitored instead of as time from before history existed. A check on time
-// at a slow old interval is not a pause.
+// history starts, in the same transaction as its rollup, unless the claim
+// already marked it.
 func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckParams) (int32, error) {
 	row := q.db.QueryRow(ctx, recordUptimeCheck,
 		arg.Status,
-		arg.DueAt,
-		arg.StaleBefore,
 		arg.CheckedAt,
 		arg.Blocked,
 		arg.Answered,

@@ -52,6 +52,7 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 		Now:             timestamp(now),
 		BatchSize:       int32(limit), //nolint:gosec // bounded by MaxConcurrent
 		IntervalSeconds: interval.Seconds(),
+		StaleBefore:     timestamp(now.Add(-uptime.StaleAfter)),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claim due uptime monitors: %w", err)
@@ -61,7 +62,6 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 		monitors = append(monitors, uptime.Monitor{
 			EnvironmentID: row.EnvironmentID,
 			URL:           row.Url,
-			DueAt:         row.DueAt.Time,
 			State: uptime.State{
 				Status:    uptime.Status(row.Status),
 				Failures:  row.ConsecutiveFailures,
@@ -121,10 +121,6 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 		}
 	}
 
-	dueAt := record.DueAt
-	if dueAt.IsZero() {
-		dueAt = record.CheckedAt
-	}
 	blockedInARow, err := q.RecordUptimeCheck(ctx, queries.RecordUptimeCheckParams{
 		Blocked:              record.Result.Blocked,
 		Answered:             record.Result.StatusCode > 0,
@@ -132,8 +128,6 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 		ConsecutiveFailures:  record.State.Failures,
 		ConsecutiveSuccesses: record.State.Successes,
 		CheckedAt:            timestamp(record.CheckedAt),
-		DueAt:                timestamp(dueAt),
-		StaleBefore:          timestamp(record.CheckedAt.Add(-uptime.StaleAfter)),
 		LastStatusCode:       statusCode,
 		LastLatencyMs:        &latency,
 		LastError:            errText,
