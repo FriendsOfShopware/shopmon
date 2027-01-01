@@ -228,7 +228,9 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 	for _, k := range order {
 		task := groups[k]
 		if versions, ok := packages[k]; ok {
-			if target := version.FirstFixed(versions.installed, versions.affected); target != "" {
+			// Same lines as the group: 8.3 for PHP, 4 for a library.
+			lineParts := strings.Count(k.line, ".") + 1
+			if target := version.FirstFixed(versions.installed, versions.affected, lineParts); target != "" {
 				task.TargetVersion = &target
 			}
 		}

@@ -95,22 +95,28 @@ func TestFirstFixed(t *testing.T) {
 	for _, test := range []struct {
 		installed string
 		affected  []string
+		lineParts int
 		want      string
 	}{
-		{"3.1.0", []string{"<3.2.6|>=4.0.0,<4.0.5"}, "3.2.6"},
-		{"v4.0.3", []string{"<3.2.6|>=4.0.0,<4.0.5"}, "4.0.5"},
-		{"dev-main", []string{"<3.2.6"}, ""},
-		{"1.0.0", []string{">=1.0.0,<=1.4.0"}, ""},
-		{"1.0.0", []string{"<1.1.0", ""}, ""},
-		{"1.0.0", []string{"<1.1.0", "invalid"}, ""},
-		{"2.8.0", []string{"<2.9.0", "<3.0.1"}, "3.0.1"},
+		{"3.1.0", []string{"<3.2.6|>=4.0.0,<4.0.5"}, 1, "3.2.6"},
+		{"v4.0.3", []string{"<3.2.6|>=4.0.0,<4.0.5"}, 1, "4.0.5"},
+		{"dev-main", []string{"<3.2.6"}, 1, ""},
+		{"1.0.0", []string{">=1.0.0,<=1.4.0"}, 1, ""},
+		{"1.0.0", []string{"<1.1.0", ""}, 1, ""},
+		{"1.0.0", []string{"<1.1.0", "invalid"}, 1, ""},
 		// The end of one range can lie in the next one, or in another advisory.
-		{"3.1.0", []string{"<3.2.0|>=3.2.0,<3.4.0"}, ""},
-		{"3.1.0", []string{"<3.2.0|>=3.4.0,<3.6.0", "<3.5.0"}, ""},
-		{"2.8.0", []string{"<2.9.0|>=3.0.0,<3.2.0", ">=2.0.0,<=2.99.0"}, ""},
+		{"3.1.0", []string{"<3.2.0|>=3.2.0,<3.4.0"}, 1, "3.4.0"},
+		{"3.1.0", []string{"<3.2.0|>=3.4.0,<3.6.0", "<3.5.0"}, 1, "3.6.0"},
+		{"3.4.0", []string{"<3.2.0|>=3.5.0,<3.6.0", ">=3.3.0,<3.5.0"}, 1, "3.6.0"},
+		// 3.11.2 is safe, but 3.13 is not, so "3.11.2 or later" would be wrong.
+		{"3.11.0", []string{"<3.11.2|>=3.12.0,<3.14.1"}, 1, "3.14.1"},
+		{"3.1.0", []string{"<3.2.0|>=3.4.0,<=3.6.0"}, 1, ""},
+		{"2.8.0", []string{"<2.9.0|>=3.0.0,<3.2.0", ">=2.0.0,<=2.99.0"}, 1, ""},
+		{"2.8.0", []string{"<2.9.0", "<3.0.1"}, 1, "3.0.1"},
+		{"8.1.30", []string{"<8.1.34|>=8.3.0,<8.3.29"}, 2, "8.1.34"},
 	} {
-		if got := FirstFixed(test.installed, test.affected); got != test.want {
-			t.Errorf("FirstFixed(%q, %q) = %q, want %q", test.installed, test.affected, got, test.want)
+		if got := FirstFixed(test.installed, test.affected, test.lineParts); got != test.want {
+			t.Errorf("FirstFixed(%q, %q, %d) = %q, want %q", test.installed, test.affected, test.lineParts, got, test.want)
 		}
 	}
 }
