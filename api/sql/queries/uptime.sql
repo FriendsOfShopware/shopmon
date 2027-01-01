@@ -35,7 +35,8 @@ RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecuti
 -- sooner than the claimed schedule. Returns how many checks in a row were
 -- blocked, this one included. Only a response that got through ends the
 -- streak; a timeout says nothing about the block, so during a streak it
--- keeps the refusal as the last reason. While down, a refused check keeps
+-- keeps the refusal as the last reason, unless the shop is down: then the
+-- real failure is the reason. While down, a refused check keeps
 -- the outage's last reason: it is not evidence of the outage.
 UPDATE environment_uptime
 SET status = sqlc.arg(status),
@@ -49,13 +50,13 @@ SET status = sqlc.arg(status),
     last_checked_at = sqlc.arg(checked_at)::timestamp,
     last_status_code = CASE
       WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN last_status_code
-      WHEN NOT sqlc.arg(answered)::boolean AND consecutive_blocked > 0 THEN last_status_code
+      WHEN NOT sqlc.arg(answered)::boolean AND consecutive_blocked > 0 AND sqlc.arg(status) <> 'down' THEN last_status_code
       ELSE sqlc.narg(last_status_code)
     END,
     last_latency_ms = sqlc.narg(last_latency_ms),
     last_error = CASE
       WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN last_error
-      WHEN NOT sqlc.arg(answered)::boolean AND consecutive_blocked > 0 THEN last_error
+      WHEN NOT sqlc.arg(answered)::boolean AND consecutive_blocked > 0 AND sqlc.arg(status) <> 'down' THEN last_error
       ELSE sqlc.narg(last_error)
     END,
     status_changed_at = CASE WHEN status <> sqlc.arg(status) THEN sqlc.arg(checked_at)::timestamp ELSE status_changed_at END,

@@ -800,13 +800,13 @@ SET status = $1,
     last_checked_at = $6::timestamp,
     last_status_code = CASE
       WHEN $2::boolean AND $1 = 'down' THEN last_status_code
-      WHEN NOT $3::boolean AND consecutive_blocked > 0 THEN last_status_code
+      WHEN NOT $3::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_status_code
       ELSE $7
     END,
     last_latency_ms = $8,
     last_error = CASE
       WHEN $2::boolean AND $1 = 'down' THEN last_error
-      WHEN NOT $3::boolean AND consecutive_blocked > 0 THEN last_error
+      WHEN NOT $3::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_error
       ELSE $9
     END,
     status_changed_at = CASE WHEN status <> $1 THEN $6::timestamp ELSE status_changed_at END,
@@ -833,7 +833,8 @@ type RecordUptimeCheckParams struct {
 // sooner than the claimed schedule. Returns how many checks in a row were
 // blocked, this one included. Only a response that got through ends the
 // streak; a timeout says nothing about the block, so during a streak it
-// keeps the refusal as the last reason. While down, a refused check keeps
+// keeps the refusal as the last reason, unless the shop is down: then the
+// real failure is the reason. While down, a refused check keeps
 // the outage's last reason: it is not evidence of the outage.
 func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckParams) (int32, error) {
 	row := q.db.QueryRow(ctx, recordUptimeCheck,

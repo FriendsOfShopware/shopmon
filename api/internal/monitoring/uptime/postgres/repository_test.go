@@ -490,6 +490,25 @@ func TestRecordKeepsTheRefusalReasonThroughATimeout(t *testing.T) {
 	assert.Equal(t, "HTTP 403", *state.LastError)
 }
 
+func TestRecordUsesTheTimeoutWhenTimeoutsOpenAnOutage(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	flagBlocked(t, repo, env, 403, "")
+
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(time.Minute),
+		State: uptime.State{Status: uptime.StatusDown, Failures: 3}, Transition: uptime.TransitionDown,
+		Result: uptime.Result{Err: "timeout"},
+	}))
+	state, err := queries.New(pool).GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	require.NotNil(t, state.LastError)
+	assert.Equal(t, "timeout", *state.LastError, "the outage's reason, not the old refusal")
+	assert.Nil(t, state.LastStatusCode)
+}
+
 func TestRecordKeepsAConfirmedOutageThroughRefusals(t *testing.T) {
 	repo, pool, ids := setup(t, 1)
 	ctx := context.Background()
