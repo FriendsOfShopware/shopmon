@@ -23,7 +23,7 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
   {
     id: "2027-01-connect-froshtools",
     date: "2027-01-01",
-    to: { name: "account.shops.new" },
+    to: { name: "account.shop.list" },
     content: {
       en: {
         title: "Connect shops with FroshTools",
