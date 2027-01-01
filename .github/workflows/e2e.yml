@@ -23,6 +23,7 @@ jobs:
     name: Playwright E2E
     runs-on: ubuntu-latest
     steps:
+      - uses: lockyer-labs/github-actions-hacks@f84aa28deec7c0c75ebd8261cb7683f70680b9b6 # v0.5.0
       - name: Start Postgres and Redis in background
         run: |
           env -u RUNNER_TRACKING_ID nohup bash -c '
