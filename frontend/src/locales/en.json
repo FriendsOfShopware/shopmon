@@ -202,7 +202,7 @@
       "up": "The shop API health check answers again.",
       "blocked": "Shopmon's uptime checks are refused ({reason}). A firewall, bot protection or password protection blocks them, so outages cannot be detected. Allow requests with the user agent \"{userAgent}\" to {path}.",
       "unblocked": "Shopmon's uptime checks get through again.",
-      "refusalCleared": "Shopmon no longer counts this as an outage: only refused checks (401, 403 or 429) supported it."
+      "refusalCleared": "The outage was closed: Shopmon's checks are now refused (401, 403 or 429), so it can't see whether the shop is up."
     }
   },
   "common": {

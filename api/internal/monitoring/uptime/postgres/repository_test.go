@@ -433,7 +433,7 @@ func TestRecordKeepsTheOutageReasonWhenRefusedWhileDown(t *testing.T) {
 	assert.Equal(t, int32(503), *state.LastStatusCode)
 }
 
-func TestRecordRemovesAnOutageThatOnlyRefusalsOpened(t *testing.T) {
+func TestRecordClosesAnOutageThatARefusalOpened(t *testing.T) {
 	// Before refusals counted as blocked, three 403s opened an outage.
 	repo, pool, ids := setup(t, 1)
 	ctx := context.Background()
@@ -449,7 +449,7 @@ func TestRecordRemovesAnOutageThatOnlyRefusalsOpened(t *testing.T) {
 	assert.Equal(t, "red", environmentStatus(t, pool, env))
 
 	result, err := repo.Record(ctx, uptime.CheckRecord{
-		EnvironmentID: env, CheckedAt: now.Add(time.Minute), State: down, Skipped: true,
+		EnvironmentID: env, CheckedAt: now.Add(10 * time.Minute), State: down, Skipped: true,
 		Result: uptime.Result{Err: "HTTP 403", StatusCode: 403, Blocked: true},
 	})
 	require.NoError(t, err)
@@ -459,13 +459,35 @@ func TestRecordRemovesAnOutageThatOnlyRefusalsOpened(t *testing.T) {
 		EnvironmentID: env, Since: pgtype.Timestamp{Time: now.Add(-time.Hour), Valid: true},
 	})
 	require.NoError(t, err)
-	assert.Empty(t, incidents)
+	require.Len(t, incidents, 1, "downtime already recorded stays, some of it may be real")
+	require.True(t, incidents[0].ResolvedAt.Valid)
+	assert.True(t, incidents[0].ResolvedAt.Time.Equal(now), "closed at the last check before the refusal")
 	state, err := q.GetEnvironmentUptime(ctx, env)
 	require.NoError(t, err)
 	assert.Equal(t, string(uptime.StatusUnknown), state.Status)
 	assert.False(t, hasCheck(t, pool, env, "uptime.down"))
 	assert.Equal(t, "green", environmentStatus(t, pool, env))
 	assert.Equal(t, "check.uptime.refusalCleared", lastReasonKey(t, pool, env))
+}
+
+func TestRecordKeepsTheRefusalReasonThroughATimeout(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	q := queries.New(pool)
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	flagBlocked(t, repo, env, 403, "")
+	before := checkParams(t, pool, env, "uptime.blocked")
+
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(time.Minute), State: uptime.State{Status: uptime.StatusUp}, Skipped: true,
+		Result: uptime.Result{Err: "timeout"},
+	}))
+	assert.Equal(t, before, checkParams(t, pool, env, "uptime.blocked"), "a timeout is not a refusal")
+	state, err := q.GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	require.NotNil(t, state.LastError)
+	assert.Equal(t, "HTTP 403", *state.LastError)
 }
 
 func TestRecordKeepsAConfirmedOutageThroughRefusals(t *testing.T) {

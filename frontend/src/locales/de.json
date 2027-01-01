@@ -202,7 +202,7 @@
       "up": "Der Health-Check der Shop-API antwortet wieder.",
       "blocked": "Die Erreichbarkeitsprüfungen von Shopmon werden abgelehnt ({reason}). Eine Firewall, ein Bot-Schutz oder ein Passwortschutz blockiert sie, daher können Ausfälle nicht erkannt werden. Erlaube Anfragen mit dem User-Agent \"{userAgent}\" auf {path}.",
       "unblocked": "Die Erreichbarkeitsprüfungen von Shopmon kommen wieder durch.",
-      "refusalCleared": "Shopmon zählt dies nicht mehr als Ausfall, weil nur abgewiesene Prüfungen (401, 403 oder 429) dafür sprachen."
+      "refusalCleared": "Der Ausfall wurde beendet: Die Prüfungen von Shopmon werden jetzt abgewiesen (401, 403 oder 429), daher ist nicht zu erkennen, ob der Shop läuft."
     }
   },
   "common": {

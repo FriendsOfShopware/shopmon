@@ -153,6 +153,43 @@ func (q *Queries) ClaimDueUptimeMonitors(ctx context.Context, arg ClaimDueUptime
 	return items, nil
 }
 
+const closeRefusalOpenedUptimeIncident = `-- name: CloseRefusalOpenedUptimeIncident :many
+UPDATE environment_uptime_incident
+SET resolved_at = GREATEST(started_at, $1::timestamp)
+WHERE environment_id = $2 AND resolved_at IS NULL
+  AND status_code IN (401, 403, 429)
+RETURNING id
+`
+
+type CloseRefusalOpenedUptimeIncidentParams struct {
+	ResolvedAt    pgtype.Timestamp `json:"resolved_at"`
+	EnvironmentID int32            `json:"environment_id"`
+}
+
+// Closes the open incident when a refusal (401, 403 or 429) opened it, at
+// the given time: the last check before refusals stopped counting. Such an
+// incident never closes on its own any more. Downtime up to that point stays
+// in the history, because some of it may be real. Returns the closed id.
+func (q *Queries) CloseRefusalOpenedUptimeIncident(ctx context.Context, arg CloseRefusalOpenedUptimeIncidentParams) ([]int32, error) {
+	rows, err := q.db.Query(ctx, closeRefusalOpenedUptimeIncident, arg.ResolvedAt, arg.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int32{}
+	for rows.Next() {
+		var id int32
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countUpcomingUptimeMaintenance = `-- name: CountUpcomingUptimeMaintenance :one
 SELECT count(*)::int FROM environment_uptime_maintenance WHERE environment_id = $1 AND ends_at > $2::timestamp
 `
@@ -194,36 +231,6 @@ func (q *Queries) CreateUptimeMaintenance(ctx context.Context, arg CreateUptimeM
 	var id int32
 	err := row.Scan(&id)
 	return id, err
-}
-
-const deleteRefusalOnlyUptimeIncident = `-- name: DeleteRefusalOnlyUptimeIncident :many
-DELETE FROM environment_uptime_incident
-WHERE environment_id = $1 AND resolved_at IS NULL
-  AND status_code IN (401, 403, 429)
-RETURNING id
-`
-
-// Removes the open incident when a refusal (401, 403 or 429) opened it.
-// Those opened outages before refusals counted as blocked; by today's rules
-// they never were outages. Returns the id of the removed incident.
-func (q *Queries) DeleteRefusalOnlyUptimeIncident(ctx context.Context, environmentID int32) ([]int32, error) {
-	rows, err := q.db.Query(ctx, deleteRefusalOnlyUptimeIncident, environmentID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int32{}
-	for rows.Next() {
-		var id int32
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const deleteUptimeBlockedCheck = `-- name: DeleteUptimeBlockedCheck :many
@@ -791,9 +798,17 @@ SET status = $1,
     consecutive_failures = $4,
     consecutive_successes = $5,
     last_checked_at = $6::timestamp,
-    last_status_code = CASE WHEN $2::boolean AND $1 = 'down' THEN last_status_code ELSE $7 END,
+    last_status_code = CASE
+      WHEN $2::boolean AND $1 = 'down' THEN last_status_code
+      WHEN NOT $3::boolean AND consecutive_blocked > 0 THEN last_status_code
+      ELSE $7
+    END,
     last_latency_ms = $8,
-    last_error = CASE WHEN $2::boolean AND $1 = 'down' THEN last_error ELSE $9 END,
+    last_error = CASE
+      WHEN $2::boolean AND $1 = 'down' THEN last_error
+      WHEN NOT $3::boolean AND consecutive_blocked > 0 THEN last_error
+      ELSE $9
+    END,
     status_changed_at = CASE WHEN status <> $1 THEN $6::timestamp ELSE status_changed_at END,
     next_check_at = LEAST(next_check_at, COALESCE($10::timestamp, next_check_at))
 WHERE environment_id = $11
@@ -817,8 +832,9 @@ type RecordUptimeCheckParams struct {
 // Stores one check result. next_check_at only moves when a recheck is wanted
 // sooner than the claimed schedule. Returns how many checks in a row were
 // blocked, this one included. Only a response that got through ends the
-// streak; a timeout says nothing about the block. While down, a refused
-// check keeps the outage's last reason: it is not evidence of the outage.
+// streak; a timeout says nothing about the block, so during a streak it
+// keeps the refusal as the last reason. While down, a refused check keeps
+// the outage's last reason: it is not evidence of the outage.
 func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckParams) (int32, error) {
 	row := q.db.QueryRow(ctx, recordUptimeCheck,
 		arg.Status,

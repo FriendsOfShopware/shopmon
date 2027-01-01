@@ -106,18 +106,17 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 
 	// Before refusals counted as blocked, 401, 403 and 429 opened outages.
 	// Such an outage never closes on its own, because refusals are no
-	// longer counted, so the first refusal after it removes the incident and
-	// leaves the state unknown. No "back up" alert goes out: the shop was not
-	// seen recovering.
+	// longer counted, so the first refusal after it closes the incident at
+	// the last check before this one and leaves the state unknown. The
+	// downtime until then stays: some of it may be real. No "back up" alert
+	// goes out, because the shop was not seen recovering.
 	refusalOutageCleared := false
 	if record.Result.Blocked && record.State.Status == uptime.StatusDown {
-		removed, derr := q.DeleteRefusalOnlyUptimeIncident(ctx, record.EnvironmentID)
-		if derr != nil {
-			return result, fmt.Errorf("remove refusal-only uptime incident: %w", derr)
+		if refusalOutageCleared, err = closeRefusalOpenedIncident(ctx, q, record); err != nil {
+			return result, err
 		}
-		if len(removed) > 0 {
+		if refusalOutageCleared {
 			record.State = uptime.State{Status: uptime.StatusUnknown}
-			refusalOutageCleared = true
 		}
 	}
 
@@ -175,6 +174,33 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 	return result, nil
 }
 
+func closeRefusalOpenedIncident(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) (bool, error) {
+	closeAt := record.CheckedAt
+	state, err := q.GetEnvironmentUptime(ctx, record.EnvironmentID)
+	if err != nil {
+		return false, fmt.Errorf("load uptime state: %w", err)
+	}
+	if state.LastCheckedAt.Valid && state.LastCheckedAt.Time.Before(closeAt) {
+		closeAt = state.LastCheckedAt.Time
+	}
+	closed, err := q.CloseRefusalOpenedUptimeIncident(ctx, queries.CloseRefusalOpenedUptimeIncidentParams{
+		ResolvedAt:    timestamp(closeAt),
+		EnvironmentID: record.EnvironmentID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("close refusal-opened uptime incident: %w", err)
+	}
+	for _, id := range closed {
+		if err := q.AcquireLock(ctx, queries.AcquireLockParams{
+			Key:     alertSentKey(uptime.Alert{IncidentID: id, Kind: uptime.AlertRecovered}),
+			Expires: timestamp(time.Now().UTC().Add(alertSentTTL)),
+		}); err != nil {
+			return false, fmt.Errorf("suppress back-up alert: %w", err)
+		}
+	}
+	return len(closed) > 0, nil
+}
+
 func blockedPath(record uptime.CheckRecord) string {
 	if record.Path != "" {
 		return record.Path
@@ -217,7 +243,9 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 	// whether it is up. A down shop only shows the red check.
 	var blockedChanged []string
 	unblocked := false
-	if blocked && record.State.Status != uptime.StatusDown {
+	// Only a refusal writes or refreshes the warning; a timeout during the
+	// streak leaves the refusal reason as it is.
+	if blocked && record.Result.Blocked && record.State.Status != uptime.StatusDown {
 		params, merr := json.Marshal(map[string]any{
 			"reason":    record.Result.Err,
 			"userAgent": httputil.UserAgentString(),

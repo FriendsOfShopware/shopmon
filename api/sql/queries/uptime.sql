@@ -34,8 +34,9 @@ RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecuti
 -- Stores one check result. next_check_at only moves when a recheck is wanted
 -- sooner than the claimed schedule. Returns how many checks in a row were
 -- blocked, this one included. Only a response that got through ends the
--- streak; a timeout says nothing about the block. While down, a refused
--- check keeps the outage's last reason: it is not evidence of the outage.
+-- streak; a timeout says nothing about the block, so during a streak it
+-- keeps the refusal as the last reason. While down, a refused check keeps
+-- the outage's last reason: it is not evidence of the outage.
 UPDATE environment_uptime
 SET status = sqlc.arg(status),
     consecutive_blocked = CASE
@@ -46,9 +47,17 @@ SET status = sqlc.arg(status),
     consecutive_failures = sqlc.arg(consecutive_failures),
     consecutive_successes = sqlc.arg(consecutive_successes),
     last_checked_at = sqlc.arg(checked_at)::timestamp,
-    last_status_code = CASE WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN last_status_code ELSE sqlc.narg(last_status_code) END,
+    last_status_code = CASE
+      WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN last_status_code
+      WHEN NOT sqlc.arg(answered)::boolean AND consecutive_blocked > 0 THEN last_status_code
+      ELSE sqlc.narg(last_status_code)
+    END,
     last_latency_ms = sqlc.narg(last_latency_ms),
-    last_error = CASE WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN last_error ELSE sqlc.narg(last_error) END,
+    last_error = CASE
+      WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN last_error
+      WHEN NOT sqlc.arg(answered)::boolean AND consecutive_blocked > 0 THEN last_error
+      ELSE sqlc.narg(last_error)
+    END,
     status_changed_at = CASE WHEN status <> sqlc.arg(status) THEN sqlc.arg(checked_at)::timestamp ELSE status_changed_at END,
     next_check_at = LEAST(next_check_at, COALESCE(sqlc.narg(next_check_at)::timestamp, next_check_at))
 WHERE environment_id = sqlc.arg(environment_id)
@@ -68,11 +77,13 @@ SET resolved_at = sqlc.arg(resolved_at)::timestamp
 WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL
 RETURNING started_at;
 
--- name: DeleteRefusalOnlyUptimeIncident :many
--- Removes the open incident when a refusal (401, 403 or 429) opened it.
--- Those opened outages before refusals counted as blocked; by today's rules
--- they never were outages. Returns the id of the removed incident.
-DELETE FROM environment_uptime_incident
+-- name: CloseRefusalOpenedUptimeIncident :many
+-- Closes the open incident when a refusal (401, 403 or 429) opened it, at
+-- the given time: the last check before refusals stopped counting. Such an
+-- incident never closes on its own any more. Downtime up to that point stays
+-- in the history, because some of it may be real. Returns the closed id.
+UPDATE environment_uptime_incident
+SET resolved_at = GREATEST(started_at, sqlc.arg(resolved_at)::timestamp)
 WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL
   AND status_code IN (401, 403, 429)
 RETURNING id;
