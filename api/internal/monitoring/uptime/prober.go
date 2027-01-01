@@ -1,6 +1,7 @@
 package uptime
 
 import (
+	"net/url"
 	"context"
 	"errors"
 	"fmt"
@@ -61,6 +62,16 @@ func NewHTTPProber(client *http.Client, timeout time.Duration) *HTTPProber {
 // HealthCheckURL joins the environment's API URL and the health check path.
 func HealthCheckURL(environmentURL string) string {
 	return strings.TrimRight(environmentURL, "/") + HealthCheckPath
+}
+
+// HealthCheckRequestPath is the path the health check requests, including a
+// base path of the shop URL such as /store.
+func HealthCheckRequestPath(environmentURL string) string {
+	u, err := url.Parse(HealthCheckURL(environmentURL))
+	if err != nil || u.Path == "" {
+		return HealthCheckPath
+	}
+	return u.Path
 }
 
 func (p *HTTPProber) Probe(ctx context.Context, environmentURL string) Result {

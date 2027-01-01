@@ -896,10 +896,10 @@ CREATE TABLE "environment_uptime_daily" (
   "checks_answered" integer NOT NULL DEFAULT 0,
   "latency_sum_ms" bigint NOT NULL DEFAULT 0,
   "latency_max_ms" integer NOT NULL DEFAULT 0,
-  -- Hours of the day with at least one conclusive check: the time that was
+  -- Bit n is set when hour n (UTC) had a conclusive check: the time that was
   -- actually monitored, so a day that started monitoring at 23:00 is not
   -- counted as 23 hours up.
-  "monitored_hours" integer NOT NULL DEFAULT 0,
+  "monitored_hours_mask" integer NOT NULL DEFAULT 0,
   PRIMARY KEY ("environment_id", "day")
 );
 

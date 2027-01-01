@@ -200,7 +200,8 @@
     "uptime": {
       "down": "The shop API health check fails ({reason}). Check that the shop is running and reachable.",
       "up": "The shop API health check answers again.",
-      "blocked": "Shopmon's uptime checks are refused ({reason}). A firewall, bot protection or password protection blocks them, so outages cannot be detected. Allow requests with the user agent \"{userAgent}\" to {path}."
+      "blocked": "Shopmon's uptime checks are refused ({reason}). A firewall, bot protection or password protection blocks them, so outages cannot be detected. Allow requests with the user agent \"{userAgent}\" to {path}.",
+      "unblocked": "Shopmon's uptime checks get through again."
     }
   },
   "common": {
@@ -1551,6 +1552,7 @@
     "maintenanceAdded": "Maintenance window added",
     "maintenanceTimezone": "Times are in your time zone ({timezone}).",
     "inMaintenance": "Maintenance window running",
+    "reloadFailed": "Saved, but the updated settings could not be loaded. Reload the page to see them.",
     "loadFailed": "The uptime history could not be loaded.",
     "paused": "Checks paused",
     "pausedHint": "Uptime checks are switched off on this instance. The history ends at the last check.",

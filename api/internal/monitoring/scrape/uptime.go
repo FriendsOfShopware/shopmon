@@ -57,9 +57,14 @@ func (h *Service) decideStatus(ctx context.Context, q *queries.Queries, environm
 			return fmt.Errorf("read uptime checks: %w", err)
 		}
 		res.checks = append(res.checks, carryOverChecks(rows, res.checks, []checker.UnavailableSource{checker.UptimeChecks})...)
-	} else if _, err := q.DeleteUptimeDownCheck(ctx, environmentID); err != nil {
-		// With the loop off nothing else would ever remove it.
-		return fmt.Errorf("remove uptime check: %w", err)
+	} else {
+		// With the loop off nothing else would ever remove them.
+		if _, err := q.DeleteUptimeDownCheck(ctx, environmentID); err != nil {
+			return fmt.Errorf("remove uptime check: %w", err)
+		}
+		if _, err := q.DeleteUptimeBlockedCheck(ctx, environmentID); err != nil {
+			return fmt.Errorf("remove uptime blocked check: %w", err)
+		}
 	}
 	res.status = string(checker.AggregateStatus(res.checks, res.decision.ignores))
 	res.transition = statusTransitionFor(locked.Status, res.decision.oldChecks, res.checks, res.status)

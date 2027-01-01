@@ -115,3 +115,8 @@ func TestPublicReasonDropsUnknownText(t *testing.T) {
 	// Stored by the phase-one prober before errors were cleaned.
 	assert.Equal(t, ReasonRequestFailed, PublicReason(`Get "https://shop.example/?token=secret": EOF`))
 }
+
+func TestHealthCheckRequestPathKeepsTheBasePath(t *testing.T) {
+	assert.Equal(t, "/api/_info/health-check", HealthCheckRequestPath("https://shop.example"))
+	assert.Equal(t, "/store/api/_info/health-check", HealthCheckRequestPath("https://shop.example/store/"))
+}

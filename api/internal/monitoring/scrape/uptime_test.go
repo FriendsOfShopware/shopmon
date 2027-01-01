@@ -55,6 +55,8 @@ func TestPersistCountsUptimeChecksUnderTheLock(t *testing.T) {
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE environment SET status = 'red' WHERE id = $1`, env.ID)
 	require.NoError(t, err)
+	_, err = h.queries.InsertUptimeBlockedCheck(ctx, queries.InsertUptimeBlockedCheckParams{EnvironmentID: env.ID, Params: []byte(`{}`)})
+	require.NoError(t, err)
 
 	res := baseScrapeResult()
 	res.decision = &statusDecision{}
@@ -75,6 +77,7 @@ func TestPersistCountsUptimeChecksUnderTheLock(t *testing.T) {
 	require.NoError(t, err)
 	for _, r := range rows {
 		assert.NotEqual(t, "uptime.down", r.CheckID)
+		assert.NotEqual(t, "uptime.blocked", r.CheckID, "nothing else would remove it while the loop is off")
 	}
 }
 

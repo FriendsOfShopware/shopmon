@@ -200,7 +200,8 @@
     "uptime": {
       "down": "Der Health-Check der Shop-API schlägt fehl ({reason}). Prüfe, ob der Shop läuft und erreichbar ist.",
       "up": "Der Health-Check der Shop-API antwortet wieder.",
-      "blocked": "Die Erreichbarkeitsprüfungen von Shopmon werden abgelehnt ({reason}). Eine Firewall, ein Bot-Schutz oder ein Passwortschutz blockiert sie, daher können Ausfälle nicht erkannt werden. Erlaube Anfragen mit dem User-Agent \"{userAgent}\" auf {path}."
+      "blocked": "Die Erreichbarkeitsprüfungen von Shopmon werden abgelehnt ({reason}). Eine Firewall, ein Bot-Schutz oder ein Passwortschutz blockiert sie, daher können Ausfälle nicht erkannt werden. Erlaube Anfragen mit dem User-Agent \"{userAgent}\" auf {path}.",
+      "unblocked": "Die Erreichbarkeitsprüfungen von Shopmon kommen wieder durch."
     }
   },
   "common": {
@@ -1551,6 +1552,7 @@
     "maintenanceAdded": "Wartungsfenster hinzugefügt",
     "maintenanceTimezone": "Zeiten in deiner Zeitzone ({timezone}).",
     "inMaintenance": "Wartungsfenster läuft",
+    "reloadFailed": "Gespeichert, aber die neuen Einstellungen konnten nicht geladen werden. Lade die Seite neu, um sie zu sehen.",
     "loadFailed": "Der Uptime-Verlauf konnte nicht geladen werden.",
     "paused": "Prüfungen pausiert",
     "pausedHint": "Uptime-Prüfungen sind auf dieser Instanz ausgeschaltet. Der Verlauf endet mit der letzten Prüfung.",

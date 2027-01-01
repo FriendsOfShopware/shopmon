@@ -34,8 +34,12 @@ function history(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const reload = vi.fn<() => Promise<boolean>>();
+
 function mountSettings(overrides: Record<string, unknown> = {}) {
-  return mount(UptimeSettings, { props: { environmentId: 7, history: history(overrides) } });
+  return mount(UptimeSettings, {
+    props: { environmentId: 7, history: history(overrides), reload },
+  });
 }
 
 describe("UptimeSettings", () => {
@@ -44,6 +48,7 @@ describe("UptimeSettings", () => {
     updateUptimeSettings.mockResolvedValue({});
     createUptimeMaintenance.mockResolvedValue({ data: { id: 1 } });
     deleteUptimeMaintenance.mockResolvedValue({});
+    reload.mockResolvedValue(true);
   });
 
   it("saves the interval only after it changed", async () => {
@@ -59,7 +64,7 @@ describe("UptimeSettings", () => {
       path: { environmentId: 7 },
       body: { intervalSeconds: null },
     });
-    expect(wrapper.emitted("changed")).toHaveLength(1);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("sends a new maintenance window in UTC", async () => {
@@ -78,7 +83,7 @@ describe("UptimeSettings", () => {
         reason: "Shopware update",
       },
     });
-    expect(wrapper.emitted("changed")).toHaveLength(1);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("shows the API's message when a window is refused", async () => {
@@ -91,7 +96,7 @@ describe("UptimeSettings", () => {
     await wrapper.get("form").trigger("submit");
     await flushPromises();
     expect(alert.error).toHaveBeenCalledWith("a window can last at most 7 days");
-    expect(wrapper.emitted("changed")).toBeUndefined();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("removes a window", async () => {
@@ -112,5 +117,19 @@ describe("UptimeSettings", () => {
     expect(deleteUptimeMaintenance).toHaveBeenCalledWith({
       path: { environmentId: 7, maintenanceId: 4 },
     });
+  });
+
+  it("keeps the form and reports it when the reload fails", async () => {
+    reload.mockResolvedValue(false);
+    const wrapper = mountSettings();
+    await wrapper.get("#uptime-maintenance-start").setValue("2027-01-12T22:00");
+    await wrapper.get("#uptime-maintenance-end").setValue("2027-01-13T01:00");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(alert.success).not.toHaveBeenCalled();
+    expect(alert.error).toHaveBeenCalled();
+    expect((wrapper.get("#uptime-maintenance-start").element as HTMLInputElement).value).toBe(
+      "2027-01-12T22:00",
+    );
   });
 });

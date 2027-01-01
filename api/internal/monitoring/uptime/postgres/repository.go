@@ -50,8 +50,8 @@ func (r *Repository) OldestDue(ctx context.Context) (*time.Time, error) {
 func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.Duration, limit int) ([]uptime.Monitor, error) {
 	rows, err := r.queries.ClaimDueUptimeMonitors(ctx, queries.ClaimDueUptimeMonitorsParams{
 		Now:             timestamp(now),
-		BatchSize:       int32(limit),                  //nolint:gosec // bounded by MaxConcurrent
-		IntervalSeconds: int32(interval / time.Second), //nolint:gosec // minutes, far below int32
+		BatchSize:       int32(limit), //nolint:gosec // bounded by MaxConcurrent
+		IntervalSeconds: interval.Seconds(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claim due uptime monitors: %w", err)
@@ -67,10 +67,17 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 				Successes: row.ConsecutiveSuccesses,
 			},
 			LastDeploymentEnd: database.TimePtr(row.LastDeploymentEnd),
-			InMaintenance:     row.InMaintenance,
 		})
 	}
 	return monitors, nil
+}
+
+func (r *Repository) InMaintenance(ctx context.Context, environmentID int32, at time.Time) (bool, error) {
+	in, err := r.queries.IsUptimeInMaintenance(ctx, queries.IsUptimeInMaintenanceParams{EnvironmentID: environmentID, At: timestamp(at)})
+	if err != nil {
+		return false, fmt.Errorf("check uptime maintenance: %w", err)
+	}
+	return in, nil
 }
 
 func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (result uptime.RecordResult, err error) {
@@ -99,6 +106,7 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 
 	blockedInARow, err := q.RecordUptimeCheck(ctx, queries.RecordUptimeCheckParams{
 		Blocked:              record.Result.Blocked,
+		Answered:             record.Result.StatusCode > 0,
 		Status:               string(record.State.Status),
 		ConsecutiveFailures:  record.State.Failures,
 		ConsecutiveSuccesses: record.State.Successes,
@@ -150,6 +158,13 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 	return result, nil
 }
 
+func blockedPath(record uptime.CheckRecord) string {
+	if record.Path != "" {
+		return record.Path
+	}
+	return uptime.HealthCheckPath
+}
+
 // syncStatus keeps the red uptime check and the environment status in step
 // with the uptime state. It runs on every check, not only on transitions, so
 // a scrape that raced a transition is corrected by the next check. Both
@@ -184,23 +199,32 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 	// A shop that refuses the checks is yellow, not down: Shopmon cannot see
 	// whether it is up. A down shop only shows the red check.
 	var blockedChanged []string
+	unblocked := false
 	if blocked && record.State.Status != uptime.StatusDown {
 		params, merr := json.Marshal(map[string]any{
 			"reason":    record.Result.Err,
 			"userAgent": httputil.UserAgentString(),
-			"path":      uptime.HealthCheckPath,
+			"path":      blockedPath(record),
 		})
 		if merr != nil {
 			return fmt.Errorf("encode uptime check params: %w", merr)
 		}
-		blockedChanged, err = q.InsertUptimeBlockedCheck(ctx, queries.InsertUptimeBlockedCheckParams{
+		var rows []queries.InsertUptimeBlockedCheckRow
+		rows, err = q.InsertUptimeBlockedCheck(ctx, queries.InsertUptimeBlockedCheckParams{
 			EnvironmentID: record.EnvironmentID,
 			Params:        params,
 		})
-	} else if !record.Result.Blocked || record.State.Status == uptime.StatusDown {
-		// Only a check that got through clears it; a blocked check below
-		// the threshold leaves it as it is.
+		for _, row := range rows {
+			if row.Inserted {
+				blockedChanged = append(blockedChanged, row.CheckID)
+			}
+		}
+	} else if record.State.Status == uptime.StatusDown || (record.Result.StatusCode > 0 && !record.Result.Blocked) {
+		// Only a response that got through clears it. A timeout says
+		// nothing about the block, and a blocked check below the threshold
+		// leaves it as it is.
 		blockedChanged, err = q.DeleteUptimeBlockedCheck(ctx, record.EnvironmentID)
+		unblocked = len(blockedChanged) > 0 && record.State.Status != uptime.StatusDown
 	}
 	if err != nil {
 		return fmt.Errorf("update uptime blocked check: %w", err)
@@ -249,7 +273,13 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 		reason.Level = string(checker.StatusYellow)
 		reason.Key = "check.uptime.blocked"
 		reason.Params["userAgent"] = httputil.UserAgentString()
-		reason.Params["path"] = uptime.HealthCheckPath
+		reason.Params["path"] = blockedPath(record)
+	} else if unblocked {
+		// The warning went away because a response got through, which may
+		// still be an error below the failure threshold: not a recovery.
+		reason.Level = string(checker.StatusGreen)
+		reason.Key = "check.uptime.unblocked"
+		reason.Params = map[string]any{}
 	}
 	reasons, err := json.Marshal([]notify.StatusReason{reason})
 	if err != nil {
@@ -359,9 +389,9 @@ func (r *Repository) MarkAlertSent(ctx context.Context, alert uptime.Alert) erro
 	return nil
 }
 
-// addToHistory counts the check in its hour and its day. An hour counts as
-// monitored once it has a conclusive check, so the day's availability is
-// measured against the time Shopmon actually watched.
+// addToHistory counts the check in its hour and its day. A conclusive check
+// marks its hour as monitored, so the day's availability is measured against
+// the time Shopmon actually watched.
 func addToHistory(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) error {
 	var ok, failed, skipped, answered int32
 	switch {
@@ -379,7 +409,7 @@ func addToHistory(ctx context.Context, q *queries.Queries, record uptime.CheckRe
 		latency = int32(min(record.Result.Latency.Milliseconds(), 1<<31-1)) //nolint:gosec // clamped above
 	}
 	checkedAt := timestamp(record.CheckedAt)
-	conclusive, err := q.AddUptimeHourly(ctx, queries.AddUptimeHourlyParams{
+	if err := q.AddUptimeHourly(ctx, queries.AddUptimeHourlyParams{
 		EnvironmentID: record.EnvironmentID,
 		CheckedAt:     checkedAt,
 		Ok:            ok,
@@ -388,13 +418,12 @@ func addToHistory(ctx context.Context, q *queries.Queries, record uptime.CheckRe
 		Answered:      answered,
 		LatencyMs:     int64(latency),
 		LatencyMaxMs:  latency,
-	})
-	if err != nil {
+	}); err != nil {
 		return fmt.Errorf("add uptime hourly: %w", err)
 	}
-	var newHours int32
-	if ok+failed == 1 && conclusive == 1 {
-		newHours = 1
+	var hourMask int32
+	if ok+failed == 1 {
+		hourMask = 1 << record.CheckedAt.UTC().Hour()
 	}
 	if err := q.AddUptimeDaily(ctx, queries.AddUptimeDailyParams{
 		EnvironmentID: record.EnvironmentID,
@@ -405,7 +434,7 @@ func addToHistory(ctx context.Context, q *queries.Queries, record uptime.CheckRe
 		Answered:      answered,
 		LatencyMs:     int64(latency),
 		LatencyMaxMs:  latency,
-		NewHours:      newHours,
+		HourMask:      hourMask,
 	}); err != nil {
 		return fmt.Errorf("add uptime daily: %w", err)
 	}

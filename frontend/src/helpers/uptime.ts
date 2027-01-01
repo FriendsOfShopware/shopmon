@@ -48,6 +48,11 @@ export function formatAvailability(availability: number | null | undefined): str
   return `${percent.toLocaleString(undefined, { maximumFractionDigits: 3 })}%`;
 }
 
+/** Whether a maintenance window is open at the given time (milliseconds). */
+export function maintenanceRunning(window: { startsAt: string; endsAt: string }, now: number) {
+  return Date.parse(window.startsAt) <= now && Date.parse(window.endsAt) > now;
+}
+
 /** A UTC calendar date (YYYY-MM-DD) shown as that same day in every time zone. */
 export function formatUtcDay(date: string): string {
   return new Intl.DateTimeFormat("de-DE", {

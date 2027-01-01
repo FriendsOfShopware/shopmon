@@ -24,30 +24,31 @@ WITH due AS (
   FOR UPDATE SKIP LOCKED
 )
 UPDATE environment_uptime u
-SET next_check_at = sqlc.arg(now)::timestamp + make_interval(secs => COALESCE(u.interval_seconds, sqlc.arg(interval_seconds)::int)::double precision)
+SET next_check_at = sqlc.arg(now)::timestamp + make_interval(secs => COALESCE(u.interval_seconds::double precision, sqlc.arg(interval_seconds)::double precision))
 FROM due, environment e
 LEFT JOIN deployment d ON d.id = e.active_deployment_id
 WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
-RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end,
-  EXISTS (
-    SELECT 1 FROM environment_uptime_maintenance m
-    WHERE m.environment_id = u.environment_id
-      AND m.starts_at <= sqlc.arg(now)::timestamp AND m.ends_at > sqlc.arg(now)::timestamp
-  )::boolean AS in_maintenance;
+RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end;
 
 -- name: RecordUptimeCheck :one
 -- Stores one check result. next_check_at only moves when a recheck is wanted
 -- sooner than the claimed schedule. Returns how many checks in a row were
--- blocked, this one included.
+-- blocked, this one included. Only a response that got through ends the
+-- streak; a timeout says nothing about the block. While down, a refused
+-- check keeps the outage's last reason: it is not evidence of the outage.
 UPDATE environment_uptime
 SET status = sqlc.arg(status),
-    consecutive_blocked = CASE WHEN sqlc.arg(blocked)::boolean THEN consecutive_blocked + 1 ELSE 0 END,
+    consecutive_blocked = CASE
+      WHEN sqlc.arg(blocked)::boolean THEN consecutive_blocked + 1
+      WHEN sqlc.arg(answered)::boolean THEN 0
+      ELSE consecutive_blocked
+    END,
     consecutive_failures = sqlc.arg(consecutive_failures),
     consecutive_successes = sqlc.arg(consecutive_successes),
     last_checked_at = sqlc.arg(checked_at)::timestamp,
-    last_status_code = sqlc.narg(last_status_code),
+    last_status_code = CASE WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN last_status_code ELSE sqlc.narg(last_status_code) END,
     last_latency_ms = sqlc.narg(last_latency_ms),
-    last_error = sqlc.narg(last_error),
+    last_error = CASE WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN last_error ELSE sqlc.narg(last_error) END,
     status_changed_at = CASE WHEN status <> sqlc.arg(status) THEN sqlc.arg(checked_at)::timestamp ELSE status_changed_at END,
     next_check_at = LEAST(next_check_at, COALESCE(sqlc.narg(next_check_at)::timestamp, next_check_at))
 WHERE environment_id = sqlc.arg(environment_id)
@@ -97,11 +98,14 @@ RETURNING check_id;
 
 -- name: InsertUptimeBlockedCheck :many
 -- Adds the yellow check while a firewall or bot protection refuses the
--- checks. Returns a row only when the check was missing.
+-- checks. An existing check gets the latest reason and user agent. Returns
+-- inserted = true only when the check was missing, so a refreshed message
+-- is not a new warning.
 INSERT INTO environment_check (environment_id, check_id, level, message, message_key, params, source)
 VALUES (sqlc.arg(environment_id), 'uptime.blocked', 'yellow', 'The shop refuses Shopmon''s uptime checks.', 'check.uptime.blocked', sqlc.arg(params), 'Uptime')
-ON CONFLICT (environment_id, check_id) DO NOTHING
-RETURNING check_id;
+ON CONFLICT (environment_id, check_id) DO UPDATE SET params = EXCLUDED.params
+WHERE environment_check.params IS DISTINCT FROM EXCLUDED.params
+RETURNING check_id, (xmax = 0)::boolean AS inserted;
 
 -- name: DeleteUptimeBlockedCheck :many
 DELETE FROM environment_check
@@ -118,10 +122,9 @@ UPDATE environment SET status = $1 WHERE id = $2;
 -- name: GetEnvironmentUptime :one
 SELECT * FROM environment_uptime WHERE environment_id = $1;
 
--- name: AddUptimeHourly :one
+-- name: AddUptimeHourly :exec
 -- Adds one check to its hour. Latency counts for every check that got an
--- HTTP response. Returns the hour's conclusive checks after this one, so the
--- caller knows when an hour became monitored.
+-- HTTP response.
 INSERT INTO environment_uptime_hourly (environment_id, hour, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms)
 VALUES (sqlc.arg(environment_id), date_trunc('hour', sqlc.arg(checked_at)::timestamp), sqlc.arg(ok), sqlc.arg(failed), sqlc.arg(skipped), sqlc.arg(answered), sqlc.arg(latency_ms)::bigint, sqlc.arg(latency_max_ms))
 ON CONFLICT (environment_id, hour) DO UPDATE SET
@@ -130,12 +133,11 @@ ON CONFLICT (environment_id, hour) DO UPDATE SET
     checks_skipped = environment_uptime_hourly.checks_skipped + EXCLUDED.checks_skipped,
     checks_answered = environment_uptime_hourly.checks_answered + EXCLUDED.checks_answered,
     latency_sum_ms = environment_uptime_hourly.latency_sum_ms + EXCLUDED.latency_sum_ms,
-    latency_max_ms = GREATEST(environment_uptime_hourly.latency_max_ms, EXCLUDED.latency_max_ms)
-RETURNING (checks_ok + checks_failed)::int AS conclusive;
+    latency_max_ms = GREATEST(environment_uptime_hourly.latency_max_ms, EXCLUDED.latency_max_ms);
 
 -- name: AddUptimeDaily :exec
-INSERT INTO environment_uptime_daily (environment_id, day, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms, monitored_hours)
-VALUES (sqlc.arg(environment_id), (sqlc.arg(checked_at)::timestamp)::date, sqlc.arg(ok), sqlc.arg(failed), sqlc.arg(skipped), sqlc.arg(answered), sqlc.arg(latency_ms)::bigint, sqlc.arg(latency_max_ms), sqlc.arg(new_hours))
+INSERT INTO environment_uptime_daily (environment_id, day, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms, monitored_hours_mask)
+VALUES (sqlc.arg(environment_id), (sqlc.arg(checked_at)::timestamp)::date, sqlc.arg(ok), sqlc.arg(failed), sqlc.arg(skipped), sqlc.arg(answered), sqlc.arg(latency_ms)::bigint, sqlc.arg(latency_max_ms), sqlc.arg(hour_mask)::int)
 ON CONFLICT (environment_id, day) DO UPDATE SET
     checks_ok = environment_uptime_daily.checks_ok + EXCLUDED.checks_ok,
     checks_failed = environment_uptime_daily.checks_failed + EXCLUDED.checks_failed,
@@ -143,7 +145,7 @@ ON CONFLICT (environment_id, day) DO UPDATE SET
     checks_answered = environment_uptime_daily.checks_answered + EXCLUDED.checks_answered,
     latency_sum_ms = environment_uptime_daily.latency_sum_ms + EXCLUDED.latency_sum_ms,
     latency_max_ms = GREATEST(environment_uptime_daily.latency_max_ms, EXCLUDED.latency_max_ms),
-    monitored_hours = environment_uptime_daily.monitored_hours + EXCLUDED.monitored_hours;
+    monitored_hours_mask = environment_uptime_daily.monitored_hours_mask | EXCLUDED.monitored_hours_mask;
 
 -- name: ListUptimeHourly :many
 SELECT hour, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms
@@ -152,7 +154,7 @@ WHERE environment_id = sqlc.arg(environment_id) AND hour >= sqlc.arg(since)::tim
 ORDER BY hour;
 
 -- name: ListUptimeDaily :many
-SELECT day, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms, monitored_hours
+SELECT day, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms, monitored_hours_mask
 FROM environment_uptime_daily
 WHERE environment_id = sqlc.arg(environment_id) AND day >= sqlc.arg(since)::date
 ORDER BY day;
@@ -173,7 +175,7 @@ INSERT INTO environment_uptime (environment_id, next_check_at, interval_seconds)
 VALUES (sqlc.arg(environment_id), sqlc.arg(now)::timestamp, sqlc.narg(interval_seconds))
 ON CONFLICT (environment_id) DO UPDATE
 SET interval_seconds = EXCLUDED.interval_seconds,
-    next_check_at = LEAST(environment_uptime.next_check_at, sqlc.arg(now)::timestamp + make_interval(secs => COALESCE(EXCLUDED.interval_seconds, sqlc.arg(default_interval_seconds)::int)::double precision));
+    next_check_at = LEAST(environment_uptime.next_check_at, sqlc.arg(now)::timestamp + make_interval(secs => COALESCE(EXCLUDED.interval_seconds::double precision, sqlc.arg(default_interval_seconds)::double precision)));
 
 -- name: CreateUptimeMaintenance :one
 INSERT INTO environment_uptime_maintenance (environment_id, starts_at, ends_at, reason, created_by)
@@ -182,6 +184,18 @@ RETURNING id;
 
 -- name: DeleteUptimeMaintenance :execrows
 DELETE FROM environment_uptime_maintenance WHERE id = sqlc.arg(id) AND environment_id = sqlc.arg(environment_id);
+
+-- name: LockEnvironmentForUptimeMaintenance :exec
+-- Serializes new maintenance windows of one environment, so the limit on
+-- upcoming windows holds under parallel requests.
+SELECT id FROM environment WHERE id = $1 FOR UPDATE;
+
+-- name: IsUptimeInMaintenance :one
+SELECT EXISTS (
+  SELECT 1 FROM environment_uptime_maintenance
+  WHERE environment_id = sqlc.arg(environment_id)
+    AND starts_at <= sqlc.arg(at)::timestamp AND ends_at > sqlc.arg(at)::timestamp
+)::boolean;
 
 -- name: CountUpcomingUptimeMaintenance :one
 SELECT count(*)::int FROM environment_uptime_maintenance WHERE environment_id = sqlc.arg(environment_id) AND ends_at > sqlc.arg(now)::timestamp;

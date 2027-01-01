@@ -50,9 +50,9 @@
           <p class="text-xs text-muted-foreground">{{ $t("uptime.maintenanceHint") }}</p>
         </div>
 
-        <ul v-if="history.maintenance.length" class="divide-y rounded-lg border">
+        <ul v-if="openWindows.length" class="divide-y rounded-lg border">
           <li
-            v-for="window in history.maintenance"
+            v-for="window in openWindows"
             :key="window.id"
             class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
             data-test="uptime-maintenance"
@@ -138,6 +138,8 @@ import { formatDateTime } from "@/helpers/formatter";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useClock } from "@/composables/useClock";
+import { maintenanceRunning } from "@/helpers/uptime";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -150,8 +152,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-const props = defineProps<{ environmentId: number; history: EnvironmentUptimeHistory }>();
-const emit = defineEmits<{ changed: [] }>();
+const props = defineProps<{
+  environmentId: number;
+  history: EnvironmentUptimeHistory;
+  /** Reloads the history; resolves false when that failed. */
+  reload: () => Promise<boolean>;
+}>();
 
 const { t } = useI18n();
 const { success, error } = useAlert();
@@ -176,9 +182,22 @@ function minutes(seconds: number) {
   return t("uptime.minutes", { count: Math.round(seconds / 60) }, Math.round(seconds / 60));
 }
 
+const now = useClock();
+
 function isRunning(window: UptimeMaintenance) {
-  const now = Date.now();
-  return Date.parse(window.startsAt) <= now && Date.parse(window.endsAt) > now;
+  return maintenanceRunning(window, now.value);
+}
+
+/** Windows that have not ended, so one that ends while the page is open goes away. */
+const openWindows = computed(() =>
+  props.history.maintenance.filter((w) => Date.parse(w.endsAt) > now.value),
+);
+
+/** Success is only shown once the saved state is on screen. */
+async function reloaded() {
+  if (await props.reload()) return true;
+  error(t("uptime.reloadFailed"));
+  return false;
 }
 
 async function saveInterval() {
@@ -189,8 +208,7 @@ async function saveInterval() {
       body: { intervalSeconds: interval.value === "default" ? null : Number(interval.value) },
     });
     requireMutation(result, t("uptime.saveFailed"));
-    success(t("uptime.intervalSaved"));
-    emit("changed");
+    if (await reloaded()) success(t("uptime.intervalSaved"));
   } catch (err) {
     error(err instanceof Error ? err.message : String(err));
   } finally {
@@ -211,11 +229,11 @@ async function add() {
       },
     });
     requireMutation(result, t("uptime.saveFailed"));
+    if (!(await reloaded())) return;
     startsAt.value = "";
     endsAt.value = "";
     reason.value = "";
     success(t("uptime.maintenanceAdded"));
-    emit("changed");
   } catch (err) {
     error(err instanceof Error ? err.message : String(err));
   } finally {
@@ -230,7 +248,7 @@ async function remove(id: number) {
       path: { environmentId: props.environmentId, maintenanceId: id },
     });
     requireMutation(result, t("uptime.saveFailed"));
-    emit("changed");
+    await reloaded();
   } catch (err) {
     error(err instanceof Error ? err.message : String(err));
   } finally {
