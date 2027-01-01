@@ -146,7 +146,7 @@ import { formatDateTime } from "@/helpers/formatter";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useClock } from "@/composables/useClock";
+import { useServerClock } from "@/composables/useClock";
 import { maintenanceRunning } from "@/helpers/uptime";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -193,7 +193,8 @@ function minutes(seconds: number) {
   return t("uptime.minutes", { count: Math.round(seconds / 60) }, Math.round(seconds / 60));
 }
 
-const now = useClock();
+// Windows are compared on the server's clock, which the worker uses.
+const now = useServerClock(() => props.history.serverTime);
 
 function isRunning(window: UptimeMaintenance) {
   return maintenanceRunning(window, now.value);

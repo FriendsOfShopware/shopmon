@@ -93,6 +93,7 @@ func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentI
 	}
 
 	history := buildUptimeHistory(now, openUntil, days, hours, incidents)
+	history.ServerTime = now
 	history.Enabled = enabled
 	history.IntervalSeconds = intervalSeconds
 	defaultInterval := 5 * time.Minute
