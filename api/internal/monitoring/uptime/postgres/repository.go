@@ -104,6 +104,23 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 		errText = &res.Err
 	}
 
+	// Before refusals counted as blocked, 401, 403 and 429 opened outages.
+	// Such an outage never closes on its own, because refusals are no
+	// longer counted, so the first refusal after it removes the incident and
+	// leaves the state unknown. No "back up" alert goes out: the shop was not
+	// seen recovering.
+	refusalOutageCleared := false
+	if record.Result.Blocked && record.State.Status == uptime.StatusDown {
+		removed, derr := q.DeleteRefusalOnlyUptimeIncident(ctx, record.EnvironmentID)
+		if derr != nil {
+			return result, fmt.Errorf("remove refusal-only uptime incident: %w", derr)
+		}
+		if len(removed) > 0 {
+			record.State = uptime.State{Status: uptime.StatusUnknown}
+			refusalOutageCleared = true
+		}
+	}
+
 	blockedInARow, err := q.RecordUptimeCheck(ctx, queries.RecordUptimeCheckParams{
 		Blocked:              record.Result.Blocked,
 		Answered:             record.Result.StatusCode > 0,
@@ -144,7 +161,7 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 		}
 	}
 
-	if err = syncStatus(ctx, q, record, blockedInARow >= uptime.BlockedThreshold); err != nil {
+	if err = syncStatus(ctx, q, record, blockedInARow >= uptime.BlockedThreshold, refusalOutageCleared); err != nil {
 		return result, err
 	}
 
@@ -170,7 +187,7 @@ func blockedPath(record uptime.CheckRecord) string {
 // a scrape that raced a transition is corrected by the next check. Both
 // statements are no-ops when nothing changed, so the status is only recounted
 // when the check was added or removed.
-func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckRecord, blocked bool) error {
+func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckRecord, blocked, refusalOutageCleared bool) error {
 	// Lock the environment row before touching the check: the scrape decides
 	// the status under the same lock, so neither writer works from the
 	// other's stale checks.
@@ -274,6 +291,11 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 		reason.Key = "check.uptime.blocked"
 		reason.Params["userAgent"] = httputil.UserAgentString()
 		reason.Params["path"] = blockedPath(record)
+	} else if refusalOutageCleared {
+		// Not a recovery either: the outage rested on refusals alone.
+		reason.Level = string(checker.StatusGreen)
+		reason.Key = "check.uptime.refusalCleared"
+		reason.Params = map[string]any{}
 	} else if unblocked {
 		// The warning went away because a response got through, which may
 		// still be an error below the failure threshold: not a recovery.

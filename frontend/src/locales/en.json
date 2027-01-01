@@ -201,7 +201,8 @@
       "down": "The shop API health check fails ({reason}). Check that the shop is running and reachable.",
       "up": "The shop API health check answers again.",
       "blocked": "Shopmon's uptime checks are refused ({reason}). A firewall, bot protection or password protection blocks them, so outages cannot be detected. Allow requests with the user agent \"{userAgent}\" to {path}.",
-      "unblocked": "Shopmon's uptime checks get through again."
+      "unblocked": "Shopmon's uptime checks get through again.",
+      "refusalCleared": "Shopmon no longer counts this as an outage: only refused checks (401, 403 or 429) supported it."
     }
   },
   "common": {
@@ -1557,6 +1558,6 @@
     "paused": "Checks paused",
     "pausedHint": "Uptime checks are switched off on this instance. The history ends at the last check.",
     "incidentsShown": "Showing the newest {shown} of {total} outages.",
-    "openUptime": "Uptime checks already run while the first refresh is pending."
+    "openUptime": "The uptime history is available before the first refresh."
   }
 }

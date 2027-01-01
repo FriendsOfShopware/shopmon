@@ -157,5 +157,6 @@
   "check.uptime.down": "Der Health-Check der Shop-API schlägt fehl ({reason}). Prüfe, ob der Shop läuft und erreichbar ist.",
   "check.uptime.up": "Der Health-Check der Shop-API antwortet wieder.",
   "check.uptime.blocked": "Die Erreichbarkeitsprüfungen von Shopmon werden abgelehnt ({reason}). Eine Firewall, ein Bot-Schutz oder ein Passwortschutz blockiert sie, daher können Ausfälle nicht erkannt werden. Erlaube Anfragen mit dem User-Agent \"{userAgent}\" auf {path}.",
-  "check.uptime.unblocked": "Die Erreichbarkeitsprüfungen von Shopmon kommen wieder durch."
+  "check.uptime.unblocked": "Die Erreichbarkeitsprüfungen von Shopmon kommen wieder durch.",
+  "check.uptime.refusalCleared": "Shopmon zählt dies nicht mehr als Ausfall, weil nur abgewiesene Prüfungen (401, 403 oder 429) dafür sprachen."
 }

@@ -196,6 +196,36 @@ func (q *Queries) CreateUptimeMaintenance(ctx context.Context, arg CreateUptimeM
 	return id, err
 }
 
+const deleteRefusalOnlyUptimeIncident = `-- name: DeleteRefusalOnlyUptimeIncident :many
+DELETE FROM environment_uptime_incident
+WHERE environment_id = $1 AND resolved_at IS NULL
+  AND status_code IN (401, 403, 429)
+RETURNING id
+`
+
+// Removes the open incident when a refusal (401, 403 or 429) opened it.
+// Those opened outages before refusals counted as blocked; by today's rules
+// they never were outages. Returns the id of the removed incident.
+func (q *Queries) DeleteRefusalOnlyUptimeIncident(ctx context.Context, environmentID int32) ([]int32, error) {
+	rows, err := q.db.Query(ctx, deleteRefusalOnlyUptimeIncident, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int32{}
+	for rows.Next() {
+		var id int32
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteUptimeBlockedCheck = `-- name: DeleteUptimeBlockedCheck :many
 DELETE FROM environment_check
 WHERE environment_id = $1 AND check_id = 'uptime.blocked'

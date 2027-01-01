@@ -68,6 +68,15 @@ SET resolved_at = sqlc.arg(resolved_at)::timestamp
 WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL
 RETURNING started_at;
 
+-- name: DeleteRefusalOnlyUptimeIncident :many
+-- Removes the open incident when a refusal (401, 403 or 429) opened it.
+-- Those opened outages before refusals counted as blocked; by today's rules
+-- they never were outages. Returns the id of the removed incident.
+DELETE FROM environment_uptime_incident
+WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL
+  AND status_code IN (401, 403, 429)
+RETURNING id;
+
 -- name: ListUptimeIncidentsForAlerts :many
 -- Incidents whose alert may still be owed: open ones that started after
 -- open_since, and ones resolved after resolved_since.

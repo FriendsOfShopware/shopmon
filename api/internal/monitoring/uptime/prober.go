@@ -1,13 +1,13 @@
 package uptime
 
 import (
-	"net/url"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"

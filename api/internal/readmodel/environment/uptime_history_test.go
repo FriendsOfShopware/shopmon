@@ -156,3 +156,21 @@ func TestUptimeHistoryEndsOpenOutagesAtTheLastCheck(t *testing.T) {
 	assert.Equal(t, 3600, h.Incidents[0].DurationSeconds)
 	assert.Equal(t, 3600, h.Days[89].DowntimeSeconds)
 }
+
+func TestUptimeHistoryDoesNotCountPausedTimeAsUptime(t *testing.T) {
+	// Down from 10:00, last (failed) check at 10:05, then checks switched
+	// off. At 12:00 the 10:00 hour is marked as checked, but only its first
+	// five minutes were observed, and all of them were down.
+	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
+	lastCheck := time.Date(2027, 1, 10, 10, 5, 0, 0, time.UTC)
+	h := buildUptimeHistory(now, lastCheck,
+		[]queries.ListUptimeDailyRow{{Day: pgtype.Date{Time: startOfDay(now), Valid: true}, ChecksFailed: 2, MonitoredHoursMask: 1 << 10}},
+		nil,
+		[]queries.ListUptimeIncidentsRow{{ID: 1, StartedAt: ts(time.Date(2027, 1, 10, 10, 0, 0, 0, time.UTC))}},
+	)
+	today := h.Days[89]
+	assert.Equal(t, 300, today.DowntimeSeconds)
+	if assert.NotNil(t, today.Availability) {
+		assert.InDelta(t, 0, *today.Availability, 1e-9)
+	}
+}

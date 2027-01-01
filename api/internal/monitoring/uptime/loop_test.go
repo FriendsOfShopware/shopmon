@@ -195,6 +195,20 @@ func TestTickDoesNotCountBlockedChecks(t *testing.T) {
 	assert.Zero(t, canaries.calls)
 }
 
+func TestTickMaintenanceFailureBreaksTheRecoveryStreak(t *testing.T) {
+	// Down, one healthy check so far, then a 503 inside a maintenance
+	// window: the failure opens nothing, but the next success must not be
+	// the second in a row.
+	start := State{Status: StatusDown, Failures: 0, Successes: 1}
+	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: start}}, maintenance: map[int32]bool{7: true}}
+	records := runTick(t, repo, fakeProber{Result{Err: "HTTP 503"}}, &fakeCanaries{healthy: true}, Config{})
+
+	require.Len(t, records, 1)
+	assert.True(t, records[0].Skipped)
+	assert.Equal(t, State{Status: StatusDown}, records[0].State)
+	assert.Empty(t, records[0].Transition)
+}
+
 func TestTickHoldsFailuresWhenBehindSchedule(t *testing.T) {
 	oldest := testNow.Add(-3 * time.Minute)
 	start := State{Status: StatusUp, Failures: 2}

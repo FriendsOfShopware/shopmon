@@ -433,6 +433,58 @@ func TestRecordKeepsTheOutageReasonWhenRefusedWhileDown(t *testing.T) {
 	assert.Equal(t, int32(503), *state.LastStatusCode)
 }
 
+func TestRecordRemovesAnOutageThatOnlyRefusalsOpened(t *testing.T) {
+	// Before refusals counted as blocked, three 403s opened an outage.
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	q := queries.New(pool)
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	require.NoError(t, q.SetEnvironmentStatus(ctx, queries.SetEnvironmentStatusParams{Status: "green", ID: env}))
+	down := uptime.State{Status: uptime.StatusDown, Failures: 3}
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: down, Transition: uptime.TransitionDown,
+		Result: uptime.Result{Err: "HTTP 403", StatusCode: 403},
+	}))
+	assert.Equal(t, "red", environmentStatus(t, pool, env))
+
+	result, err := repo.Record(ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(time.Minute), State: down, Skipped: true,
+		Result: uptime.Result{Err: "HTTP 403", StatusCode: 403, Blocked: true},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, result.Alerts, "the shop was not seen recovering, so no back-up alert")
+
+	incidents, err := q.ListUptimeIncidents(ctx, queries.ListUptimeIncidentsParams{
+		EnvironmentID: env, Since: pgtype.Timestamp{Time: now.Add(-time.Hour), Valid: true},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, incidents)
+	state, err := q.GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	assert.Equal(t, string(uptime.StatusUnknown), state.Status)
+	assert.False(t, hasCheck(t, pool, env, "uptime.down"))
+	assert.Equal(t, "green", environmentStatus(t, pool, env))
+	assert.Equal(t, "check.uptime.refusalCleared", lastReasonKey(t, pool, env))
+}
+
+func TestRecordKeepsAConfirmedOutageThroughRefusals(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	down := uptime.State{Status: uptime.StatusDown, Failures: 3}
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: down, Transition: uptime.TransitionDown,
+		Result: uptime.Result{Err: "HTTP 503", StatusCode: 503},
+	}))
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(time.Minute), State: down, Skipped: true,
+		Result: uptime.Result{Err: "HTTP 403", StatusCode: 403, Blocked: true},
+	}))
+	assert.True(t, hasCheck(t, pool, env, "uptime.down"), "a refusal does not show the shop recovered")
+}
+
 func TestRecordFlagsAShopThatKeepsRefusingChecks(t *testing.T) {
 	repo, pool, ids := setup(t, 1)
 	ctx := context.Background()
