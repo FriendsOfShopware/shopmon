@@ -51,6 +51,7 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 		Now:             timestamp(now),
 		BatchSize:       int32(limit), //nolint:gosec // bounded by MaxConcurrent
 		IntervalSeconds: interval.Seconds(),
+		StaleBefore:     timestamp(now.Add(-uptime.StaleAfter)),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claim due uptime monitors: %w", err)
@@ -107,6 +108,10 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 		EnvironmentID:        record.EnvironmentID,
 	}); err != nil {
 		return result, fmt.Errorf("record uptime check: %w", err)
+	}
+
+	if err = addToHistory(ctx, q, record); err != nil {
+		return result, err
 	}
 
 	switch record.Transition {
@@ -206,7 +211,7 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 	}
 	reasons, err := json.Marshal([]notify.StatusReason{{
 		Level:  uptimeReasonLevel(record.State.Status),
-		Key:    uptimeReasonKey(record.State.Status),
+		Key:    reasonKey(record),
 		Params: map[string]any{"reason": record.Result.Err},
 		Source: checker.SourceUptime,
 	}})
@@ -229,6 +234,10 @@ func uptimeReasonLevel(status uptime.Status) string {
 		return string(checker.StatusRed)
 	}
 	return string(checker.StatusGreen)
+}
+
+func reasonKey(record uptime.CheckRecord) string {
+	return uptimeReasonKey(record.State.Status)
 }
 
 func uptimeReasonKey(status uptime.Status) string {
@@ -313,6 +322,58 @@ func (r *Repository) MarkAlertSent(ctx context.Context, alert uptime.Alert) erro
 		Expires: timestamp(time.Now().UTC().Add(alertSentTTL)),
 	}); err != nil {
 		return fmt.Errorf("mark uptime alert sent: %w", err)
+	}
+	return nil
+}
+
+// addToHistory counts the check in its hour and its day. A conclusive check
+// marks its hour as monitored, so the day's availability is measured against
+// the time Shopmon actually watched.
+func addToHistory(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) error {
+	var ok, failed, skipped, answered int32
+	switch {
+	case record.Result.OK:
+		ok = 1
+	case record.Skipped:
+		skipped = 1
+	default:
+		failed = 1
+	}
+	// Any HTTP response has a latency worth showing, a 503 as much as a 200.
+	var latency int32
+	if record.Result.StatusCode > 0 && !record.Skipped {
+		answered = 1
+		latency = int32(min(record.Result.Latency.Milliseconds(), 1<<31-1)) //nolint:gosec // clamped above
+	}
+	checkedAt := timestamp(record.CheckedAt)
+	if err := q.AddUptimeHourly(ctx, queries.AddUptimeHourlyParams{
+		EnvironmentID: record.EnvironmentID,
+		CheckedAt:     checkedAt,
+		Ok:            ok,
+		Failed:        failed,
+		Skipped:       skipped,
+		Answered:      answered,
+		LatencyMs:     int64(latency),
+		LatencyMaxMs:  latency,
+	}); err != nil {
+		return fmt.Errorf("add uptime hourly: %w", err)
+	}
+	var hourMask int32
+	if ok+failed == 1 {
+		hourMask = 1 << record.CheckedAt.UTC().Hour()
+	}
+	if err := q.AddUptimeDaily(ctx, queries.AddUptimeDailyParams{
+		EnvironmentID: record.EnvironmentID,
+		CheckedAt:     checkedAt,
+		Ok:            ok,
+		Failed:        failed,
+		Skipped:       skipped,
+		Answered:      answered,
+		LatencyMs:     int64(latency),
+		LatencyMaxMs:  latency,
+		HourMask:      hourMask,
+	}); err != nil {
+		return fmt.Errorf("add uptime daily: %w", err)
 	}
 	return nil
 }

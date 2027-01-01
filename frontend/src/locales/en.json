@@ -326,7 +326,8 @@
     "overview": "Overview",
     "health": "Health",
     "system": "System",
-    "changes": "Changes"
+    "changes": "Changes",
+    "uptime": "Uptime"
   },
   "advisories": {
     "title": "Security Advisories",
@@ -1593,5 +1594,45 @@
     "level": "Level",
     "allLevels": "All levels",
     "errorAndAbove": "Error and above"
+  },
+  "uptime": {
+    "current": "Current status",
+    "availability30d": "Availability, 30 days",
+    "availability90d": "Availability, 90 days",
+    "incidents90d": "Outages, 90 days",
+    "last90Days": "Last 90 days",
+    "barLabel": "Availability over the last 90 days: {availability}, {incidents} outages",
+    "noData": "No data",
+    "downFor": "Down for {duration}",
+    "daysAgo": "{count} days ago",
+    "today": "Today",
+    "tone": {
+      "up": "No downtime",
+      "minor": "Some downtime",
+      "major": "More than 1% down",
+      "none": "No data"
+    },
+    "utcHint": "Days are counted in UTC. A failed check only counts as downtime once three checks in a row fail.",
+    "latency24h": "Response time, last 24 hours",
+    "noLatency": "No answered checks in the last 24 hours.",
+    "latencyLabel": "Average response time over the last 24 hours: {average} ms",
+    "avgLatency": "Average {ms} ms",
+    "maxLatency": "Slowest {ms} ms",
+    "noAnswer": "No check answered",
+    "failedChecks": "{count} failed check | {count} failed checks",
+    "now": "Now",
+    "incidents": "Outages",
+    "noIncidents": "No outages in the last 90 days.",
+    "started": "Started",
+    "duration": "Duration",
+    "reason": "Reason",
+    "ongoing": "Ongoing, {duration}",
+    "avgLatencyLegend": "Average response time per hour",
+    "failedHourLegend": "Hour with failed checks",
+    "loadFailed": "The uptime history could not be loaded.",
+    "paused": "Checks paused",
+    "pausedHint": "Uptime checks are switched off on this instance. The history ends at the last check.",
+    "incidentsShown": "Showing the newest {shown} of {total} outages.",
+    "openUptime": "The uptime history is available before the first refresh."
   }
 }

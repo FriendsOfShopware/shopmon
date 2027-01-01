@@ -326,7 +326,8 @@
     "overview": "Übersicht",
     "health": "Zustand",
     "system": "System",
-    "changes": "Änderungen"
+    "changes": "Änderungen",
+    "uptime": "Erreichbarkeit"
   },
   "advisories": {
     "title": "Sicherheitsmeldungen",
@@ -1593,5 +1594,45 @@
     "level": "Level",
     "allLevels": "Alle Level",
     "errorAndAbove": "Error und höher"
+  },
+  "uptime": {
+    "current": "Aktueller Status",
+    "availability30d": "Verfügbarkeit, 30 Tage",
+    "availability90d": "Verfügbarkeit, 90 Tage",
+    "incidents90d": "Ausfälle, 90 Tage",
+    "last90Days": "Letzte 90 Tage",
+    "barLabel": "Verfügbarkeit der letzten 90 Tage: {availability}, {incidents} Ausfälle",
+    "noData": "Keine Daten",
+    "downFor": "{duration} nicht erreichbar",
+    "daysAgo": "vor {count} Tagen",
+    "today": "Heute",
+    "tone": {
+      "up": "Kein Ausfall",
+      "minor": "Kurzer Ausfall",
+      "major": "Mehr als 1 % Ausfall",
+      "none": "Keine Daten"
+    },
+    "utcHint": "Tage werden in UTC gezählt. Eine fehlgeschlagene Prüfung zählt erst als Ausfall, wenn drei Prüfungen in Folge fehlschlagen.",
+    "latency24h": "Antwortzeit, letzte 24 Stunden",
+    "noLatency": "In den letzten 24 Stunden hat keine Prüfung eine Antwort bekommen.",
+    "latencyLabel": "Durchschnittliche Antwortzeit der letzten 24 Stunden: {average} ms",
+    "avgLatency": "Durchschnitt {ms} ms",
+    "maxLatency": "Langsamste {ms} ms",
+    "noAnswer": "Keine Prüfung beantwortet",
+    "failedChecks": "{count} fehlgeschlagene Prüfung | {count} fehlgeschlagene Prüfungen",
+    "now": "Jetzt",
+    "incidents": "Ausfälle",
+    "noIncidents": "Keine Ausfälle in den letzten 90 Tagen.",
+    "started": "Beginn",
+    "duration": "Dauer",
+    "reason": "Grund",
+    "ongoing": "Läuft seit {duration}",
+    "avgLatencyLegend": "Durchschnittliche Antwortzeit pro Stunde",
+    "loadFailed": "Der Uptime-Verlauf konnte nicht geladen werden.",
+    "paused": "Prüfungen pausiert",
+    "pausedHint": "Uptime-Prüfungen sind auf dieser Instanz ausgeschaltet. Der Verlauf endet mit der letzten Prüfung.",
+    "incidentsShown": "Die neuesten {shown} von {total} Ausfällen.",
+    "openUptime": "Der Uptime-Verlauf ist schon vor der ersten Aktualisierung verfügbar.",
+    "failedHourLegend": "Stunde mit fehlgeschlagenen Prüfungen"
   }
 }

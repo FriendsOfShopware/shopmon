@@ -10,6 +10,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"runtime/debug"
@@ -154,6 +155,10 @@ type QueueAMQPConfig struct {
 // An unparseable or out-of-range value is an error rather than a silent
 // fallback, so a typo cannot start the process with a setting the operator
 // never asked for.
+// MaxUptimeInterval is the longest UPTIME_INTERVAL, the same as the longest
+// interval an environment can choose.
+const MaxUptimeInterval = 10 * time.Minute
+
 func Load() (*Config, error) {
 	_ = godotenv.Load()
 
@@ -186,6 +191,17 @@ func (c *Config) normalize() {
 	}
 	c.OtelEnabled = c.OtelTraceEndpoint != ""
 	c.OtelSamplerRatio = min(max(c.OtelSamplerRatio, 0), 1)
+
+	// A monitor whose last check is older than uptime.StaleAfter (30 min)
+	// counts as paused, so checks must come well within that. A longer value
+	// is lowered, not refused, so no process fails to start over it.
+	if c.UptimeInterval > MaxUptimeInterval {
+		slog.Warn("UPTIME_INTERVAL is above the maximum, using the maximum", "value", c.UptimeInterval, "max", MaxUptimeInterval)
+		c.UptimeInterval = MaxUptimeInterval
+	}
+	if c.UptimeInterval <= 0 {
+		c.UptimeInterval = 5 * time.Minute
+	}
 
 	if parsed, err := url.Parse(c.FrontendURL); err == nil {
 		c.WebAuthnRPID = parsed.Hostname()

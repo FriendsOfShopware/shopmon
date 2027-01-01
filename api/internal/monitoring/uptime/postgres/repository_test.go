@@ -2,9 +2,11 @@ package postgres
 
 import (
 	"context"
+	"math/bits"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -181,6 +183,52 @@ func TestRecordOnlyPullsNextCheckForward(t *testing.T) {
 	}))
 	require.NoError(t, pool.QueryRow(ctx, `SELECT next_check_at FROM environment_uptime WHERE environment_id = $1`, env).Scan(&next))
 	assert.True(t, next.Equal(recheck))
+}
+
+func TestRecordAddsEachCheckToItsHourAndDay(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now.Add(-time.Hour), 0))
+
+	hour := now.Truncate(time.Hour)
+	up := uptime.State{Status: uptime.StatusUp}
+	for _, rec := range []uptime.CheckRecord{
+		{CheckedAt: hour.Add(time.Minute), State: up, Result: uptime.Result{OK: true, StatusCode: 200, Latency: 120 * time.Millisecond}},
+		{CheckedAt: hour.Add(6 * time.Minute), State: up, Result: uptime.Result{OK: true, StatusCode: 200, Latency: 300 * time.Millisecond}},
+		{CheckedAt: hour.Add(11 * time.Minute), State: up, Result: uptime.Result{Err: "timeout", Latency: 10 * time.Second}},
+		{CheckedAt: hour.Add(13 * time.Minute), State: up, Result: uptime.Result{Err: "HTTP 503", StatusCode: 503, Latency: 480 * time.Millisecond}},
+		{CheckedAt: hour.Add(16 * time.Minute), State: up, Result: uptime.Result{Err: "timeout"}, Skipped: true},
+		{CheckedAt: hour.Add(61 * time.Minute), State: up, Result: uptime.Result{OK: true, StatusCode: 200, Latency: 90 * time.Millisecond}},
+	} {
+		rec.EnvironmentID = env
+		require.NoError(t, record(repo, ctx, rec))
+	}
+
+	q := queries.New(pool)
+	hours, err := q.ListUptimeHourly(ctx, queries.ListUptimeHourlyParams{EnvironmentID: env, Since: timestamp(hour)})
+	require.NoError(t, err)
+	require.Len(t, hours, 2)
+	assert.Equal(t, int32(2), hours[0].ChecksOk)
+	assert.Equal(t, int32(2), hours[0].ChecksFailed)
+	assert.Equal(t, int32(1), hours[0].ChecksSkipped)
+	assert.Equal(t, int32(3), hours[0].ChecksAnswered, "a 503 answered, a timeout did not")
+	assert.Equal(t, int64(900), hours[0].LatencySumMs)
+	assert.Equal(t, int32(480), hours[0].LatencyMaxMs)
+	assert.Equal(t, int32(1), hours[1].ChecksOk)
+
+	days, err := q.ListUptimeDaily(ctx, queries.ListUptimeDailyParams{EnvironmentID: env, Since: pgtype.Date{Time: hour.AddDate(0, 0, -1), Valid: true}})
+	require.NoError(t, err)
+	var ok, failed, skipped int32
+	var monitored int
+	for _, d := range days {
+		ok += d.ChecksOk
+		failed += d.ChecksFailed
+		skipped += d.ChecksSkipped
+		monitored += bits.OnesCount32(uint32(d.MonitoredHoursMask))
+	}
+	assert.Equal(t, [3]int32{3, 2, 1}, [3]int32{ok, failed, skipped})
+	assert.Equal(t, 2, monitored, "each hour with a conclusive check counts once")
 }
 
 func TestEnvironmentDeleteCascades(t *testing.T) {
@@ -456,4 +504,91 @@ func TestRecordDropsStaleAndSupersededAlerts(t *testing.T) {
 	require.Len(t, res.Alerts, 1, "the older recovery is superseded by the new incident")
 	assert.Equal(t, uptime.AlertDown, res.Alerts[0].Kind)
 	assert.Equal(t, uptime.ReasonRequestFailed, res.Alerts[0].Reason)
+}
+
+func TestRecordMarksWhenHistoryStarts(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	q := queries.New(pool)
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	state, err := q.GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	assert.False(t, state.HistorySince.Valid, "not before the first rollup")
+
+	for i, skipped := range []bool{true, false} {
+		require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+			EnvironmentID: env, CheckedAt: now.Add(time.Duration(i) * time.Minute), Skipped: skipped,
+			State: uptime.State{Status: uptime.StatusUnknown}, Result: uptime.Result{Err: "timeout"},
+		}))
+	}
+	state, err = q.GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	require.True(t, state.HistorySince.Valid)
+	assert.True(t, state.HistorySince.Time.Equal(now), "the first check, even a skipped one, and never moved later")
+}
+
+// seedLegacyCheck stands in for the old worker, which checked without
+// writing history.
+func seedLegacyCheck(t *testing.T, pool *pgxpool.Pool, env int32, checkedAt, dueAt time.Time) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(),
+		`UPDATE environment_uptime SET last_checked_at = $2, next_check_at = $3 WHERE environment_id = $1`, env, checkedAt, dueAt)
+	require.NoError(t, err)
+}
+
+func claimAndRecord(t *testing.T, repo *Repository, env int32, at time.Time, doRecord bool) {
+	t.Helper()
+	ctx := context.Background()
+	mons, err := repo.ClaimDue(ctx, at, 5*time.Minute, 10)
+	require.NoError(t, err)
+	require.Len(t, mons, 1)
+	if doRecord {
+		require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+			EnvironmentID: env, CheckedAt: at,
+			State: uptime.State{Status: uptime.StatusUp}, Result: uptime.Result{StatusCode: 200},
+		}))
+	}
+}
+
+func historySince(t *testing.T, pool *pgxpool.Pool, env int32) time.Time {
+	t.Helper()
+	state, err := queries.New(pool).GetEnvironmentUptime(context.Background(), env)
+	require.NoError(t, err)
+	require.True(t, state.HistorySince.Valid)
+	return state.HistorySince.Time
+}
+
+func TestClaimStartsHistoryAtTheLastCheckWhenTheWorkerWasPaused(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(context.Background(), now, 0))
+	friday := now.Add(-72 * time.Hour)
+	seedLegacyCheck(t, pool, env, friday, friday.Add(5*time.Minute))
+
+	claimAndRecord(t, repo, env, now, true)
+	assert.True(t, historySince(t, pool, env).Equal(friday), "the weekend without checks is not counted as before history")
+}
+
+func TestClaimKeepsThePauseWhenTheFirstCheckIsNeverRecorded(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(context.Background(), now, 0))
+	friday := now.Add(-72 * time.Hour)
+	seedLegacyCheck(t, pool, env, friday, friday.Add(5*time.Minute))
+
+	claimAndRecord(t, repo, env, now, false) // the worker crashed before recording
+	claimAndRecord(t, repo, env, now.Add(10*time.Minute), true)
+	assert.True(t, historySince(t, pool, env).Equal(friday))
+}
+
+func TestRecordStartsHistoryNowWhenTheOldIntervalWasSlow(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(context.Background(), now, 0))
+	// The old worker ran every hour; this check is on time.
+	seedLegacyCheck(t, pool, env, now.Add(-time.Hour), now)
+
+	claimAndRecord(t, repo, env, now, true)
+	assert.True(t, historySince(t, pool, env).Equal(now), "an on-time check is not a pause")
 }

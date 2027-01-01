@@ -140,6 +140,7 @@ func TestTickDoesNotCountFailureWhenCanariesFail(t *testing.T) {
 	assert.Equal(t, TransitionNone, records[0].Transition)
 	assert.Nil(t, records[0].NextCheckAt)
 	assert.Equal(t, "timeout", records[0].Result.Err, "the last result is still shown")
+	assert.True(t, records[0].Skipped, "history shows it as no data")
 }
 
 func TestTickDoesNotCountFailureWhileDeploymentSettles(t *testing.T) {

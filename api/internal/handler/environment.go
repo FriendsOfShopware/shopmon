@@ -462,3 +462,19 @@ func (h *Handler) GetEnvironmentStatusEvents(ctx context.Context, input *environ
 	}
 	return &getEnvironmentStatusEventsOutput{Body: events}, nil
 }
+
+type getEnvironmentUptimeHistoryOutput struct {
+	Body *api.EnvironmentUptimeHistory
+}
+
+func (h *Handler) GetEnvironmentUptimeHistory(ctx context.Context, input *environmentIDInput) (*getEnvironmentUptimeHistoryOutput, error) {
+	user, err := h.requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	history, err := h.environments.UptimeHistory(ctx, user.ID, int32(input.EnvironmentID))
+	if err != nil {
+		return nil, h.writeEnvironmentReadError(ctx, "get environment uptime history", err)
+	}
+	return &getEnvironmentUptimeHistoryOutput{Body: history}, nil
+}

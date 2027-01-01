@@ -21,6 +21,20 @@ export interface WhatsNewEntry {
 // notice, not refactorings or internal hardening.
 export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
   {
+    id: "2027-01-uptime-history",
+    date: "2027-01-01",
+    content: {
+      en: {
+        title: "See how reliable a shop has been",
+        text: "Open a shop and choose Uptime to see its availability over the last 90 days, the response time of the last 24 hours and every outage with its cause.",
+      },
+      de: {
+        title: "Sehen, wie zuverlässig ein Shop war",
+        text: "Öffnen Sie einen Shop und wählen Sie Uptime, um die Verfügbarkeit der letzten 90 Tage, die Antwortzeit der letzten 24 Stunden und jeden Ausfall mit seiner Ursache zu sehen.",
+      },
+    },
+  },
+  {
     id: "2027-01-dashboard-to-do",
     date: "2027-01-01",
     to: { name: "account.dashboard" },

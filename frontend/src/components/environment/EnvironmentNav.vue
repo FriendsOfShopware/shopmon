@@ -86,6 +86,7 @@ import FaListCheck from "~icons/fa6-solid/list-check";
 import FaLayerGroup from "~icons/fa6-solid/layer-group";
 import FaFileLines from "~icons/fa6-solid/file-lines";
 import FaRocket from "~icons/fa6-solid/rocket";
+import FaHeartPulse from "~icons/fa6-solid/heart-pulse";
 import FaFileWaveform from "~icons/fa6-solid/file-waveform";
 import FaCodeBranch from "~icons/fa6-solid/code-branch";
 
@@ -144,6 +145,13 @@ const groups = computed<{ key: string; label: string; items: NavItem[] }[]>(() =
           FaCircleCheck,
           checks.length,
           checks[0]?.level === "red" ? "red" : "yellow",
+        ),
+        item(
+          "uptime",
+          t("nav.uptime"),
+          FaHeartPulse,
+          environment.uptime?.status === "down" ? 1 : 0,
+          "red",
         ),
         item("statusHistory", t("nav.statusHistory"), FaClockRotateLeft),
         ...(props.showSitespeed ? [item("sitespeed", t("nav.sitespeed"), FaRocket)] : []),
