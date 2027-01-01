@@ -230,12 +230,13 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 	}
 
 	var changed []string
-	switch record.State.Status {
-	case uptime.StatusUnknown:
-		// Only after a gap in checks: the outage was closed at the last
-		// check, but nothing has shown the shop is back yet, so the red
-		// finding stays until a check decides.
-	case uptime.StatusDown:
+	switch {
+	case record.State.Status == uptime.StatusUnknown && !refusalOutageCleared:
+		// After a gap in checks: the outage was closed at the last check,
+		// but nothing has shown the shop is back yet, so the red finding
+		// stays until a check decides. An outage that refusals opened was
+		// never one, so its finding goes.
+	case record.State.Status == uptime.StatusDown:
 		params, merr := json.Marshal(map[string]any{"reason": record.Result.Err})
 		if merr != nil {
 			return fmt.Errorf("encode uptime check params: %w", merr)
