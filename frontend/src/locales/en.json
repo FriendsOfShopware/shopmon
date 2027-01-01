@@ -1555,6 +1555,11 @@
     "addMaintenance": "Add window",
     "maintenanceAdded": "Maintenance window added",
     "maintenanceTimezone": "Times are in your time zone ({timezone}).",
-    "inMaintenance": "Maintenance window running"
+    "inMaintenance": "Maintenance window running",
+    "loadFailed": "The uptime history could not be loaded.",
+    "paused": "Checks paused",
+    "pausedHint": "Uptime checks are switched off on this instance. The history ends at the last check.",
+    "incidentsShown": "Showing the newest {shown} of {total} outages.",
+    "openUptime": "Uptime checks already run while the first refresh is pending."
   }
 }

@@ -4,7 +4,19 @@
       {{ $t("common.loading") }}
     </div>
 
+    <Alert v-else-if="loadFailed" variant="destructive" data-test="uptime-load-failed">
+      <CircleX class="size-4" />
+      <AlertDescription class="flex flex-wrap items-center justify-between gap-3">
+        {{ $t("uptime.loadFailed") }}
+        <Button size="sm" variant="outline" @click="load">{{ $t("common.retry") }}</Button>
+      </AlertDescription>
+    </Alert>
+
     <template v-else-if="history">
+      <Alert v-if="!history.enabled" data-test="uptime-paused">
+        <AlertDescription>{{ $t("uptime.pausedHint") }}</AlertDescription>
+      </Alert>
+
       <!-- Headline numbers -->
       <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div class="rounded-xl border px-4 py-3">
@@ -43,8 +55,8 @@
           <div class="text-xs text-muted-foreground">
             {{ $t("uptime.incidents90d") }}
           </div>
-          <div class="mt-1 text-lg font-semibold tabular-nums">
-            {{ history.incidents.length }}
+          <div class="mt-1 text-lg font-semibold tabular-nums" data-test="uptime-incident-count">
+            {{ history.incidentCount }}
           </div>
         </div>
       </div>
@@ -62,7 +74,7 @@
               :aria-label="
                 $t('uptime.barLabel', {
                   availability: formatAvailability(history.availability90d),
-                  incidents: history.incidents.length,
+                  incidents: history.incidentCount,
                 })
               "
             >
@@ -88,7 +100,7 @@
               role="tooltip"
             >
               <div class="font-medium">
-                {{ formatDate(hoveredDayEntry.date) }}
+                {{ formatUtcDay(hoveredDayEntry.date) }}
               </div>
               <div v-if="hoveredDayEntry.availability === null" class="text-muted-foreground">
                 {{ $t("uptime.noData") }}
@@ -275,13 +287,25 @@
                 </tr>
               </tbody>
             </table>
+            <p
+              v-if="history.incidentCount > history.incidents.length"
+              class="mt-3 text-xs text-muted-foreground"
+              data-test="uptime-incidents-shown"
+            >
+              {{
+                $t("uptime.incidentsShown", {
+                  shown: history.incidents.length,
+                  total: history.incidentCount,
+                })
+              }}
+            </p>
           </div>
         </CardContent>
       </Card>
       <UptimeSettings
         :environment-id="Number(route.params.environmentId)"
         :history="history"
-        @changed="load(route.params.environmentId)"
+        @changed="load"
       />
     </template>
   </div>
@@ -299,11 +323,12 @@ import {
 } from "@/api/generated";
 import { useAlert } from "@/composables/useAlert";
 import { useEnvironmentDetail } from "@/composables/useEnvironmentDetail";
-import { formatDate, formatDateTime } from "@/helpers/formatter";
+import { formatDateTime } from "@/helpers/formatter";
 import {
   formatAvailability,
   formatUptimeDuration,
   uptimeDayTone,
+  formatUtcDay,
   uptimeSummary,
   type UptimeTone,
 } from "@/helpers/uptime";
@@ -311,6 +336,9 @@ import {
 import StatusIcon from "@/components/StatusIcon.vue";
 import UptimeSettings from "@/components/environment/UptimeSettings.vue";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { CircleX } from "lucide-vue-next";
 
 const route = useRoute();
 const { t } = useI18n();
@@ -319,6 +347,7 @@ const { environment } = useEnvironmentDetail();
 
 const history = ref<EnvironmentUptimeHistory | null>(null);
 const loading = ref(true);
+const loadFailed = ref(false);
 const hoveredDay = ref<number | null>(null);
 const hoveredHour = ref<number | null>(null);
 
@@ -330,7 +359,11 @@ const toneClass: Record<UptimeTone, string> = {
 };
 const legend: UptimeTone[] = ["up", "minor", "major", "none"];
 
-const currentStatusText = computed(() => uptimeSummary(environment.value?.uptime, t));
+const currentStatusText = computed(() =>
+  history.value && !history.value.enabled
+    ? t("uptime.paused")
+    : uptimeSummary(environment.value?.uptime, t),
+);
 const currentStatusIcon = computed(() => {
   const status = environment.value?.uptime?.status;
   if (status === "up") return "green";
@@ -375,18 +408,34 @@ function incidentReason(incident: UptimeIncident) {
   return incident.error ?? (incident.statusCode ? `HTTP ${incident.statusCode}` : "–");
 }
 
-async function load(id: unknown) {
+let requestId = 0;
+
+async function load() {
+  const id = route.params.environmentId;
   if (!id) return;
+  const request = ++requestId;
   loading.value = true;
+  loadFailed.value = false;
   try {
-    const { data } = await getEnvironmentUptimeHistory({
+    // The client resolves with an error instead of throwing, so a failed
+    // request must not be rendered as an empty history.
+    const { data, error: responseError } = await getEnvironmentUptimeHistory({
       path: { environmentId: Number(id) },
     });
-    history.value = data ?? null;
+    if (request !== requestId) return;
+    if (responseError || !data) {
+      history.value = null;
+      loadFailed.value = true;
+      return;
+    }
+    history.value = data;
   } catch (err) {
+    if (request !== requestId) return;
+    history.value = null;
+    loadFailed.value = true;
     error(err instanceof Error ? err.message : String(err));
   } finally {
-    loading.value = false;
+    if (request === requestId) loading.value = false;
   }
 }
 

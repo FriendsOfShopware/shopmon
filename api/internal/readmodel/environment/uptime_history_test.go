@@ -10,9 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-
-func day(t time.Time, ok, failed int32) queries.ListUptimeDailyRow {
-	return queries.ListUptimeDailyRow{Day: pgtype.Date{Time: startOfDay(t), Valid: true}, ChecksOk: ok, ChecksFailed: failed}
+func day(t time.Time, ok, failed, hours int32) queries.ListUptimeDailyRow {
+	return queries.ListUptimeDailyRow{Day: pgtype.Date{Time: startOfDay(t), Valid: true}, ChecksOk: ok, ChecksFailed: failed, MonitoredHours: hours}
 }
 
 func TestUptimeHistoryCountsDowntimeFromIncidents(t *testing.T) {
@@ -21,7 +20,7 @@ func TestUptimeHistoryCountsDowntimeFromIncidents(t *testing.T) {
 	resolved := time.Date(2027, 1, 9, 1, 0, 0, 0, time.UTC)
 
 	h := buildUptimeHistory(now,
-		[]queries.ListUptimeDailyRow{day(yesterday, 280, 8), day(now, 140, 0)},
+		[]queries.ListUptimeDailyRow{day(yesterday, 280, 8, 24), day(now, 140, 0, 13)},
 		nil,
 		[]queries.ListUptimeIncidentsRow{{
 			ID: 3, StartedAt: ts(time.Date(2027, 1, 8, 23, 0, 0, 0, time.UTC)), ResolvedAt: ts(resolved),
@@ -40,9 +39,11 @@ func TestUptimeHistoryCountsDowntimeFromIncidents(t *testing.T) {
 	assert.InDelta(t, 1.0, *h.Days[89].Availability, 1e-9)
 	assert.Nil(t, h.Days[0].Availability, "no data")
 
-	// Monitored: two full days and half of today, two hours down.
+	// Monitored: the incident's hour on Jan 8, all of Jan 9 and half of
+	// today (the 13th stored hour is capped at now), two hours down.
+	assert.InDelta(t, 0.0, *h.Days[87].Availability, 1e-9)
 	require.NotNil(t, h.Availability30d)
-	assert.InDelta(t, 1-2.0/60, *h.Availability30d, 1e-9)
+	assert.InDelta(t, 1-2.0/37, *h.Availability30d, 1e-9)
 	assert.InDelta(t, *h.Availability30d, *h.Availability90d, 1e-9)
 
 	require.Len(t, h.Incidents, 1)
@@ -52,7 +53,7 @@ func TestUptimeHistoryCountsDowntimeFromIncidents(t *testing.T) {
 func TestUptimeHistoryRunsOpenIncidentsUntilNow(t *testing.T) {
 	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
 	h := buildUptimeHistory(now,
-		[]queries.ListUptimeDailyRow{day(now, 100, 20)},
+		[]queries.ListUptimeDailyRow{day(now, 100, 20, 12)},
 		nil,
 		[]queries.ListUptimeIncidentsRow{{ID: 4, StartedAt: ts(now.Add(-30 * time.Minute))}},
 	)
@@ -73,7 +74,7 @@ func TestUptimeHistoryAveragesLatencyPerHour(t *testing.T) {
 	now := time.Date(2027, 1, 10, 12, 30, 0, 0, time.UTC)
 	hour := time.Date(2027, 1, 10, 11, 0, 0, 0, time.UTC)
 	h := buildUptimeHistory(now, nil, []queries.ListUptimeHourlyRow{
-		{Hour: ts(hour), ChecksOk: 3, ChecksFailed: 1, ChecksSkipped: 2, LatencySumMs: 600, LatencyMaxMs: 400},
+		{Hour: ts(hour), ChecksOk: 3, ChecksFailed: 1, ChecksSkipped: 2, ChecksAnswered: 3, LatencySumMs: 600, LatencyMaxMs: 400},
 		{Hour: ts(hour.Add(time.Hour)), ChecksFailed: 2},
 	}, nil)
 
@@ -86,4 +87,44 @@ func TestUptimeHistoryAveragesLatencyPerHour(t *testing.T) {
 	assert.Equal(t, 400, *prev.MaxLatencyMs)
 	assert.Nil(t, last.AvgLatencyMs, "no check answered")
 	assert.Equal(t, 2, last.Failed)
+}
+
+func TestUptimeHistoryCountsOnlyMonitoredHours(t *testing.T) {
+	// Monitoring began at 23:00 and the shop was down for half that hour.
+	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
+	first := time.Date(2027, 1, 9, 23, 0, 0, 0, time.UTC)
+	h := buildUptimeHistory(now,
+		[]queries.ListUptimeDailyRow{day(first, 4, 3, 1)},
+		nil,
+		[]queries.ListUptimeIncidentsRow{{ID: 1, StartedAt: ts(first), ResolvedAt: ts(first.Add(30 * time.Minute))}},
+	)
+	require.NotNil(t, h.Days[88].Availability)
+	assert.InDelta(t, 0.5, *h.Days[88].Availability, 1e-9)
+}
+
+func TestUptimeHistoryListsNewestIncidentsButCountsAll(t *testing.T) {
+	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
+	rows := make([]queries.ListUptimeIncidentsRow, 0, uptimeIncidentsMax+1)
+	for i := range uptimeIncidentsMax + 1 {
+		start := now.Add(-time.Duration(i+1) * 5 * time.Minute)
+		rows = append(rows, queries.ListUptimeIncidentsRow{ID: int32(i + 1), StartedAt: ts(start), ResolvedAt: ts(start.Add(time.Minute))})
+	}
+	h := buildUptimeHistory(now, []queries.ListUptimeDailyRow{day(now, 100, 100, 12)}, nil, rows)
+	assert.Len(t, h.Incidents, uptimeIncidentsMax)
+	assert.Equal(t, uptimeIncidentsMax+1, h.IncidentCount)
+	assert.Equal(t, (uptimeIncidentsMax+1)*60, h.Days[89].DowntimeSeconds, "the oldest outage still counts as downtime")
+}
+
+func TestUptimeHistoryHidesRawErrors(t *testing.T) {
+	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
+	raw := `Get "https://user:secret@shop.example/api": dial tcp: connection refused`
+	known := "timeout"
+	h := buildUptimeHistory(now, nil, nil, []queries.ListUptimeIncidentsRow{
+		{ID: 1, StartedAt: ts(now.Add(-time.Hour)), Error: &raw},
+		{ID: 2, StartedAt: ts(now.Add(-2 * time.Hour)), Error: &known},
+	})
+	require.NotNil(t, h.Incidents[0].Error)
+	assert.NotContains(t, *h.Incidents[0].Error, "secret")
+	assert.Equal(t, "timeout", *h.Incidents[1].Error)
+	assert.Nil(t, h.Incidents[0].StatusCode)
 }

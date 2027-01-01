@@ -1052,6 +1052,12 @@ type EnvironmentUptimeHistory struct {
 	Hours []UptimeHour `json:"hours"`
 	// Incidents are the outages of the last 90 days, newest first.
 	Incidents []UptimeIncident `json:"incidents"`
+	// IncidentCount is the number of outages in the window; Incidents lists
+	// at most the newest 100.
+	IncidentCount int `json:"incidentCount"`
+	// Enabled is false while the uptime checks are switched off on this
+	// instance; the history then ends at the last check.
+	Enabled bool `json:"enabled"`
 	// IntervalSeconds is the environment's check interval, or null for the
 	// default.
 	IntervalSeconds        *int  `json:"intervalSeconds"`
