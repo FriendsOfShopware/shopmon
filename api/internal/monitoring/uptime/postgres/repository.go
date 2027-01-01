@@ -250,8 +250,6 @@ func uptimeReasonLevel(status uptime.Status) string {
 	return string(checker.StatusGreen)
 }
 
-// closeIncidentSilently ends the open incident at the given time without a
-// "back up" alert: the shop was not seen recovering.
 // splitIncidentAtGap ends the open outage at the last check before a gap in
 // checks and opens a new one at this check, so the unobserved time is not
 // downtime. The shop stays down, so no alert is owed for either part: the
