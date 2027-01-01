@@ -131,7 +131,7 @@ func FirstFixed(installed string, affected []string, lineParts int) string {
 	slices.SortFunc(candidates, Compare)
 	for _, candidate := range candidates {
 		affectedLater := slices.ContainsFunc(starts, func(start string) bool {
-			return line(start) == line(candidate) && IsNewer(candidate, start)
+			return line(start) == line(candidate) && Compare(start, candidate) >= 0
 		})
 		if !affectedLater && safe(candidate, affected) {
 			return candidate
