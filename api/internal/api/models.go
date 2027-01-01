@@ -1095,6 +1095,10 @@ type EnvironmentUptimeHistory struct {
 	Maintenance []UptimeMaintenance `json:"maintenance"`
 	// InMaintenance is true while a window is running.
 	InMaintenance bool `json:"inMaintenance"`
+	// ServerTime is when the server read this history. Pages compare the
+	// maintenance windows against it, not against the browser's clock, which
+	// may be off.
+	ServerTime time.Time `json:"serverTime"`
 }
 
 // UptimeMaintenance is a planned window during which failed checks do not

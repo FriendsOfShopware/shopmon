@@ -1045,6 +1045,7 @@ export type EnvironmentUptimeHistory = {
     intervalChoices: Array<number>;
     intervalSeconds: number | null;
     maintenance: Array<UptimeMaintenance>;
+    serverTime: string;
 };
 
 export type ErrorResponse = {

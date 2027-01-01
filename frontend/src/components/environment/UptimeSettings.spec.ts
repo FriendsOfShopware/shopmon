@@ -30,6 +30,9 @@ function history(overrides: Record<string, unknown> = {}) {
     inMaintenance: false,
     incidentCount: 0,
     enabled: true,
+    // The windows below are compared on this clock, so the tests don't
+    // depend on today's date.
+    serverTime: "2027-01-12T21:00:00Z",
     ...overrides,
   };
 }
@@ -159,5 +162,22 @@ describe("UptimeSettings", () => {
     expect(reload).toHaveBeenCalledWith(7);
     expect(alert.success).not.toHaveBeenCalled();
     expect(alert.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps a window the server still runs when the browser clock is ahead", async () => {
+    const wrapper = mountSettings({
+      serverTime: "2027-01-13T00:55:00Z",
+      maintenance: [
+        {
+          id: 4,
+          startsAt: "2027-01-12T22:00:00Z",
+          endsAt: "2027-01-13T01:00:00Z",
+          reason: null,
+          createdByName: "Owner",
+        },
+      ],
+    });
+    // Whatever the browser's clock says, the server has 5 minutes to go.
+    expect(wrapper.findAll('[data-test="uptime-maintenance"]')).toHaveLength(1);
   });
 });

@@ -338,7 +338,7 @@ import {
 
 import StatusIcon from "@/components/StatusIcon.vue";
 import UptimeSettings from "@/components/environment/UptimeSettings.vue";
-import { useClock } from "@/composables/useClock";
+import { useServerClock } from "@/composables/useClock";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -414,7 +414,7 @@ function incidentReason(incident: UptimeIncident) {
 
 // The clock moves on while the page stays open, so a window that starts or
 // ends is shown without a reload.
-const now = useClock();
+const now = useServerClock(() => history.value?.serverTime);
 const inMaintenance = computed(() =>
   (history.value?.maintenance ?? []).some((w) => maintenanceRunning(w, now.value)),
 );
