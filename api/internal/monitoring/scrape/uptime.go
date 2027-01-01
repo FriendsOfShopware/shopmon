@@ -70,6 +70,9 @@ func (h *Service) decideStatus(ctx context.Context, q *queries.Queries, environm
 		if err != nil {
 			return fmt.Errorf("remove uptime blocked check: %w", err)
 		}
+		if err := q.ResetUptimeBlockedStreak(ctx, environmentID); err != nil {
+			return fmt.Errorf("reset uptime blocked streak: %w", err)
+		}
 		removedUptime = len(down)+len(blocked) > 0
 	}
 	res.status = string(checker.AggregateStatus(res.checks, res.decision.ignores))

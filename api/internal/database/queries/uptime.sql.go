@@ -882,6 +882,18 @@ func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckPa
 	return consecutive_blocked, err
 }
 
+const resetUptimeBlockedStreak = `-- name: ResetUptimeBlockedStreak :exec
+UPDATE environment_uptime SET consecutive_blocked = 0
+WHERE environment_id = $1 AND consecutive_blocked <> 0
+`
+
+// Forgets the refusal streak when the blocked check is dropped with the loop
+// off, so a resumed loop does not report blocked without the warning.
+func (q *Queries) ResetUptimeBlockedStreak(ctx context.Context, environmentID int32) error {
+	_, err := q.db.Exec(ctx, resetUptimeBlockedStreak, environmentID)
+	return err
+}
+
 const resolveUptimeIncident = `-- name: ResolveUptimeIncident :many
 UPDATE environment_uptime_incident
 SET resolved_at = $1::timestamp

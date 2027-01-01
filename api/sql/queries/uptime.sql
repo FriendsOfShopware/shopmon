@@ -153,6 +153,12 @@ DELETE FROM environment_check
 WHERE environment_id = $1 AND check_id = 'uptime.blocked'
 RETURNING check_id;
 
+-- name: ResetUptimeBlockedStreak :exec
+-- Forgets the refusal streak when the blocked check is dropped with the loop
+-- off, so a resumed loop does not report blocked without the warning.
+UPDATE environment_uptime SET consecutive_blocked = 0
+WHERE environment_id = $1 AND consecutive_blocked <> 0;
+
 -- name: GetEnvironmentStatusInputs :one
 -- What a status recount needs: the current status and the ignored check IDs.
 SELECT status, ignores FROM environment WHERE id = $1 FOR UPDATE;

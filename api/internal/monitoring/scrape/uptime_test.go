@@ -57,6 +57,8 @@ func TestPersistCountsUptimeChecksUnderTheLock(t *testing.T) {
 	require.NoError(t, err)
 	_, err = h.queries.InsertUptimeBlockedCheck(ctx, queries.InsertUptimeBlockedCheckParams{EnvironmentID: env.ID, Params: []byte(`{}`)})
 	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO environment_uptime (environment_id, next_check_at, consecutive_blocked) VALUES ($1, NOW(), 3)`, env.ID)
+	require.NoError(t, err)
 
 	res := baseScrapeResult()
 	res.decision = &statusDecision{}
@@ -82,6 +84,9 @@ func TestPersistCountsUptimeChecksUnderTheLock(t *testing.T) {
 		assert.NotEqual(t, "uptime.down", r.CheckID)
 		assert.NotEqual(t, "uptime.blocked", r.CheckID, "nothing else would remove it while the loop is off")
 	}
+	state, err := h.queries.GetEnvironmentUptime(ctx, env.ID)
+	require.NoError(t, err)
+	assert.Zero(t, state.ConsecutiveBlocked, "a resumed loop must not report blocked without the warning")
 }
 
 func TestScrapePruningKeepsUptimeChecks(t *testing.T) {
