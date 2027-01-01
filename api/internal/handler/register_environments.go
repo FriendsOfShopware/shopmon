@@ -115,6 +115,45 @@ func registerEnvironments(api huma.API, h *Handler) {
 	}, h.GetEnvironmentStatusEvents)
 
 	huma.Register(api, huma.Operation{
+		OperationID: "getEnvironmentUptimeHistory",
+		Method:      http.MethodGet,
+		Path:        "/environments/{environmentId}/uptime",
+		Summary:     "Get the uptime history for an environment: 90 days, latency of the last 24 hours and incidents",
+		Tags:        []string{"Environments"},
+		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound},
+	}, h.GetEnvironmentUptimeHistory)
+
+	huma.Register(api, huma.Operation{
+		OperationID:   "updateUptimeSettings",
+		Method:        http.MethodPut,
+		Path:          "/environments/{environmentId}/uptime-settings",
+		Summary:       "Set the uptime check interval of an environment",
+		Tags:          []string{"Environments"},
+		DefaultStatus: http.StatusNoContent,
+		Errors:        []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound},
+	}, h.UpdateUptimeSettings)
+
+	huma.Register(api, huma.Operation{
+		OperationID:   "createUptimeMaintenance",
+		Method:        http.MethodPost,
+		Path:          "/environments/{environmentId}/uptime-maintenance",
+		Summary:       "Plan a maintenance window during which failed uptime checks do not count",
+		Tags:          []string{"Environments"},
+		DefaultStatus: http.StatusCreated,
+		Errors:        []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound},
+	}, h.CreateUptimeMaintenance)
+
+	huma.Register(api, huma.Operation{
+		OperationID:   "deleteUptimeMaintenance",
+		Method:        http.MethodDelete,
+		Path:          "/environments/{environmentId}/uptime-maintenance/{maintenanceId}",
+		Summary:       "Remove a maintenance window",
+		Tags:          []string{"Environments"},
+		DefaultStatus: http.StatusNoContent,
+		Errors:        []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound},
+	}, h.DeleteUptimeMaintenance)
+
+	huma.Register(api, huma.Operation{
 		OperationID: "getEnvironmentAccounts",
 		Method:      http.MethodGet,
 		Path:        "/environments/{environmentId}/accounts",

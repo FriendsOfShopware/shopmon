@@ -188,6 +188,28 @@
       </div>
     </div>
 
+    <!-- Uptime checks run without a scrape, so their page works before the first refresh. -->
+    <div v-else-if="isUptimeRoute" class="xl:border-t xl:pt-4">
+      <RouterView />
+    </div>
+    <div
+      v-else
+      class="flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm"
+      data-test="uptime-before-scrape"
+    >
+      <span class="text-muted-foreground">{{ $t("uptime.openUptime") }}</span>
+      <Button as-child size="sm" variant="outline">
+        <RouterLink
+          :to="{
+            name: 'account.environments.detail.uptime',
+            params: { environmentId: route.params.environmentId },
+          }"
+        >
+          {{ $t("nav.uptime") }}
+        </RouterLink>
+      </Button>
+    </div>
+
     <!-- Refresh modal -->
     <Dialog
       :open="showEnvironmentRefreshModal"
@@ -261,6 +283,7 @@ import { Button } from "@/components/ui/button";
 import FaRotate from "~icons/fa6-solid/rotate";
 
 const route = useRoute();
+const isUptimeRoute = computed(() => route.name === "account.environments.detail.uptime");
 const { t } = useI18n();
 
 const {

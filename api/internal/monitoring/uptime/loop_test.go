@@ -2,6 +2,7 @@ package uptime
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -21,6 +22,17 @@ type fakeRepo struct {
 	// owed are the alerts Record reports; sent collects MarkAlertSent calls.
 	owed []Alert
 	sent []Alert
+
+	// maintenance lists environments inside a maintenance window.
+	maintenance map[int32]bool
+	// maintenanceErr makes InMaintenance fail.
+	maintenanceErr error
+}
+
+func (f *fakeRepo) InMaintenance(_ context.Context, environmentID int32, _ time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.maintenance[environmentID], f.maintenanceErr
 }
 
 func (f *fakeRepo) EnsureMonitors(context.Context, time.Time, time.Duration) error {
@@ -140,6 +152,7 @@ func TestTickDoesNotCountFailureWhenCanariesFail(t *testing.T) {
 	assert.Equal(t, TransitionNone, records[0].Transition)
 	assert.Nil(t, records[0].NextCheckAt)
 	assert.Equal(t, "timeout", records[0].Result.Err, "the last result is still shown")
+	assert.True(t, records[0].Skipped, "history shows it as no data")
 }
 
 func TestTickDoesNotCountFailureWhileDeploymentSettles(t *testing.T) {
@@ -158,6 +171,55 @@ func TestTickDoesNotCountFailureWhileDeploymentSettles(t *testing.T) {
 	repo = &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: start, LastDeploymentEnd: &old}}}
 	records = runTick(t, repo, fakeProber{Result{Err: "HTTP 502"}}, canaries, Config{DeploymentSettle: 5 * time.Minute})
 	assert.Equal(t, TransitionDown, records[0].Transition)
+}
+
+func TestTickDoesNotCountFailureDuringMaintenance(t *testing.T) {
+	start := State{Status: StatusUp, Failures: 2}
+	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: start}}, maintenance: map[int32]bool{7: true}}
+	canaries := &fakeCanaries{healthy: true}
+	records := runTick(t, repo, fakeProber{Result{Err: "HTTP 503"}}, canaries, Config{})
+
+	require.Len(t, records, 1)
+	assert.Equal(t, start, records[0].State, "no incident opens during maintenance")
+	assert.True(t, records[0].Skipped)
+	assert.Zero(t, canaries.calls)
+}
+
+func TestTickDoesNotCountBlockedChecks(t *testing.T) {
+	start := State{Status: StatusUp, Failures: 2}
+	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: start}}}
+	canaries := &fakeCanaries{healthy: true}
+	records := runTick(t, repo, fakeProber{Result{Err: "HTTP 403", StatusCode: 403, Blocked: true}}, canaries, Config{})
+
+	require.Len(t, records, 1)
+	assert.Equal(t, start, records[0].State, "a refused check is not downtime")
+	assert.Equal(t, TransitionNone, records[0].Transition)
+	assert.True(t, records[0].Skipped)
+	assert.Zero(t, canaries.calls)
+}
+
+func TestTickDoesNotCountFailureWhenMaintenanceIsUnknown(t *testing.T) {
+	start := State{Status: StatusUp, Failures: 2}
+	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: start}}, maintenanceErr: errors.New("connection reset")}
+	records := runTick(t, repo, fakeProber{Result{Err: "HTTP 503"}}, &fakeCanaries{healthy: true}, Config{})
+
+	require.Len(t, records, 1)
+	assert.True(t, records[0].Skipped, "a failed lookup must not open an outage")
+	assert.Equal(t, start, records[0].State)
+}
+
+func TestTickMaintenanceFailureBreaksTheRecoveryStreak(t *testing.T) {
+	// Down, one healthy check so far, then a 503 inside a maintenance
+	// window: the failure opens nothing, but the next success must not be
+	// the second in a row.
+	start := State{Status: StatusDown, Failures: 0, Successes: 1}
+	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: start}}, maintenance: map[int32]bool{7: true}}
+	records := runTick(t, repo, fakeProber{Result{Err: "HTTP 503"}}, &fakeCanaries{healthy: true}, Config{})
+
+	require.Len(t, records, 1)
+	assert.True(t, records[0].Skipped)
+	assert.Equal(t, State{Status: StatusDown}, records[0].State)
+	assert.Empty(t, records[0].Transition)
 }
 
 func TestTickHoldsFailuresWhenBehindSchedule(t *testing.T) {

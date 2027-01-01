@@ -27,8 +27,16 @@ type CheckRecord struct {
 	State         State
 	Transition    Transition
 	Result        Result
+	// Path is the request path of the health check, as the shop's firewall
+	// sees it.
+	Path string
 	// NextCheckAt, when set, pulls the next check forward (a recheck).
 	NextCheckAt *time.Time
+	// Skipped marks a failed check that did not count against the shop,
+	// because Shopmon was behind, a deployment was settling or the canaries
+	// were unreachable, or a maintenance window was open. History shows it
+	// as no data, not as downtime.
+	Skipped bool
 }
 
 // Repository is the persistence the loop needs.
@@ -47,6 +55,9 @@ type Repository interface {
 	Record(ctx context.Context, record CheckRecord) (RecordResult, error)
 	// MarkAlertSent records that an incident alert reached everyone.
 	MarkAlertSent(ctx context.Context, alert Alert) error
+	// InMaintenance reports whether a planned maintenance window is open at
+	// the given moment.
+	InMaintenance(ctx context.Context, environmentID int32, at time.Time) (bool, error)
 }
 
 // RecordResult reports what Record changed beyond the state row.
@@ -281,9 +292,10 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 		CheckedAt:     checkedAt,
 		State:         mon.State,
 		Result:        res,
+		Path:          requestPath(res, mon.URL),
 	}
 
-	if res.OK || l.failureCounts(ctx, mon, checkedAt, held) {
+	if res.OK || (!res.Blocked && l.failureCounts(ctx, mon, checkedAt, held)) {
 		decision := l.cfg.Rules.Apply(mon.State, res.OK)
 		record.State = decision.State
 		record.Transition = decision.Transition
@@ -297,6 +309,13 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 			metrics.RecordUptimeCheck(ctx, metrics.OutcomeError)
 		}
 	} else {
+		record.Skipped = true
+		// An outage only ends after healthy checks in a row. A failure that
+		// is not counted (refused, maintenance, canaries, lag) still breaks that
+		// row, so 200, 503, 200 never reports the shop back up.
+		if record.State.Status == StatusDown {
+			record.State.Successes = 0
+		}
 		metrics.RecordUptimeCheck(ctx, metrics.OutcomeSkipped)
 	}
 
@@ -332,10 +351,23 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 }
 
 // failureCounts reports whether a failed check says something about the
-// shop. It does not while Shopmon itself is behind, while a deployment is
-// settling, or while the canaries show Shopmon's own network is broken.
+// shop. It does not while Shopmon itself is behind, during planned
+// maintenance, while a deployment is settling, or while the canaries show
+// Shopmon's own network is broken.
 func (l *Loop) failureCounts(ctx context.Context, mon Monitor, checkedAt time.Time, held bool) bool {
 	if held {
+		return false
+	}
+	// Judged when the probe finished, not when it was claimed, so a window
+	// that starts or ends during a slow probe is respected.
+	inMaintenance, err := l.repo.InMaintenance(ctx, mon.EnvironmentID, checkedAt)
+	if err != nil {
+		// Unknown is not "no window": counting the failure could open an
+		// outage and alert during planned maintenance. The next check decides.
+		slog.Error("uptime: failed to check maintenance, failure not counted", "environmentId", mon.EnvironmentID, "error", err)
+		return false
+	}
+	if inMaintenance {
 		return false
 	}
 	if mon.LastDeploymentEnd != nil && l.cfg.DeploymentSettle > 0 &&
@@ -347,4 +379,13 @@ func (l *Loop) failureCounts(ctx context.Context, mon Monitor, checkedAt time.Ti
 		return false
 	}
 	return true
+}
+
+// requestPath is the path the refused request went to: the one after
+// redirects when the prober knows it, else the configured health check.
+func requestPath(res Result, environmentURL string) string {
+	if res.Path != "" {
+		return res.Path
+	}
+	return HealthCheckRequestPath(environmentURL)
 }

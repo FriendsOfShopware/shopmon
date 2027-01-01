@@ -8,11 +8,18 @@ import (
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring/sitespeed"
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 type stubRepository struct {
+	uptimeInterval         *int
+	uptimeDefault          time.Duration
+	uptimeIntervalCalls    int
+	upcomingMaintenance    int
+	createdMaintenance     []uptime.Maintenance
+	deleteMaintenanceErr   error
 	shop                   Shop
 	shopErr                error
 	environment            Environment
@@ -106,6 +113,25 @@ func (r *stubRepository) DeleteEnvironment(context.Context, int32) error {
 
 func (r *stubRepository) ListDeploymentIDs(context.Context, int32) ([]int32, error) {
 	return r.deploymentIDs, r.deploymentIDsErr
+}
+
+func (r *stubRepository) SetUptimeInterval(_ context.Context, _ int32, seconds *int, defaultInterval time.Duration, _ time.Time) error {
+	r.uptimeIntervalCalls++
+	r.uptimeInterval = seconds
+	r.uptimeDefault = defaultInterval
+	return nil
+}
+
+func (r *stubRepository) CreateUptimeMaintenance(_ context.Context, _ int32, window uptime.Maintenance, _ string, _ time.Time, maxUpcoming int) (int32, error) {
+	if r.upcomingMaintenance >= maxUpcoming {
+		return 0, uptime.ErrTooManyMaintenance
+	}
+	r.createdMaintenance = append(r.createdMaintenance, window)
+	return int32(len(r.createdMaintenance)), nil //nolint:gosec // test
+}
+
+func (r *stubRepository) DeleteUptimeMaintenance(context.Context, int32, int32) error {
+	return r.deleteMaintenanceErr
 }
 
 func (r *stubRepository) UpdateSitespeedSettings(_ context.Context, _ int32, enabled bool, urls []string) error {
@@ -516,4 +542,40 @@ func TestShopChangesThatNeedOwnerOrAdmin(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, repository.updateEnvironmentCalls)
 	})
+}
+
+func TestUpdateUptimeInterval(t *testing.T) {
+	repository := &stubRepository{environment: Environment{ID: 1, OrganizationID: "org"}}
+	service := NewService(repository, &stubAuthorizer{member: true}, &stubEnvironmentGateway{}, &stubJobDispatcher{}, nil)
+	service.SetUptimeDefaultInterval(5 * time.Minute)
+
+	bad := 30
+	require.ErrorIs(t, service.UpdateUptimeInterval(t.Context(), "user", 1, &bad), uptime.ErrInvalidInterval)
+	assert.Zero(t, repository.uptimeIntervalCalls)
+
+	fast := 60
+	require.NoError(t, service.UpdateUptimeInterval(t.Context(), "user", 1, &fast))
+	assert.Equal(t, 60, *repository.uptimeInterval)
+	assert.Equal(t, 5*time.Minute, repository.uptimeDefault)
+
+	outsider := NewService(repository, &stubAuthorizer{member: false}, &stubEnvironmentGateway{}, &stubJobDispatcher{}, nil)
+	require.ErrorIs(t, outsider.UpdateUptimeInterval(t.Context(), "user", 1, &fast), ErrNotAuthorized)
+}
+
+func TestCreateUptimeMaintenance(t *testing.T) {
+	repository := &stubRepository{environment: Environment{ID: 1, OrganizationID: "org"}}
+	service := NewService(repository, &stubAuthorizer{member: true}, &stubEnvironmentGateway{}, &stubJobDispatcher{}, nil)
+	start := time.Now().Add(time.Hour)
+
+	_, err := service.CreateUptimeMaintenance(t.Context(), "user", 1, uptime.Maintenance{StartsAt: start, EndsAt: start.Add(-time.Minute)})
+	require.ErrorIs(t, err, uptime.ErrInvalidMaintenance)
+	assert.Empty(t, repository.createdMaintenance)
+
+	_, err = service.CreateUptimeMaintenance(t.Context(), "user", 1, uptime.Maintenance{StartsAt: start, EndsAt: start.Add(time.Hour)})
+	require.NoError(t, err)
+	assert.Len(t, repository.createdMaintenance, 1)
+
+	repository.upcomingMaintenance = uptime.MaxUpcomingMaintenance
+	_, err = service.CreateUptimeMaintenance(t.Context(), "user", 1, uptime.Maintenance{StartsAt: start, EndsAt: start.Add(time.Hour)})
+	require.ErrorIs(t, err, uptime.ErrTooManyMaintenance)
 }

@@ -846,7 +846,11 @@ CREATE TABLE "environment_uptime" (
   "last_status_code" integer,
   "last_latency_ms" integer,
   "last_error" text,
-  "status_changed_at" timestamp
+  "status_changed_at" timestamp,
+  -- When the first rollup was written (see migration 40).
+  "history_since" timestamp,
+  "interval_seconds" integer CHECK ("interval_seconds" IN (60, 120, 300, 600)),
+  "consecutive_blocked" integer NOT NULL DEFAULT 0
 );
 
 CREATE INDEX "idx_environment_uptime_next_check" ON "environment_uptime" ("next_check_at");
@@ -889,3 +893,53 @@ CREATE TABLE dashboard_shop (
   PRIMARY KEY (dashboard_id, shop_id)
 );
 CREATE INDEX dashboard_shop_shop ON dashboard_shop (shop_id);
+
+-- Uptime history: check counts and latency per environment and hour, and per
+-- day for the 90-day bar. Each check adds to both rows, so any number of
+-- worker replicas can write the same hour. Raw check results are not kept.
+CREATE TABLE "environment_uptime_hourly" (
+  "environment_id" integer NOT NULL REFERENCES "environment"("id") ON DELETE cascade,
+  "hour" timestamp NOT NULL,
+  -- Checks that answered, failed, and failed while the failure did not count
+  -- (Shopmon behind schedule, a deployment settling, canaries unreachable).
+  "checks_ok" integer NOT NULL DEFAULT 0,
+  "checks_failed" integer NOT NULL DEFAULT 0,
+  "checks_skipped" integer NOT NULL DEFAULT 0,
+  -- Checks that got an HTTP response, successful or not, and their latency.
+  "checks_answered" integer NOT NULL DEFAULT 0,
+  "latency_sum_ms" bigint NOT NULL DEFAULT 0,
+  "latency_max_ms" integer NOT NULL DEFAULT 0,
+  PRIMARY KEY ("environment_id", "hour")
+);
+
+CREATE TABLE "environment_uptime_daily" (
+  "environment_id" integer NOT NULL REFERENCES "environment"("id") ON DELETE cascade,
+  "day" date NOT NULL,
+  "checks_ok" integer NOT NULL DEFAULT 0,
+  "checks_failed" integer NOT NULL DEFAULT 0,
+  "checks_skipped" integer NOT NULL DEFAULT 0,
+  "checks_answered" integer NOT NULL DEFAULT 0,
+  "latency_sum_ms" bigint NOT NULL DEFAULT 0,
+  "latency_max_ms" integer NOT NULL DEFAULT 0,
+  -- Bit n is set when hour n (UTC) had a conclusive check: the time that was
+  -- actually monitored, so a day that started monitoring at 23:00 is not
+  -- counted as 23 hours up.
+  "monitored_hours_mask" integer NOT NULL DEFAULT 0,
+  PRIMARY KEY ("environment_id", "day")
+);
+
+CREATE INDEX "idx_environment_uptime_hourly_hour" ON "environment_uptime_hourly" ("hour");
+CREATE INDEX "idx_environment_uptime_daily_day" ON "environment_uptime_daily" ("day");
+
+CREATE TABLE "environment_uptime_maintenance" (
+  "id" serial PRIMARY KEY NOT NULL,
+  "environment_id" integer NOT NULL REFERENCES "environment"("id") ON DELETE cascade,
+  "starts_at" timestamp NOT NULL,
+  "ends_at" timestamp NOT NULL,
+  "reason" text,
+  "created_by" text REFERENCES "user"("id") ON DELETE SET NULL,
+  "created_at" timestamp NOT NULL DEFAULT now(),
+  CHECK ("ends_at" > "starts_at")
+);
+
+CREATE INDEX "idx_environment_uptime_maintenance_env" ON "environment_uptime_maintenance" ("environment_id", "ends_at");

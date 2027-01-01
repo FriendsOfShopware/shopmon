@@ -382,6 +382,32 @@ type EnvironmentUptime struct {
 	LastLatencyMs        *int32           `json:"last_latency_ms"`
 	LastError            *string          `json:"last_error"`
 	StatusChangedAt      pgtype.Timestamp `json:"status_changed_at"`
+	HistorySince         pgtype.Timestamp `json:"history_since"`
+	IntervalSeconds      *int32           `json:"interval_seconds"`
+	ConsecutiveBlocked   int32            `json:"consecutive_blocked"`
+}
+
+type EnvironmentUptimeDaily struct {
+	EnvironmentID      int32       `json:"environment_id"`
+	Day                pgtype.Date `json:"day"`
+	ChecksOk           int32       `json:"checks_ok"`
+	ChecksFailed       int32       `json:"checks_failed"`
+	ChecksSkipped      int32       `json:"checks_skipped"`
+	ChecksAnswered     int32       `json:"checks_answered"`
+	LatencySumMs       int64       `json:"latency_sum_ms"`
+	LatencyMaxMs       int32       `json:"latency_max_ms"`
+	MonitoredHoursMask int32       `json:"monitored_hours_mask"`
+}
+
+type EnvironmentUptimeHourly struct {
+	EnvironmentID  int32            `json:"environment_id"`
+	Hour           pgtype.Timestamp `json:"hour"`
+	ChecksOk       int32            `json:"checks_ok"`
+	ChecksFailed   int32            `json:"checks_failed"`
+	ChecksSkipped  int32            `json:"checks_skipped"`
+	ChecksAnswered int32            `json:"checks_answered"`
+	LatencySumMs   int64            `json:"latency_sum_ms"`
+	LatencyMaxMs   int32            `json:"latency_max_ms"`
 }
 
 type EnvironmentUptimeIncident struct {
@@ -391,6 +417,16 @@ type EnvironmentUptimeIncident struct {
 	ResolvedAt    pgtype.Timestamp `json:"resolved_at"`
 	StatusCode    *int32           `json:"status_code"`
 	Error         *string          `json:"error"`
+}
+
+type EnvironmentUptimeMaintenance struct {
+	ID            int32            `json:"id"`
+	EnvironmentID int32            `json:"environment_id"`
+	StartsAt      pgtype.Timestamp `json:"starts_at"`
+	EndsAt        pgtype.Timestamp `json:"ends_at"`
+	Reason        *string          `json:"reason"`
+	CreatedBy     *string          `json:"created_by"`
+	CreatedAt     pgtype.Timestamp `json:"created_at"`
 }
 
 type Invitation struct {

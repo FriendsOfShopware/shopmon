@@ -12,17 +12,101 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addUptimeDaily = `-- name: AddUptimeDaily :exec
+INSERT INTO environment_uptime_daily (environment_id, day, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms, monitored_hours_mask)
+VALUES ($1, ($2::timestamp)::date, $3, $4, $5, $6, $7::bigint, $8, $9::int)
+ON CONFLICT (environment_id, day) DO UPDATE SET
+    checks_ok = environment_uptime_daily.checks_ok + EXCLUDED.checks_ok,
+    checks_failed = environment_uptime_daily.checks_failed + EXCLUDED.checks_failed,
+    checks_skipped = environment_uptime_daily.checks_skipped + EXCLUDED.checks_skipped,
+    checks_answered = environment_uptime_daily.checks_answered + EXCLUDED.checks_answered,
+    latency_sum_ms = environment_uptime_daily.latency_sum_ms + EXCLUDED.latency_sum_ms,
+    latency_max_ms = GREATEST(environment_uptime_daily.latency_max_ms, EXCLUDED.latency_max_ms),
+    monitored_hours_mask = environment_uptime_daily.monitored_hours_mask | EXCLUDED.monitored_hours_mask
+`
+
+type AddUptimeDailyParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	CheckedAt     pgtype.Timestamp `json:"checked_at"`
+	Ok            int32            `json:"ok"`
+	Failed        int32            `json:"failed"`
+	Skipped       int32            `json:"skipped"`
+	Answered      int32            `json:"answered"`
+	LatencyMs     int64            `json:"latency_ms"`
+	LatencyMaxMs  int32            `json:"latency_max_ms"`
+	HourMask      int32            `json:"hour_mask"`
+}
+
+func (q *Queries) AddUptimeDaily(ctx context.Context, arg AddUptimeDailyParams) error {
+	_, err := q.db.Exec(ctx, addUptimeDaily,
+		arg.EnvironmentID,
+		arg.CheckedAt,
+		arg.Ok,
+		arg.Failed,
+		arg.Skipped,
+		arg.Answered,
+		arg.LatencyMs,
+		arg.LatencyMaxMs,
+		arg.HourMask,
+	)
+	return err
+}
+
+const addUptimeHourly = `-- name: AddUptimeHourly :exec
+INSERT INTO environment_uptime_hourly (environment_id, hour, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms)
+VALUES ($1, date_trunc('hour', $2::timestamp), $3, $4, $5, $6, $7::bigint, $8)
+ON CONFLICT (environment_id, hour) DO UPDATE SET
+    checks_ok = environment_uptime_hourly.checks_ok + EXCLUDED.checks_ok,
+    checks_failed = environment_uptime_hourly.checks_failed + EXCLUDED.checks_failed,
+    checks_skipped = environment_uptime_hourly.checks_skipped + EXCLUDED.checks_skipped,
+    checks_answered = environment_uptime_hourly.checks_answered + EXCLUDED.checks_answered,
+    latency_sum_ms = environment_uptime_hourly.latency_sum_ms + EXCLUDED.latency_sum_ms,
+    latency_max_ms = GREATEST(environment_uptime_hourly.latency_max_ms, EXCLUDED.latency_max_ms)
+`
+
+type AddUptimeHourlyParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	CheckedAt     pgtype.Timestamp `json:"checked_at"`
+	Ok            int32            `json:"ok"`
+	Failed        int32            `json:"failed"`
+	Skipped       int32            `json:"skipped"`
+	Answered      int32            `json:"answered"`
+	LatencyMs     int64            `json:"latency_ms"`
+	LatencyMaxMs  int32            `json:"latency_max_ms"`
+}
+
+// Adds one check to its hour. Latency counts for every check that got an
+// HTTP response.
+func (q *Queries) AddUptimeHourly(ctx context.Context, arg AddUptimeHourlyParams) error {
+	_, err := q.db.Exec(ctx, addUptimeHourly,
+		arg.EnvironmentID,
+		arg.CheckedAt,
+		arg.Ok,
+		arg.Failed,
+		arg.Skipped,
+		arg.Answered,
+		arg.LatencyMs,
+		arg.LatencyMaxMs,
+	)
+	return err
+}
+
 const claimDueUptimeMonitors = `-- name: ClaimDueUptimeMonitors :many
 WITH due AS (
-  SELECT u.environment_id
+  SELECT u.environment_id, u.next_check_at AS due_at
   FROM environment_uptime u
   WHERE u.next_check_at <= $1::timestamp
   ORDER BY u.next_check_at
-  LIMIT $3::int
+  LIMIT $4::int
   FOR UPDATE SKIP LOCKED
 )
 UPDATE environment_uptime u
-SET next_check_at = $1::timestamp + make_interval(secs => $2::double precision)
+SET next_check_at = $1::timestamp + make_interval(secs => COALESCE(u.interval_seconds::double precision, $2::double precision)),
+    history_since = CASE
+      WHEN u.history_since IS NULL AND due.due_at < $3::timestamp
+        THEN COALESCE(u.last_checked_at, due.due_at)
+      ELSE u.history_since
+    END
 FROM due, environment e
 LEFT JOIN deployment d ON d.id = e.active_deployment_id
 WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
@@ -32,6 +116,7 @@ RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecuti
 type ClaimDueUptimeMonitorsParams struct {
 	Now             pgtype.Timestamp `json:"now"`
 	IntervalSeconds float64          `json:"interval_seconds"`
+	StaleBefore     pgtype.Timestamp `json:"stale_before"`
 	BatchSize       int32            `json:"batch_size"`
 }
 
@@ -46,9 +131,19 @@ type ClaimDueUptimeMonitorsRow struct {
 
 // Claims due monitors and moves their next check one interval ahead in the
 // same statement. SKIP LOCKED lets any number of workers claim side by side
-// without probing the same environment twice.
+// without probing the same environment twice. A monitor without history
+// whose check is overdue by more than stale_before (the worker was paused over
+// the upgrade) gets history starting at its last check, so the pause counts as
+// not monitored instead of as time from before history existed. This happens
+// in the claim, so a claimed check that never gets recorded does not hide the
+// pause; a check on time at a slow old interval is not a pause.
 func (q *Queries) ClaimDueUptimeMonitors(ctx context.Context, arg ClaimDueUptimeMonitorsParams) ([]ClaimDueUptimeMonitorsRow, error) {
-	rows, err := q.db.Query(ctx, claimDueUptimeMonitors, arg.Now, arg.IntervalSeconds, arg.BatchSize)
+	rows, err := q.db.Query(ctx, claimDueUptimeMonitors,
+		arg.Now,
+		arg.IntervalSeconds,
+		arg.StaleBefore,
+		arg.BatchSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -67,6 +162,112 @@ func (q *Queries) ClaimDueUptimeMonitors(ctx context.Context, arg ClaimDueUptime
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const closeRefusalOpenedUptimeIncident = `-- name: CloseRefusalOpenedUptimeIncident :many
+UPDATE environment_uptime_incident
+SET resolved_at = GREATEST(started_at, $1::timestamp)
+WHERE environment_id = $2 AND resolved_at IS NULL
+  AND status_code IN (401, 403, 429)
+RETURNING id
+`
+
+type CloseRefusalOpenedUptimeIncidentParams struct {
+	ResolvedAt    pgtype.Timestamp `json:"resolved_at"`
+	EnvironmentID int32            `json:"environment_id"`
+}
+
+// Closes the open incident when a refusal (401, 403 or 429) opened it, at
+// the given time: the last check before refusals stopped counting. Such an
+// incident never closes on its own any more. Downtime up to that point stays
+// in the history, because some of it may be real. Returns the closed id.
+func (q *Queries) CloseRefusalOpenedUptimeIncident(ctx context.Context, arg CloseRefusalOpenedUptimeIncidentParams) ([]int32, error) {
+	rows, err := q.db.Query(ctx, closeRefusalOpenedUptimeIncident, arg.ResolvedAt, arg.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int32{}
+	for rows.Next() {
+		var id int32
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countUpcomingUptimeMaintenance = `-- name: CountUpcomingUptimeMaintenance :one
+SELECT count(*)::int FROM environment_uptime_maintenance WHERE environment_id = $1 AND ends_at > $2::timestamp
+`
+
+type CountUpcomingUptimeMaintenanceParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	Now           pgtype.Timestamp `json:"now"`
+}
+
+func (q *Queries) CountUpcomingUptimeMaintenance(ctx context.Context, arg CountUpcomingUptimeMaintenanceParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countUpcomingUptimeMaintenance, arg.EnvironmentID, arg.Now)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const createUptimeMaintenance = `-- name: CreateUptimeMaintenance :one
+INSERT INTO environment_uptime_maintenance (environment_id, starts_at, ends_at, reason, created_by)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id
+`
+
+type CreateUptimeMaintenanceParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	StartsAt      pgtype.Timestamp `json:"starts_at"`
+	EndsAt        pgtype.Timestamp `json:"ends_at"`
+	Reason        *string          `json:"reason"`
+	CreatedBy     *string          `json:"created_by"`
+}
+
+func (q *Queries) CreateUptimeMaintenance(ctx context.Context, arg CreateUptimeMaintenanceParams) (int32, error) {
+	row := q.db.QueryRow(ctx, createUptimeMaintenance,
+		arg.EnvironmentID,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.Reason,
+		arg.CreatedBy,
+	)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
+const deleteUptimeBlockedCheck = `-- name: DeleteUptimeBlockedCheck :many
+DELETE FROM environment_check
+WHERE environment_id = $1 AND check_id = 'uptime.blocked'
+RETURNING check_id
+`
+
+func (q *Queries) DeleteUptimeBlockedCheck(ctx context.Context, environmentID int32) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteUptimeBlockedCheck, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var check_id string
+		if err := rows.Scan(&check_id); err != nil {
+			return nil, err
+		}
+		items = append(items, check_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -100,6 +301,23 @@ func (q *Queries) DeleteUptimeDownCheck(ctx context.Context, environmentID int32
 		return nil, err
 	}
 	return items, nil
+}
+
+const deleteUptimeMaintenance = `-- name: DeleteUptimeMaintenance :execrows
+DELETE FROM environment_uptime_maintenance WHERE id = $1 AND environment_id = $2
+`
+
+type DeleteUptimeMaintenanceParams struct {
+	ID            int32 `json:"id"`
+	EnvironmentID int32 `json:"environment_id"`
+}
+
+func (q *Queries) DeleteUptimeMaintenance(ctx context.Context, arg DeleteUptimeMaintenanceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUptimeMaintenance, arg.ID, arg.EnvironmentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const ensureUptimeMonitors = `-- name: EnsureUptimeMonitors :exec
@@ -140,7 +358,7 @@ func (q *Queries) GetEnvironmentStatusInputs(ctx context.Context, id int32) (Get
 }
 
 const getEnvironmentUptime = `-- name: GetEnvironmentUptime :one
-SELECT environment_id, status, consecutive_failures, consecutive_successes, next_check_at, last_checked_at, last_status_code, last_latency_ms, last_error, status_changed_at FROM environment_uptime WHERE environment_id = $1
+SELECT environment_id, status, consecutive_failures, consecutive_successes, next_check_at, last_checked_at, last_status_code, last_latency_ms, last_error, status_changed_at, history_since, interval_seconds, consecutive_blocked FROM environment_uptime WHERE environment_id = $1
 `
 
 func (q *Queries) GetEnvironmentUptime(ctx context.Context, environmentID int32) (EnvironmentUptime, error) {
@@ -157,6 +375,9 @@ func (q *Queries) GetEnvironmentUptime(ctx context.Context, environmentID int32)
 		&i.LastLatencyMs,
 		&i.LastError,
 		&i.StatusChangedAt,
+		&i.HistorySince,
+		&i.IntervalSeconds,
+		&i.ConsecutiveBlocked,
 	)
 	return i, err
 }
@@ -171,6 +392,48 @@ func (q *Queries) GetOldestUptimeCheckDue(ctx context.Context) (pgtype.Timestamp
 	var oldest pgtype.Timestamp
 	err := row.Scan(&oldest)
 	return oldest, err
+}
+
+const insertUptimeBlockedCheck = `-- name: InsertUptimeBlockedCheck :many
+INSERT INTO environment_check (environment_id, check_id, level, message, message_key, params, source)
+VALUES ($1, 'uptime.blocked', 'yellow', 'The shop refuses Shopmon''s uptime checks.', 'check.uptime.blocked', $2, 'Uptime')
+ON CONFLICT (environment_id, check_id) DO UPDATE SET params = EXCLUDED.params
+WHERE environment_check.params IS DISTINCT FROM EXCLUDED.params
+RETURNING check_id, (xmax = 0)::boolean AS inserted
+`
+
+type InsertUptimeBlockedCheckParams struct {
+	EnvironmentID int32           `json:"environment_id"`
+	Params        json.RawMessage `json:"params"`
+}
+
+type InsertUptimeBlockedCheckRow struct {
+	CheckID  string `json:"check_id"`
+	Inserted bool   `json:"inserted"`
+}
+
+// Adds the yellow check while a firewall or bot protection refuses the
+// checks. An existing check gets the latest reason and user agent. Returns
+// inserted = true only when the check was missing, so a refreshed message
+// is not a new warning.
+func (q *Queries) InsertUptimeBlockedCheck(ctx context.Context, arg InsertUptimeBlockedCheckParams) ([]InsertUptimeBlockedCheckRow, error) {
+	rows, err := q.db.Query(ctx, insertUptimeBlockedCheck, arg.EnvironmentID, arg.Params)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InsertUptimeBlockedCheckRow{}
+	for rows.Next() {
+		var i InsertUptimeBlockedCheckRow
+		if err := rows.Scan(&i.CheckID, &i.Inserted); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertUptimeDownCheck = `-- name: InsertUptimeDownCheck :many
@@ -207,6 +470,26 @@ func (q *Queries) InsertUptimeDownCheck(ctx context.Context, arg InsertUptimeDow
 	return items, nil
 }
 
+const isUptimeInMaintenance = `-- name: IsUptimeInMaintenance :one
+SELECT EXISTS (
+  SELECT 1 FROM environment_uptime_maintenance
+  WHERE environment_id = $1
+    AND starts_at <= $2::timestamp AND ends_at > $2::timestamp
+)::boolean
+`
+
+type IsUptimeInMaintenanceParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	At            pgtype.Timestamp `json:"at"`
+}
+
+func (q *Queries) IsUptimeInMaintenance(ctx context.Context, arg IsUptimeInMaintenanceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isUptimeInMaintenance, arg.EnvironmentID, arg.At)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const isUptimeIncidentOpen = `-- name: IsUptimeIncidentOpen :one
 SELECT EXISTS (SELECT 1 FROM environment_uptime_incident WHERE id = $1 AND resolved_at IS NULL)
 `
@@ -216,6 +499,157 @@ func (q *Queries) IsUptimeIncidentOpen(ctx context.Context, id int32) (bool, err
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const listUptimeDaily = `-- name: ListUptimeDaily :many
+SELECT day, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms, monitored_hours_mask
+FROM environment_uptime_daily
+WHERE environment_id = $1 AND day >= $2::date
+ORDER BY day
+`
+
+type ListUptimeDailyParams struct {
+	EnvironmentID int32       `json:"environment_id"`
+	Since         pgtype.Date `json:"since"`
+}
+
+type ListUptimeDailyRow struct {
+	Day                pgtype.Date `json:"day"`
+	ChecksOk           int32       `json:"checks_ok"`
+	ChecksFailed       int32       `json:"checks_failed"`
+	ChecksSkipped      int32       `json:"checks_skipped"`
+	ChecksAnswered     int32       `json:"checks_answered"`
+	LatencySumMs       int64       `json:"latency_sum_ms"`
+	LatencyMaxMs       int32       `json:"latency_max_ms"`
+	MonitoredHoursMask int32       `json:"monitored_hours_mask"`
+}
+
+func (q *Queries) ListUptimeDaily(ctx context.Context, arg ListUptimeDailyParams) ([]ListUptimeDailyRow, error) {
+	rows, err := q.db.Query(ctx, listUptimeDaily, arg.EnvironmentID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUptimeDailyRow{}
+	for rows.Next() {
+		var i ListUptimeDailyRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.ChecksOk,
+			&i.ChecksFailed,
+			&i.ChecksSkipped,
+			&i.ChecksAnswered,
+			&i.LatencySumMs,
+			&i.LatencyMaxMs,
+			&i.MonitoredHoursMask,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUptimeHourly = `-- name: ListUptimeHourly :many
+SELECT hour, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms
+FROM environment_uptime_hourly
+WHERE environment_id = $1 AND hour >= $2::timestamp
+ORDER BY hour
+`
+
+type ListUptimeHourlyParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	Since         pgtype.Timestamp `json:"since"`
+}
+
+type ListUptimeHourlyRow struct {
+	Hour           pgtype.Timestamp `json:"hour"`
+	ChecksOk       int32            `json:"checks_ok"`
+	ChecksFailed   int32            `json:"checks_failed"`
+	ChecksSkipped  int32            `json:"checks_skipped"`
+	ChecksAnswered int32            `json:"checks_answered"`
+	LatencySumMs   int64            `json:"latency_sum_ms"`
+	LatencyMaxMs   int32            `json:"latency_max_ms"`
+}
+
+func (q *Queries) ListUptimeHourly(ctx context.Context, arg ListUptimeHourlyParams) ([]ListUptimeHourlyRow, error) {
+	rows, err := q.db.Query(ctx, listUptimeHourly, arg.EnvironmentID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUptimeHourlyRow{}
+	for rows.Next() {
+		var i ListUptimeHourlyRow
+		if err := rows.Scan(
+			&i.Hour,
+			&i.ChecksOk,
+			&i.ChecksFailed,
+			&i.ChecksSkipped,
+			&i.ChecksAnswered,
+			&i.LatencySumMs,
+			&i.LatencyMaxMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUptimeIncidents = `-- name: ListUptimeIncidents :many
+SELECT id, started_at, resolved_at, status_code, error
+FROM environment_uptime_incident
+WHERE environment_id = $1
+  AND (resolved_at IS NULL OR resolved_at >= $2::timestamp)
+ORDER BY started_at DESC
+`
+
+type ListUptimeIncidentsParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	Since         pgtype.Timestamp `json:"since"`
+}
+
+type ListUptimeIncidentsRow struct {
+	ID         int32            `json:"id"`
+	StartedAt  pgtype.Timestamp `json:"started_at"`
+	ResolvedAt pgtype.Timestamp `json:"resolved_at"`
+	StatusCode *int32           `json:"status_code"`
+	Error      *string          `json:"error"`
+}
+
+// Every incident that was open at any time since the given moment, newest
+// first. Downtime is computed from all of them; the page lists only some.
+func (q *Queries) ListUptimeIncidents(ctx context.Context, arg ListUptimeIncidentsParams) ([]ListUptimeIncidentsRow, error) {
+	rows, err := q.db.Query(ctx, listUptimeIncidents, arg.EnvironmentID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUptimeIncidentsRow{}
+	for rows.Next() {
+		var i ListUptimeIncidentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StartedAt,
+			&i.ResolvedAt,
+			&i.StatusCode,
+			&i.Error,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUptimeIncidentsForAlerts = `-- name: ListUptimeIncidentsForAlerts :many
@@ -269,6 +703,67 @@ func (q *Queries) ListUptimeIncidentsForAlerts(ctx context.Context, arg ListUpti
 	return items, nil
 }
 
+const listUptimeMaintenance = `-- name: ListUptimeMaintenance :many
+SELECT m.id, m.starts_at, m.ends_at, m.reason, m.created_at, u.name AS created_by_name
+FROM environment_uptime_maintenance m
+LEFT JOIN "user" u ON u.id = m.created_by
+WHERE m.environment_id = $1 AND m.ends_at > $2::timestamp
+ORDER BY m.starts_at
+`
+
+type ListUptimeMaintenanceParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	Since         pgtype.Timestamp `json:"since"`
+}
+
+type ListUptimeMaintenanceRow struct {
+	ID            int32            `json:"id"`
+	StartsAt      pgtype.Timestamp `json:"starts_at"`
+	EndsAt        pgtype.Timestamp `json:"ends_at"`
+	Reason        *string          `json:"reason"`
+	CreatedAt     pgtype.Timestamp `json:"created_at"`
+	CreatedByName *string          `json:"created_by_name"`
+}
+
+// Windows that end after the given moment, soonest first.
+func (q *Queries) ListUptimeMaintenance(ctx context.Context, arg ListUptimeMaintenanceParams) ([]ListUptimeMaintenanceRow, error) {
+	rows, err := q.db.Query(ctx, listUptimeMaintenance, arg.EnvironmentID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUptimeMaintenanceRow{}
+	for rows.Next() {
+		var i ListUptimeMaintenanceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Reason,
+			&i.CreatedAt,
+			&i.CreatedByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockEnvironmentForUptimeMaintenance = `-- name: LockEnvironmentForUptimeMaintenance :exec
+SELECT id FROM environment WHERE id = $1 FOR UPDATE
+`
+
+// Serializes new maintenance windows of one environment, so the limit on
+// upcoming windows holds under parallel requests.
+func (q *Queries) LockEnvironmentForUptimeMaintenance(ctx context.Context, id int32) error {
+	_, err := q.db.Exec(ctx, lockEnvironmentForUptimeMaintenance, id)
+	return err
+}
+
 const openUptimeIncident = `-- name: OpenUptimeIncident :many
 INSERT INTO environment_uptime_incident (environment_id, started_at, status_code, error)
 VALUES ($1, $2::timestamp, $3, $4)
@@ -309,46 +804,101 @@ func (q *Queries) OpenUptimeIncident(ctx context.Context, arg OpenUptimeIncident
 	return items, nil
 }
 
-const recordUptimeCheck = `-- name: RecordUptimeCheck :exec
+const recordUptimeCheck = `-- name: RecordUptimeCheck :one
 UPDATE environment_uptime
 SET status = $1,
-    consecutive_failures = $2,
-    consecutive_successes = $3,
-    last_checked_at = $4::timestamp,
-    last_status_code = $5,
-    last_latency_ms = $6,
-    last_error = $7,
-    status_changed_at = CASE WHEN status <> $1 THEN $4::timestamp ELSE status_changed_at END,
-    next_check_at = LEAST(next_check_at, COALESCE($8::timestamp, next_check_at))
-WHERE environment_id = $9
+    history_since = COALESCE(history_since, $2::timestamp),
+    consecutive_blocked = CASE
+      WHEN $3::boolean THEN consecutive_blocked + 1
+      WHEN $4::boolean THEN 0
+      ELSE consecutive_blocked
+    END,
+    consecutive_failures = $5,
+    consecutive_successes = $6,
+    last_checked_at = $2::timestamp,
+    last_status_code = CASE
+      WHEN $3::boolean AND $1 = 'down' AND last_error IS NOT NULL THEN last_status_code
+      WHEN $3::boolean AND $1 = 'down' THEN (
+        SELECT i.status_code FROM environment_uptime_incident i
+        WHERE i.environment_id = $7 AND i.resolved_at IS NULL)
+      WHEN NOT $4::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_status_code
+      ELSE $8
+    END,
+    last_latency_ms = $9,
+    last_error = CASE
+      WHEN $3::boolean AND $1 = 'down' THEN COALESCE(last_error, (
+        SELECT i.error FROM environment_uptime_incident i
+        WHERE i.environment_id = $7 AND i.resolved_at IS NULL))
+      WHEN NOT $4::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_error
+      ELSE $10
+    END,
+    status_changed_at = CASE WHEN status <> $1 THEN $2::timestamp ELSE status_changed_at END,
+    next_check_at = LEAST(next_check_at, COALESCE($11::timestamp, next_check_at))
+WHERE environment_id = $7
+RETURNING consecutive_blocked
 `
 
 type RecordUptimeCheckParams struct {
 	Status               string           `json:"status"`
+	CheckedAt            pgtype.Timestamp `json:"checked_at"`
+	Blocked              bool             `json:"blocked"`
+	Answered             bool             `json:"answered"`
 	ConsecutiveFailures  int32            `json:"consecutive_failures"`
 	ConsecutiveSuccesses int32            `json:"consecutive_successes"`
-	CheckedAt            pgtype.Timestamp `json:"checked_at"`
+	EnvironmentID        int32            `json:"environment_id"`
 	LastStatusCode       *int32           `json:"last_status_code"`
 	LastLatencyMs        *int32           `json:"last_latency_ms"`
 	LastError            *string          `json:"last_error"`
 	NextCheckAt          pgtype.Timestamp `json:"next_check_at"`
-	EnvironmentID        int32            `json:"environment_id"`
 }
 
 // Stores one check result. next_check_at only moves when a recheck is wanted
-// sooner than the claimed schedule.
-func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckParams) error {
-	_, err := q.db.Exec(ctx, recordUptimeCheck,
+// sooner than the claimed schedule. Returns how many checks in a row were
+// blocked, this one included. Only a response that got through ends the
+// streak; a timeout says nothing about the block, so during a streak it
+// keeps the refusal as the last reason, unless the shop is down: then the
+// real failure is the reason. While down, a refused check keeps
+// the outage's last failure: it is not evidence of the outage. If the last
+// stored check was a success (one of the two needed to recover), the open
+// incident's failure is used instead. The first check also marks when
+// history starts, in the same transaction as its rollup, unless the claim
+// already marked it.
+func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckParams) (int32, error) {
+	row := q.db.QueryRow(ctx, recordUptimeCheck,
 		arg.Status,
+		arg.CheckedAt,
+		arg.Blocked,
+		arg.Answered,
 		arg.ConsecutiveFailures,
 		arg.ConsecutiveSuccesses,
-		arg.CheckedAt,
+		arg.EnvironmentID,
 		arg.LastStatusCode,
 		arg.LastLatencyMs,
 		arg.LastError,
 		arg.NextCheckAt,
-		arg.EnvironmentID,
 	)
+	var consecutive_blocked int32
+	err := row.Scan(&consecutive_blocked)
+	return consecutive_blocked, err
+}
+
+const resetUptimeBlockedStreak = `-- name: ResetUptimeBlockedStreak :exec
+UPDATE environment_uptime u SET consecutive_blocked = 0
+FROM (
+  SELECT b.environment_id FROM environment_uptime b
+  WHERE b.environment_id = $1 AND b.consecutive_blocked <> 0
+  FOR UPDATE SKIP LOCKED
+) locked
+WHERE u.environment_id = locked.environment_id
+`
+
+// Forgets the refusal streak when the blocked check is dropped with the loop
+// off, so a resumed loop does not report blocked without the warning. The
+// scrape holds the environment lock while the uptime writer locks the uptime
+// row first, so a row that is locked is skipped instead of waited on: a
+// worker that still records checks keeps its streak current anyway.
+func (q *Queries) ResetUptimeBlockedStreak(ctx context.Context, environmentID int32) error {
+	_, err := q.db.Exec(ctx, resetUptimeBlockedStreak, environmentID)
 	return err
 }
 
@@ -397,4 +947,34 @@ type SetEnvironmentStatusParams struct {
 func (q *Queries) SetEnvironmentStatus(ctx context.Context, arg SetEnvironmentStatusParams) error {
 	_, err := q.db.Exec(ctx, setEnvironmentStatus, arg.Status, arg.ID)
 	return err
+}
+
+const setUptimeInterval = `-- name: SetUptimeInterval :execrows
+INSERT INTO environment_uptime (environment_id, next_check_at, interval_seconds)
+VALUES ($1, $2::timestamp, $3)
+ON CONFLICT (environment_id) DO UPDATE
+SET interval_seconds = EXCLUDED.interval_seconds,
+    next_check_at = LEAST(environment_uptime.next_check_at, $2::timestamp + make_interval(secs => COALESCE(EXCLUDED.interval_seconds::double precision, $4::double precision)))
+`
+
+type SetUptimeIntervalParams struct {
+	EnvironmentID          int32            `json:"environment_id"`
+	Now                    pgtype.Timestamp `json:"now"`
+	IntervalSeconds        *int32           `json:"interval_seconds"`
+	DefaultIntervalSeconds float64          `json:"default_interval_seconds"`
+}
+
+// A shorter interval takes effect at once instead of after the old one. The
+// state row is created when the loop has not made it yet.
+func (q *Queries) SetUptimeInterval(ctx context.Context, arg SetUptimeIntervalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setUptimeInterval,
+		arg.EnvironmentID,
+		arg.Now,
+		arg.IntervalSeconds,
+		arg.DefaultIntervalSeconds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

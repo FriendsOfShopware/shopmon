@@ -58,3 +58,23 @@ func (q *Queries) CleanupOldSitespeedData(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, cleanupOldSitespeedData)
 	return err
 }
+
+const cleanupOldUptimeHistory = `-- name: CleanupOldUptimeHistory :exec
+WITH hourly AS (
+    DELETE FROM environment_uptime_hourly WHERE hour < NOW() - interval '30 days'
+), daily AS (
+    DELETE FROM environment_uptime_daily WHERE day < (NOW() - interval '2 years')::date
+), maintenance AS (
+    DELETE FROM environment_uptime_maintenance WHERE ends_at < NOW() - interval '2 years'
+)
+DELETE FROM environment_uptime_incident
+WHERE resolved_at IS NOT NULL AND resolved_at < NOW() - interval '2 years'
+`
+
+// Hourly rows feed the 24 hour latency chart and are kept 30 days. Daily rows
+// resolved incidents and past maintenance windows are kept 2 years. An open
+// incident is never deleted.
+func (q *Queries) CleanupOldUptimeHistory(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, cleanupOldUptimeHistory)
+	return err
+}

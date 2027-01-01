@@ -21,6 +21,48 @@ export interface WhatsNewEntry {
 // notice, not refactorings or internal hardening.
 export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
   {
+    id: "2027-01-uptime-blocked",
+    date: "2027-01-01",
+    content: {
+      en: {
+        title: "Blocked checks are no longer outages",
+        text: "When a firewall or rate limit answers Shopmon's check with 401, 403 or 429, the shop no longer counts as down. After three such answers in a row, the environment's Needs attention list shows a yellow check that says which user agent to allow, and the Uptime page under Health shows the checks as blocked.",
+      },
+      de: {
+        title: "Blockierte Prüfungen sind kein Ausfall mehr",
+        text: "Wenn eine Firewall oder ein Rate-Limit die Prüfung von Shopmon mit 401, 403 oder 429 beantwortet, gilt der Shop nicht mehr als ausgefallen. Nach drei solchen Antworten in Folge zeigt die Liste „Handlungsbedarf“ der Umgebung einen gelben Check, welchen User-Agent Sie freigeben müssen, und die Uptime-Seite unter Zustand zeigt die Prüfungen als blockiert.",
+      },
+    },
+  },
+  {
+    id: "2027-01-uptime-settings",
+    date: "2027-01-01",
+    content: {
+      en: {
+        title: "Check shops every minute and plan maintenance",
+        text: "On a shop's Uptime page you can now check the shop as often as every minute and plan maintenance windows. During a window, failed checks don't count as downtime and no outage alert is sent.",
+      },
+      de: {
+        title: "Shops jede Minute prüfen und Wartung planen",
+        text: "Auf der Uptime-Seite eines Shops können Sie den Shop jetzt bis zu jede Minute prüfen lassen und Wartungsfenster planen. Während eines Fensters zählen fehlgeschlagene Prüfungen nicht als Ausfall, und es wird keine Ausfallmeldung verschickt.",
+      },
+    },
+  },
+  {
+    id: "2027-01-uptime-history",
+    date: "2027-01-01",
+    content: {
+      en: {
+        title: "See how reliable a shop has been",
+        text: "Open a shop and choose Uptime to see its availability over the last 90 days, the response time of the last 24 hours and every outage with its cause.",
+      },
+      de: {
+        title: "Sehen, wie zuverlässig ein Shop war",
+        text: "Öffnen Sie einen Shop und wählen Sie Uptime, um die Verfügbarkeit der letzten 90 Tage, die Antwortzeit der letzten 24 Stunden und jeden Ausfall mit seiner Ursache zu sehen.",
+      },
+    },
+  },
+  {
     id: "2027-01-dashboard-to-do",
     date: "2027-01-01",
     to: { name: "account.dashboard" },

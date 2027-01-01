@@ -31,6 +31,7 @@ var checkActions = map[string]checkAction{
 	"https.certificate_expiry":      {"certificate", urgencyToday},
 	"https.post_quantum":            {"postQuantum", urgencyLater},
 	"aibots.blocked":                {"aiBots", urgencyLater},
+	"uptime.blocked":                {"uptimeBlocked", urgencySoon},
 	froshPrefix + "phpOutdated":     {"phpVersion", urgencySoon},
 	froshPrefix + "mysqlOutdated":   {"databaseVersion", urgencySoon},
 	froshPrefix + "PHP Version":     {"phpVersion", urgencySoon},

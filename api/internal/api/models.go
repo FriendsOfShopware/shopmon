@@ -1078,6 +1078,106 @@ type EnvironmentUptime struct {
 	LastLatencyMs   *int       `json:"lastLatencyMs"`
 	LastError       *string    `json:"lastError"`
 	StatusChangedAt *time.Time `json:"statusChangedAt"`
+	// Blocked is true while a firewall, bot protection or password keeps
+	// refusing the checks, so the status cannot be measured.
+	Blocked bool `json:"blocked"`
+}
+
+// EnvironmentUptimeHistory is an environment's uptime over the last 90 days.
+// Days are UTC calendar days.
+type EnvironmentUptimeHistory struct {
+	// Availability30d and Availability90d are the share of monitored time
+	// the shop was up, from 0 to 1, or null without any checks.
+	Availability30d *float64 `json:"availability30d"`
+	Availability90d *float64 `json:"availability90d"`
+	// Days has one entry per day, oldest first, ending today.
+	Days []UptimeDay `json:"days"`
+	// Hours has one entry per hour of the last 24 hours, oldest first.
+	Hours []UptimeHour `json:"hours"`
+	// Incidents are the outages of the last 90 days, newest first.
+	Incidents []UptimeIncident `json:"incidents"`
+	// IncidentCount is the number of outages in the window; Incidents lists
+	// at most the newest 100.
+	IncidentCount int `json:"incidentCount"`
+	// Enabled is false while the uptime checks are switched off on this
+	// instance; the history then ends at the last check.
+	Enabled bool `json:"enabled"`
+	// IntervalSeconds is the environment's check interval, or null for the
+	// default.
+	IntervalSeconds        *int  `json:"intervalSeconds"`
+	DefaultIntervalSeconds int   `json:"defaultIntervalSeconds"`
+	IntervalChoices        []int `json:"intervalChoices"`
+	// Maintenance lists the windows that are running or still to come,
+	// soonest first.
+	Maintenance []UptimeMaintenance `json:"maintenance"`
+	// InMaintenance is true while a window is running.
+	InMaintenance bool `json:"inMaintenance"`
+	// ServerTime is when the server read this history. Pages compare the
+	// maintenance windows against it, not against the browser's clock, which
+	// may be off.
+	ServerTime time.Time `json:"serverTime"`
+}
+
+// UptimeMaintenance is a planned window during which failed checks do not
+// count as downtime.
+type UptimeMaintenance struct {
+	Id            int       `json:"id"`
+	StartsAt      time.Time `json:"startsAt"`
+	EndsAt        time.Time `json:"endsAt"`
+	Reason        *string   `json:"reason"`
+	CreatedByName *string   `json:"createdByName"`
+}
+
+// UptimeSettingsRequest changes an environment's check interval.
+type UptimeSettingsRequest struct {
+	// IntervalSeconds is 60, 120, 300 or 600, or null for the default.
+	IntervalSeconds *int `json:"intervalSeconds" nullable:"true"`
+}
+
+// UptimeMaintenanceRequest plans a maintenance window of at most 7 days.
+type UptimeMaintenanceRequest struct {
+	StartsAt time.Time `json:"startsAt"`
+	EndsAt   time.Time `json:"endsAt"`
+	Reason   *string   `json:"reason,omitempty" maxLength:"200"`
+}
+
+// UptimeMaintenanceCreated is the id of a new maintenance window.
+type UptimeMaintenanceCreated struct {
+	Id int `json:"id"`
+}
+
+// UptimeDay is one day of the 90-day bar.
+type UptimeDay struct {
+	Date string `json:"date" format:"date"`
+	// Checks counted for the day; 0 means no data.
+	Checks int `json:"checks"`
+	// DowntimeSeconds is how long an incident was open that day.
+	DowntimeSeconds int `json:"downtimeSeconds"`
+	// Availability is from 0 to 1, or null without data.
+	Availability *float64 `json:"availability"`
+}
+
+// UptimeHour is one hour of the latency chart.
+type UptimeHour struct {
+	Hour time.Time `json:"hour"`
+	// Checks counted in the hour, and how many of them failed.
+	Checks int `json:"checks"`
+	Failed int `json:"failed"`
+	// AvgLatencyMs and MaxLatencyMs cover the checks that answered, or are
+	// null when none did.
+	AvgLatencyMs *int `json:"avgLatencyMs"`
+	MaxLatencyMs *int `json:"maxLatencyMs"`
+}
+
+// UptimeIncident is one outage.
+type UptimeIncident struct {
+	Id         int        `json:"id"`
+	StartedAt  time.Time  `json:"startedAt"`
+	ResolvedAt *time.Time `json:"resolvedAt"`
+	// DurationSeconds runs until now while the incident is open.
+	DurationSeconds int     `json:"durationSeconds"`
+	StatusCode      *int    `json:"statusCode"`
+	Error           *string `json:"error"`
 }
 
 // CacheInfo defines model for CacheInfo.

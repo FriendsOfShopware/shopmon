@@ -352,6 +352,8 @@ func defaultConfig() *config.Config {
 		// Production always mounts the auth rate limiter. Use a high cap so
 		// ordinary tests are not 429'd; tight-cap tests override this.
 		AuthRateLimitMax: 10_000,
+		// Matches the production default, so stored uptime is shown.
+		UptimeEnabled: true,
 	}
 }
 
@@ -382,6 +384,7 @@ func buildHarness(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) (
 	monitoringGateway := monitoringshopware.NewGateway(cfg.AppSecret)
 	monitoringDispatcher := monitoringqueue.NewDispatcher(bus)
 	monitoringService := monitoring.NewService(monitoringRepository, organizationAuthorizer, monitoringGateway, monitoringDispatcher, nil)
+	monitoringService.SetUptimeDefaultInterval(cfg.UptimeInterval)
 	notificationRepository := notificationpostgres.NewRepository(q)
 	notificationService := notification.NewService(notificationRepository)
 	packagesRepository := packagespostgres.NewShopRepository(q)
