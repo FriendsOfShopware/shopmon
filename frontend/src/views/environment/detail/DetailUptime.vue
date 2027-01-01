@@ -464,7 +464,12 @@ async function load(): Promise<boolean> {
   }
 }
 
-function refresh() {
+/**
+ * Reloads after a change to environmentId. A change that finishes after the
+ * user moved to another environment leaves that page alone (null).
+ */
+function refresh(environmentId: number): Promise<boolean | null> {
+  if (Number(route.params.environmentId) !== environmentId) return Promise.resolve(null);
   return load();
 }
 

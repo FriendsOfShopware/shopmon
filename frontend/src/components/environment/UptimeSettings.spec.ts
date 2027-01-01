@@ -34,7 +34,7 @@ function history(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const reload = vi.fn<() => Promise<boolean>>();
+const reload = vi.fn<(environmentId: number) => Promise<boolean | null>>();
 
 function mountSettings(overrides: Record<string, unknown> = {}) {
   return mount(UptimeSettings, {
@@ -147,5 +147,17 @@ describe("UptimeSettings", () => {
     finish({ data: { id: 2 } });
     await flushPromises();
     expect(wrapper.get("#uptime-maintenance-start").attributes("disabled")).toBeUndefined();
+  });
+
+  it("reports nothing when the page moved to another environment", async () => {
+    reload.mockResolvedValue(null);
+    const wrapper = mountSettings();
+    await wrapper.get("#uptime-maintenance-start").setValue("2027-01-12T22:00");
+    await wrapper.get("#uptime-maintenance-end").setValue("2027-01-13T01:00");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(reload).toHaveBeenCalledWith(7);
+    expect(alert.success).not.toHaveBeenCalled();
+    expect(alert.error).not.toHaveBeenCalled();
   });
 });
