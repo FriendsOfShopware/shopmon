@@ -1,4 +1,4 @@
-import { test, expect } from "./support/test";
+import { test, expect } from "@playwright/test";
 import { USERS } from "./support/constants";
 
 // Runs authenticated via the shared storage state (see playwright.config.ts).

@@ -50,21 +50,24 @@
       </nav>
     </div>
 
-    <WhatsNewModal :show="showWhatsNew" @close="dismiss" />
+    <WhatsNewPanel v-if="session && wasOpened" />
   </footer>
 </template>
 
 <script setup lang="ts">
-import WhatsNewModal from "@/components/modal/WhatsNewModal.vue";
+import { defineAsyncComponent, ref, watch } from "vue";
 import Logo from "@/components/Logo.vue";
-import { useWhatsNew } from "@/composables/useWhatsNew";
 import { useSession } from "@/composables/useSession";
-import { computed } from "vue";
+import { useWhatsNew } from "@/composables/useWhatsNew";
+
+const WhatsNewPanel = defineAsyncComponent(() => import("./WhatsNewPanel.vue"));
 
 const { session } = useSession();
-const { isOpen, open, dismiss } = useWhatsNew();
+const { isOpen, open } = useWhatsNew();
 
-const showWhatsNew = computed(() => {
-  return !!session.value && isOpen.value;
+// Load the panel on first use, then keep it mounted for its closing animation.
+const wasOpened = ref(isOpen.value);
+watch(isOpen, (value) => {
+  if (value) wasOpened.value = true;
 });
 </script>

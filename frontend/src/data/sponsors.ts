@@ -5,7 +5,7 @@ export interface Sponsor {
 }
 
 // Add sponsor logo files under /frontend/public/sponsors and list them here.
-// The same data powers the public home page and the in-app What's New modal.
+// The same data powers the public home page and the in-app What's new panel.
 export const sponsors: Sponsor[] = [
   {
     name: "8mylez",
