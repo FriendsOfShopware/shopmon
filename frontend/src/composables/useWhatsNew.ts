@@ -1,48 +1,70 @@
-import { ref } from "vue";
+import { computed, ref, shallowRef } from "vue";
+import type { WhatsNewEntry } from "@/data/whatsNew";
 
-const WHATS_NEW_STORAGE_KEY = "shopmon-whats-new";
-
-export const WHATS_NEW_VERSION = "2026-03-packages-mirror";
+const STORAGE_KEY = "shopmon-whats-new";
 
 const isOpen = ref(false);
-let initialized = false;
+const entries = shallowRef<WhatsNewEntry[]>([]);
+const lastSeenId = ref<string | null>(null);
+/** Entries that were new when the panel was last opened. */
+const newIds = ref<string[]>([]);
+let loading: Promise<void> | undefined;
+
+const unseenIds = computed(() => {
+  // An unknown id gives -1, which slices to nothing new below.
+  const seenIndex = entries.value.findIndex((entry) => entry.id === lastSeenId.value);
+  return entries.value.slice(0, Math.max(seenIndex, 0)).map((entry) => entry.id);
+});
+const hasUnseen = computed(() => unseenIds.value.length > 0);
+
+// The texts are only needed here and in the panel, so they stay out of the
+// entry chunk.
+function load(): Promise<void> {
+  loading ??= import("@/data/whatsNew").then(
+    ({ whatsNewEntries }) => {
+      lastSeenId.value = readLastSeen();
+      if (!lastSeenId.value) {
+        // A new account or browser: the whole app is new, so nothing stands out.
+        markAsSeen(whatsNewEntries[0].id);
+      }
+      entries.value = whatsNewEntries;
+    },
+    () => {
+      // Offline or a new deployment: no dot, and the next call tries again.
+      loading = undefined;
+    },
+  );
+  return loading;
+}
+
+async function open() {
+  await load();
+  newIds.value = unseenIds.value;
+  if (entries.value[0]) markAsSeen(entries.value[0].id);
+  isOpen.value = true;
+}
+
+function close() {
+  isOpen.value = false;
+}
+
+function readLastSeen(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function markAsSeen(id: string) {
+  lastSeenId.value = id;
+  try {
+    localStorage.setItem(STORAGE_KEY, id);
+  } catch {
+    // Storage is unavailable: the entries count as seen until the next reload.
+  }
+}
 
 export function useWhatsNew() {
-  if (!initialized) {
-    initialized = true;
-    initializeWhatsNew();
-  }
-
-  function open() {
-    isOpen.value = true;
-  }
-
-  function dismiss() {
-    if (!isOpen.value) return;
-    markAsSeen();
-    isOpen.value = false;
-  }
-
-  return {
-    isOpen,
-    open,
-    dismiss,
-  };
-}
-
-function initializeWhatsNew() {
-  try {
-    const seenVersion = localStorage.getItem(WHATS_NEW_STORAGE_KEY);
-    isOpen.value = seenVersion !== WHATS_NEW_VERSION;
-  } catch {
-    isOpen.value = true;
-  }
-}
-
-function markAsSeen() {
-  try {
-    localStorage.setItem(WHATS_NEW_STORAGE_KEY, WHATS_NEW_VERSION);
-  } catch {
-    // Ignore storage failures and keep the modal dismissible for the session.
-  }
+  return { isOpen, newIds, hasUnseen, load, open, close };
 }

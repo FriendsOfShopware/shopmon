@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { test, expect } from "./support/test";
+import { test, expect } from "@playwright/test";
 import { ENVIRONMENTS } from "./support/constants";
 
 const BASE = `/app/environments/${ENVIRONMENTS.production.id}`;
