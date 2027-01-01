@@ -121,3 +121,34 @@ func TestTotalFailureStaysQuietWhileDown(t *testing.T) {
 	require.Len(t, issues, 1)
 	assert.False(t, issues[0].NotifiedAt.Valid, "the issue is kept for after the outage")
 }
+
+func TestPersistSendsNoRecoveryWhenTheLoopIsOffAndChecksGotWorse(t *testing.T) {
+	h, pool, env := setupPersistTest(t)
+	ctx := context.Background()
+	seedStoreCatalog(t, pool)
+	h.cfg.UptimeEnabled = true
+
+	// Only the outage is red; everything else is green.
+	_, err := pool.Exec(ctx, `INSERT INTO environment_check (environment_id, check_id, level, message, source)
+		VALUES ($1, 'uptime.down', 'red', 'x', 'Uptime')`, env.ID)
+	require.NoError(t, err)
+	res := baseScrapeResult()
+	res.checks = res.checks[:1]
+	res.decision = &statusDecision{}
+	require.NoError(t, h.persistScrapeResult(ctx, env, res))
+	detail, err := h.queries.GetEnvironmentByID(ctx, env.ID)
+	require.NoError(t, err)
+	require.Equal(t, "red", detail.Status)
+
+	// The loop is switched off and a new warning shows up in the same scrape:
+	// red to yellow, but nothing recovered.
+	h.cfg.UptimeEnabled = false
+	old, err := h.queries.GetEnvironmentChecks(ctx, env.ID)
+	require.NoError(t, err)
+	res = baseScrapeResult()
+	res.decision = &statusDecision{oldChecks: old}
+	require.NoError(t, h.persistScrapeResult(ctx, env, res))
+	require.NotNil(t, res.decision.transition)
+	assert.Equal(t, "yellow", res.decision.transition.newStatus)
+	assert.True(t, res.decision.transition.silent)
+}

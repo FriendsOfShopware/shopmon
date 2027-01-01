@@ -74,11 +74,12 @@ func (h *Service) decideStatus(ctx context.Context, q *queries.Queries, environm
 	}
 	res.status = string(checker.AggregateStatus(res.checks, res.decision.ignores))
 	res.transition = statusTransitionFor(locked.Status, res.decision.oldChecks, res.checks, res.status)
-	// Switching the loop off is not a recovery: when removing the uptime
-	// checks explains the whole change, the timeline records it but nobody
-	// is notified.
+	// Switching the loop off is not a recovery: unless the other checks
+	// got better than they were, the timeline records the change but nobody
+	// is notified. They may also have got worse at the same time (red from
+	// an outage to yellow from a new warning), which is no recovery either.
 	if removedUptime && res.transition != nil && !res.transition.degraded &&
-		statusWithoutUptime(res.decision.oldChecks, res.decision.ignores) == res.status {
+		statusWeight[res.status] >= statusWeight[statusWithoutUptime(res.decision.oldChecks, res.decision.ignores)] {
 		res.transition.silent = true
 	}
 	res.decision.transition = res.transition
