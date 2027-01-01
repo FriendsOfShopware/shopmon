@@ -13,14 +13,16 @@ import (
 )
 
 const addUptimeDaily = `-- name: AddUptimeDaily :exec
-INSERT INTO environment_uptime_daily (environment_id, day, checks_ok, checks_failed, checks_skipped, latency_sum_ms, latency_max_ms)
-VALUES ($1, ($2::timestamp)::date, $3, $4, $5, $6::bigint, $7)
+INSERT INTO environment_uptime_daily (environment_id, day, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms, monitored_hours)
+VALUES ($1, ($2::timestamp)::date, $3, $4, $5, $6, $7::bigint, $8, $9)
 ON CONFLICT (environment_id, day) DO UPDATE SET
     checks_ok = environment_uptime_daily.checks_ok + EXCLUDED.checks_ok,
     checks_failed = environment_uptime_daily.checks_failed + EXCLUDED.checks_failed,
     checks_skipped = environment_uptime_daily.checks_skipped + EXCLUDED.checks_skipped,
+    checks_answered = environment_uptime_daily.checks_answered + EXCLUDED.checks_answered,
     latency_sum_ms = environment_uptime_daily.latency_sum_ms + EXCLUDED.latency_sum_ms,
-    latency_max_ms = GREATEST(environment_uptime_daily.latency_max_ms, EXCLUDED.latency_max_ms)
+    latency_max_ms = GREATEST(environment_uptime_daily.latency_max_ms, EXCLUDED.latency_max_ms),
+    monitored_hours = environment_uptime_daily.monitored_hours + EXCLUDED.monitored_hours
 `
 
 type AddUptimeDailyParams struct {
@@ -29,8 +31,10 @@ type AddUptimeDailyParams struct {
 	Ok            int32            `json:"ok"`
 	Failed        int32            `json:"failed"`
 	Skipped       int32            `json:"skipped"`
+	Answered      int32            `json:"answered"`
 	LatencyMs     int64            `json:"latency_ms"`
 	LatencyMaxMs  int32            `json:"latency_max_ms"`
+	NewHours      int32            `json:"new_hours"`
 }
 
 func (q *Queries) AddUptimeDaily(ctx context.Context, arg AddUptimeDailyParams) error {
@@ -40,21 +44,25 @@ func (q *Queries) AddUptimeDaily(ctx context.Context, arg AddUptimeDailyParams) 
 		arg.Ok,
 		arg.Failed,
 		arg.Skipped,
+		arg.Answered,
 		arg.LatencyMs,
 		arg.LatencyMaxMs,
+		arg.NewHours,
 	)
 	return err
 }
 
-const addUptimeHourly = `-- name: AddUptimeHourly :exec
-INSERT INTO environment_uptime_hourly (environment_id, hour, checks_ok, checks_failed, checks_skipped, latency_sum_ms, latency_max_ms)
-VALUES ($1, date_trunc('hour', $2::timestamp), $3, $4, $5, $6::bigint, $7)
+const addUptimeHourly = `-- name: AddUptimeHourly :one
+INSERT INTO environment_uptime_hourly (environment_id, hour, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms)
+VALUES ($1, date_trunc('hour', $2::timestamp), $3, $4, $5, $6, $7::bigint, $8)
 ON CONFLICT (environment_id, hour) DO UPDATE SET
     checks_ok = environment_uptime_hourly.checks_ok + EXCLUDED.checks_ok,
     checks_failed = environment_uptime_hourly.checks_failed + EXCLUDED.checks_failed,
     checks_skipped = environment_uptime_hourly.checks_skipped + EXCLUDED.checks_skipped,
+    checks_answered = environment_uptime_hourly.checks_answered + EXCLUDED.checks_answered,
     latency_sum_ms = environment_uptime_hourly.latency_sum_ms + EXCLUDED.latency_sum_ms,
     latency_max_ms = GREATEST(environment_uptime_hourly.latency_max_ms, EXCLUDED.latency_max_ms)
+RETURNING (checks_ok + checks_failed)::int AS conclusive
 `
 
 type AddUptimeHourlyParams struct {
@@ -63,22 +71,28 @@ type AddUptimeHourlyParams struct {
 	Ok            int32            `json:"ok"`
 	Failed        int32            `json:"failed"`
 	Skipped       int32            `json:"skipped"`
+	Answered      int32            `json:"answered"`
 	LatencyMs     int64            `json:"latency_ms"`
 	LatencyMaxMs  int32            `json:"latency_max_ms"`
 }
 
-// Adds one check to its hour. Latency counts only for checks that answered.
-func (q *Queries) AddUptimeHourly(ctx context.Context, arg AddUptimeHourlyParams) error {
-	_, err := q.db.Exec(ctx, addUptimeHourly,
+// Adds one check to its hour. Latency counts for every check that got an
+// HTTP response. Returns the hour's conclusive checks after this one, so the
+// caller knows when an hour became monitored.
+func (q *Queries) AddUptimeHourly(ctx context.Context, arg AddUptimeHourlyParams) (int32, error) {
+	row := q.db.QueryRow(ctx, addUptimeHourly,
 		arg.EnvironmentID,
 		arg.CheckedAt,
 		arg.Ok,
 		arg.Failed,
 		arg.Skipped,
+		arg.Answered,
 		arg.LatencyMs,
 		arg.LatencyMaxMs,
 	)
-	return err
+	var conclusive int32
+	err := row.Scan(&conclusive)
+	return conclusive, err
 }
 
 const claimDueUptimeMonitors = `-- name: ClaimDueUptimeMonitors :many
@@ -288,7 +302,7 @@ func (q *Queries) IsUptimeIncidentOpen(ctx context.Context, id int32) (bool, err
 }
 
 const listUptimeDaily = `-- name: ListUptimeDaily :many
-SELECT day, checks_ok, checks_failed, checks_skipped, latency_sum_ms, latency_max_ms
+SELECT day, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms, monitored_hours
 FROM environment_uptime_daily
 WHERE environment_id = $1 AND day >= $2::date
 ORDER BY day
@@ -300,12 +314,14 @@ type ListUptimeDailyParams struct {
 }
 
 type ListUptimeDailyRow struct {
-	Day           pgtype.Date `json:"day"`
-	ChecksOk      int32       `json:"checks_ok"`
-	ChecksFailed  int32       `json:"checks_failed"`
-	ChecksSkipped int32       `json:"checks_skipped"`
-	LatencySumMs  int64       `json:"latency_sum_ms"`
-	LatencyMaxMs  int32       `json:"latency_max_ms"`
+	Day            pgtype.Date `json:"day"`
+	ChecksOk       int32       `json:"checks_ok"`
+	ChecksFailed   int32       `json:"checks_failed"`
+	ChecksSkipped  int32       `json:"checks_skipped"`
+	ChecksAnswered int32       `json:"checks_answered"`
+	LatencySumMs   int64       `json:"latency_sum_ms"`
+	LatencyMaxMs   int32       `json:"latency_max_ms"`
+	MonitoredHours int32       `json:"monitored_hours"`
 }
 
 func (q *Queries) ListUptimeDaily(ctx context.Context, arg ListUptimeDailyParams) ([]ListUptimeDailyRow, error) {
@@ -322,8 +338,10 @@ func (q *Queries) ListUptimeDaily(ctx context.Context, arg ListUptimeDailyParams
 			&i.ChecksOk,
 			&i.ChecksFailed,
 			&i.ChecksSkipped,
+			&i.ChecksAnswered,
 			&i.LatencySumMs,
 			&i.LatencyMaxMs,
+			&i.MonitoredHours,
 		); err != nil {
 			return nil, err
 		}
@@ -336,7 +354,7 @@ func (q *Queries) ListUptimeDaily(ctx context.Context, arg ListUptimeDailyParams
 }
 
 const listUptimeHourly = `-- name: ListUptimeHourly :many
-SELECT hour, checks_ok, checks_failed, checks_skipped, latency_sum_ms, latency_max_ms
+SELECT hour, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms
 FROM environment_uptime_hourly
 WHERE environment_id = $1 AND hour >= $2::timestamp
 ORDER BY hour
@@ -348,12 +366,13 @@ type ListUptimeHourlyParams struct {
 }
 
 type ListUptimeHourlyRow struct {
-	Hour          pgtype.Timestamp `json:"hour"`
-	ChecksOk      int32            `json:"checks_ok"`
-	ChecksFailed  int32            `json:"checks_failed"`
-	ChecksSkipped int32            `json:"checks_skipped"`
-	LatencySumMs  int64            `json:"latency_sum_ms"`
-	LatencyMaxMs  int32            `json:"latency_max_ms"`
+	Hour           pgtype.Timestamp `json:"hour"`
+	ChecksOk       int32            `json:"checks_ok"`
+	ChecksFailed   int32            `json:"checks_failed"`
+	ChecksSkipped  int32            `json:"checks_skipped"`
+	ChecksAnswered int32            `json:"checks_answered"`
+	LatencySumMs   int64            `json:"latency_sum_ms"`
+	LatencyMaxMs   int32            `json:"latency_max_ms"`
 }
 
 func (q *Queries) ListUptimeHourly(ctx context.Context, arg ListUptimeHourlyParams) ([]ListUptimeHourlyRow, error) {
@@ -370,6 +389,7 @@ func (q *Queries) ListUptimeHourly(ctx context.Context, arg ListUptimeHourlyPara
 			&i.ChecksOk,
 			&i.ChecksFailed,
 			&i.ChecksSkipped,
+			&i.ChecksAnswered,
 			&i.LatencySumMs,
 			&i.LatencyMaxMs,
 		); err != nil {
@@ -389,13 +409,11 @@ FROM environment_uptime_incident
 WHERE environment_id = $1
   AND (resolved_at IS NULL OR resolved_at >= $2::timestamp)
 ORDER BY started_at DESC
-LIMIT $3
 `
 
 type ListUptimeIncidentsParams struct {
 	EnvironmentID int32            `json:"environment_id"`
 	Since         pgtype.Timestamp `json:"since"`
-	MaxRows       int32            `json:"max_rows"`
 }
 
 type ListUptimeIncidentsRow struct {
@@ -406,9 +424,10 @@ type ListUptimeIncidentsRow struct {
 	Error      *string          `json:"error"`
 }
 
-// Incidents that were open at any time since the given moment, newest first.
+// Every incident that was open at any time since the given moment, newest
+// first. Downtime is computed from all of them; the page lists only some.
 func (q *Queries) ListUptimeIncidents(ctx context.Context, arg ListUptimeIncidentsParams) ([]ListUptimeIncidentsRow, error) {
-	rows, err := q.db.Query(ctx, listUptimeIncidents, arg.EnvironmentID, arg.Since, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listUptimeIncidents, arg.EnvironmentID, arg.Since)
 	if err != nil {
 		return nil, err
 	}

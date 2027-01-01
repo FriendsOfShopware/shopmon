@@ -1535,6 +1535,11 @@
     "reason": "Reason",
     "ongoing": "Ongoing, {duration}",
     "avgLatencyLegend": "Average response time per hour",
-    "failedHourLegend": "Hour with failed checks"
+    "failedHourLegend": "Hour with failed checks",
+    "loadFailed": "The uptime history could not be loaded.",
+    "paused": "Checks paused",
+    "pausedHint": "Uptime checks are switched off on this instance. The history ends at the last check.",
+    "incidentsShown": "Showing the newest {shown} of {total} outages.",
+    "openUptime": "Uptime checks already run while the first refresh is pending."
   }
 }

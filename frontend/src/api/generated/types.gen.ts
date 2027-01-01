@@ -1017,7 +1017,9 @@ export type EnvironmentUptimeHistory = {
     availability30d: number | null;
     availability90d: number | null;
     days: Array<UptimeDay>;
+    enabled: boolean;
     hours: Array<UptimeHour>;
+    incidentCount: number;
     incidents: Array<UptimeIncident>;
 };
 

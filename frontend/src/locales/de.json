@@ -1535,6 +1535,11 @@
     "reason": "Grund",
     "ongoing": "Läuft seit {duration}",
     "avgLatencyLegend": "Durchschnittliche Antwortzeit pro Stunde",
+    "loadFailed": "Der Uptime-Verlauf konnte nicht geladen werden.",
+    "paused": "Prüfungen pausiert",
+    "pausedHint": "Uptime-Prüfungen sind auf dieser Instanz ausgeschaltet. Der Verlauf endet mit der letzten Prüfung.",
+    "incidentsShown": "Die neuesten {shown} von {total} Ausfällen.",
+    "openUptime": "Uptime-Prüfungen laufen schon, während die erste Aktualisierung aussteht.",
     "failedHourLegend": "Stunde mit fehlgeschlagenen Prüfungen"
   }
 }

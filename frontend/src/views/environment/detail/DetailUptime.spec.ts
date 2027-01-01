@@ -68,6 +68,8 @@ function history(overrides: Record<string, unknown> = {}) {
           error: "timeout",
         },
       ],
+      incidentCount: 2,
+      enabled: true,
       ...overrides,
     },
   };
@@ -124,5 +126,42 @@ describe("DetailUptime", () => {
     const wrapper = await mountView();
     await wrapper.findAll('[data-test="uptime-day"]')[50]!.trigger("mouseenter");
     expect(wrapper.get('[role="tooltip"]').text()).toContain("98%");
+  });
+
+  it("shows the UTC date of a day in every time zone", async () => {
+    getEnvironmentUptimeHistory.mockResolvedValue(
+      history({
+        days: days(90, () => 1).map((d, i) => (i === 50 ? { ...d, date: "2027-01-10" } : d)),
+      }),
+    );
+    const wrapper = await mountView();
+    await wrapper.findAll('[data-test="uptime-day"]')[50]!.trigger("mouseenter");
+    expect(wrapper.get('[role="tooltip"]').text()).toContain("10.01.2027");
+  });
+
+  it("offers a retry when the request fails", async () => {
+    getEnvironmentUptimeHistory.mockResolvedValueOnce({ data: undefined, error: { status: 500 } });
+    const wrapper = await mountView();
+    expect(wrapper.find('[data-test="uptime-load-failed"]').exists()).toBe(true);
+
+    await wrapper.get('[data-test="uptime-load-failed"] button').trigger("click");
+    await flushPromises();
+    expect(getEnvironmentUptimeHistory).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[data-test="uptime-load-failed"]').exists()).toBe(false);
+    expect(wrapper.findAll('[data-test="uptime-day"]')).toHaveLength(90);
+  });
+
+  it("counts every outage even when only the newest are listed", async () => {
+    getEnvironmentUptimeHistory.mockResolvedValue(history({ incidentCount: 140 }));
+    const wrapper = await mountView();
+    expect(wrapper.get('[data-test="uptime-incident-count"]').text()).toBe("140");
+    expect(wrapper.find('[data-test="uptime-incidents-shown"]').exists()).toBe(true);
+  });
+
+  it("says when checks are switched off", async () => {
+    getEnvironmentUptimeHistory.mockResolvedValue(history({ enabled: false }));
+    const wrapper = await mountView();
+    expect(wrapper.find('[data-test="uptime-paused"]').exists()).toBe(true);
+    expect(wrapper.get('[data-test="uptime-current"]').text()).not.toContain("120");
   });
 });

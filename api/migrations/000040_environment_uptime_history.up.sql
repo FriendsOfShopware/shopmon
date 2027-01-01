@@ -9,7 +9,8 @@ CREATE TABLE "environment_uptime_hourly" (
   "checks_ok" integer NOT NULL DEFAULT 0,
   "checks_failed" integer NOT NULL DEFAULT 0,
   "checks_skipped" integer NOT NULL DEFAULT 0,
-  -- Latency of the checks that answered.
+  -- Checks that got an HTTP response, successful or not, and their latency.
+  "checks_answered" integer NOT NULL DEFAULT 0,
   "latency_sum_ms" bigint NOT NULL DEFAULT 0,
   "latency_max_ms" integer NOT NULL DEFAULT 0,
   PRIMARY KEY ("environment_id", "hour")
@@ -21,8 +22,13 @@ CREATE TABLE "environment_uptime_daily" (
   "checks_ok" integer NOT NULL DEFAULT 0,
   "checks_failed" integer NOT NULL DEFAULT 0,
   "checks_skipped" integer NOT NULL DEFAULT 0,
+  "checks_answered" integer NOT NULL DEFAULT 0,
   "latency_sum_ms" bigint NOT NULL DEFAULT 0,
   "latency_max_ms" integer NOT NULL DEFAULT 0,
+  -- Hours of the day with at least one conclusive check: the time that was
+  -- actually monitored, so a day that started monitoring at 23:00 is not
+  -- counted as 23 hours up.
+  "monitored_hours" integer NOT NULL DEFAULT 0,
   PRIMARY KEY ("environment_id", "day")
 );
 
