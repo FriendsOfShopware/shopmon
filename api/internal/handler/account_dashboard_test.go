@@ -116,7 +116,7 @@ func TestGetAccountDashboard(t *testing.T) {
 		{"today", "check", "installer.web", []int{envB}},
 		{"soon", "check", "frosh.phpOutdated", []int{envA, envB}},
 		{"soon", "tasks", "", []int{envA}},
-		{"later", "extensionUpdates", "", []int{}},
+		{"later", "extensionUpdates", "", []int{envA, envB}},
 	}, got)
 
 	assert.Equal(t, "2026-02-01", dashboard.Tasks[0].Since.Format("2006-01-02"))
@@ -125,7 +125,7 @@ func TestGetAccountDashboard(t *testing.T) {
 	require.Len(t, update.Advisories, 2)
 	assert.Equal(t, "CVE-2", update.Advisories[0].Id, "worst first")
 	assert.Empty(t, dashboard.Tasks[4].Params)
-	assert.Equal(t, 1, dashboard.Tasks[6].Count)
+	assert.Equal(t, []string{"Outdated"}, dashboard.Tasks[6].Extensions)
 }
 
 func TestGetAccountDashboard_Empty(t *testing.T) {

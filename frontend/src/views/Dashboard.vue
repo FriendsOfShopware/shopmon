@@ -248,6 +248,10 @@ const current = computed(() =>
     : null,
 );
 
+// What the page really shows: an address can name a dashboard that is gone or
+// could not be loaded. Until the list is there, trust the address.
+const shownId = computed(() => current.value?.id ?? requestedId.value);
+
 const changelogs = ref<AccountChangelog[]>([]);
 const dashboard = ref<AccountDashboard | null>(null);
 const dashboardFailed = ref(false);
@@ -276,7 +280,13 @@ async function loadDashboards() {
       if (generation === listGeneration) dashboardList.value = list;
     },
   );
-  if (generation !== listGeneration) return;
+  if (generation !== listGeneration) {
+    // This answer may predate a change made meanwhile; keep the newer list cached.
+    if (activeOrganizationId.value === organizationId && dashboardList.value) {
+      writeCache(orgCacheKey("dashboards"), dashboardList.value);
+    }
+    return;
+  }
   // Without the list, the standard layout still shows everything.
   if (!data) dashboardList.value ??= fallback;
   // A bookmarked dashboard that is gone, or one of another organization.
@@ -286,9 +296,7 @@ async function loadDashboards() {
 }
 
 function dashboardQuery() {
-  return requestedId.value === DEFAULT_DASHBOARD_ID
-    ? undefined
-    : { dashboardId: requestedId.value };
+  return shownId.value === DEFAULT_DASHBOARD_ID ? undefined : { dashboardId: shownId.value };
 }
 
 function loadWidgets() {
@@ -297,7 +305,7 @@ function loadWidgets() {
   changelogs.value = [];
   // Cached answers show at once; the server's answers replace them.
   void cachedLoad(
-    orgCacheKey(`dashboard-changelogs:${requestedId.value}`),
+    orgCacheKey(`dashboard-changelogs:${shownId.value}`),
     () => getAccountChangelogs({ query: dashboardQuery() }),
     (data) => {
       if (generation === loadGeneration) changelogs.value = data;
@@ -310,7 +318,7 @@ async function loadDashboard() {
   const generation = loadGeneration;
   dashboardFailed.value = false;
   const data = await cachedLoad(
-    orgCacheKey(`dashboard:${requestedId.value}`),
+    orgCacheKey(`dashboard:${shownId.value}`),
     () => getAccountDashboard({ query: dashboardQuery() }),
     (data) => {
       if (generation === loadGeneration) dashboard.value = data;
@@ -391,18 +399,21 @@ function startEditing(source: Dashboard | null) {
 
 async function save() {
   if (!draft.value) return;
-  const { id, ...body } = draft.value;
+  const { id, ...fields } = draft.value;
+  const body = { ...fields, name: fields.name.trim() };
   await change(async (orgId) => {
     if (id) {
       requireMutation(
         await updateDashboard({ path: { orgId, dashboardId: id }, body }),
         t("dashboard.saveFailed"),
       );
-      return id;
+      const saved = { id, ...body };
+      return { id, apply: (list) => list.map((item) => (item.id === id ? saved : item)) };
     }
     const result = await createDashboard({ path: { orgId }, body });
     requireMutation(result, t("dashboard.saveFailed"));
-    return result.data!.id;
+    const created = { id: result.data!.id, ...body };
+    return { id: created.id, apply: (list) => [...list, created] };
   });
 }
 
@@ -414,39 +425,55 @@ async function remove() {
       await deleteDashboard({ path: { orgId, dashboardId: id } }),
       t("dashboard.saveFailed"),
     );
-    return DEFAULT_DASHBOARD_ID;
+    return {
+      id: DEFAULT_DASHBOARD_ID,
+      apply: (list) =>
+        id === DEFAULT_DASHBOARD_ID
+          ? list.map((item) => (item.id === id ? defaultDashboard() : item))
+          : list.filter((item) => item.id !== id),
+    };
   });
 }
 
-// Runs a change, then shows the dashboard whose id it returns.
-async function change(run: (organizationId: string) => Promise<string>) {
+interface DashboardChange {
+  /** Dashboard to show afterwards. */
+  id: string;
+  /** Repeats the change on the local list, so no second request can fail. */
+  apply: (dashboards: Dashboard[]) => Dashboard[];
+}
+
+async function change(run: (organizationId: string) => Promise<DashboardChange>) {
   const organizationId = activeOrganizationId.value;
   if (!organizationId || saving.value) return;
+  const edited = draft.value;
+  const visit = [route.name, requestedId.value].join();
   saving.value = true;
   saveError.value = "";
   try {
-    const id = await run(organizationId);
-    const { data } = await listDashboards({ path: { orgId: organizationId } });
-    if (activeOrganizationId.value !== organizationId) return;
+    const { id, apply } = await run(organizationId);
+    if (activeOrganizationId.value !== organizationId || !dashboardList.value) return;
+    const shownBefore = shownId.value;
     listGeneration++;
-    if (data) {
-      dashboardList.value = data;
-      writeCache(orgCacheKey("dashboards"), data);
-    }
+    dashboardList.value = { ...dashboardList.value, dashboards: apply(dashboards.value) };
+    writeCache(orgCacheKey("dashboards"), dashboardList.value);
+    // Don't pull people back who went elsewhere in the meantime.
+    if ([route.name, requestedId.value].join() !== visit) return;
     draft.value = null;
     window.scrollTo({ top: 0 });
     // The shops may have changed under the same id.
-    if (id === requestedId.value) loadWidgets();
-    else await router.push(dashboardLink(id));
+    if (id === shownBefore) loadWidgets();
+    if (id !== requestedId.value) await router.push(dashboardLink(id));
   } catch (error) {
-    saveError.value = error instanceof Error ? error.message : t("dashboard.saveFailed");
+    if (draft.value === edited) {
+      saveError.value = error instanceof Error ? error.message : t("dashboard.saveFailed");
+    }
   } finally {
     saving.value = false;
     confirmingRemoval.value = false;
   }
 }
 
-watch(requestedId, () => {
+watch(shownId, () => {
   // Leaving the page also clears the address.
   if (route.name !== "account.dashboard") return;
   draft.value = null;

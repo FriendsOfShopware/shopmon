@@ -689,9 +689,9 @@
       "connection": "Verbindung von Shopmon zum Shop wiederherstellen",
       "shopwareUpdate": "Shopware {line} auf {version} oder neuer aktualisieren",
       "shopwareUpgrade": "Von Shopware {line} auf eine neuere Version wechseln",
-      "securityPluginInstall": "Shopware Security Plugin {version} oder neuer installieren",
-      "securityPluginUpdate": "Shopware Security Plugin auf {version} oder neuer aktualisieren",
-      "packageUpdate": "{package} aktualisieren",
+      "securityPluginInstall": "Shopware Security Plugin {version} oder neuer für Shopware {subject} installieren und aktivieren",
+      "securityPluginUpdate": "Shopware Security Plugin für Shopware {subject} auf {version} oder neuer aktualisieren",
+      "packageUpdate": "{subject} aktualisieren",
       "tasks": "Überfällige geplante Aufgaben wieder zum Laufen bringen",
       "accounts": "Kontoänderungen prüfen",
       "extensionUpdates": "{count} Erweiterung aktualisieren | {count} Erweiterungen aktualisieren"

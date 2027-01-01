@@ -118,6 +118,8 @@ func (s *Service) Create(ctx context.Context, userID, organizationID string, das
 	if err != nil {
 		return "", fmt.Errorf("count dashboards: %w", err)
 	}
+	// The built-in dashboard does not count: it only has a row once it changed.
+	existing = slices.DeleteFunc(existing, func(d Dashboard) bool { return d.ID == DefaultID })
 	if len(existing) >= maxDashboards {
 		return "", ErrTooMany
 	}

@@ -104,7 +104,7 @@ function task(overrides: Partial<DashboardTask>): DashboardTask {
     targetVersion: null,
     advisories: [],
     environmentIds: [1, 2],
-    count: 0,
+    extensions: [],
     since: null,
     checkId: "",
     message: "",
@@ -136,7 +136,7 @@ const mockDashboard = {
     ...["cacheWarning", "lockWarning", "incrementWarning"].map((key) =>
       task({ urgency: "later", checkId: `frosh.${key}`, messageKey: `check.frosh.${key}` }),
     ),
-    task({ urgency: "later", kind: "extensionUpdates", environmentIds: [], count: 3 }),
+    task({ urgency: "later", kind: "extensionUpdates", extensions: ["A", "B", "C"] }),
   ],
 };
 
@@ -549,7 +549,8 @@ describe("Dashboard", () => {
     expect(wrapper.find("form").text()).toContain("Nope");
 
     vi.mocked(createDashboard).mockResolvedValueOnce(answer({ id: "customer" }));
-    mockDashboards(true, customer);
+    // No second request is needed to show the result.
+    vi.mocked(listDashboards).mockClear();
     await wrapper.find("form").trigger("submit");
     await flushPromises();
     expect(vi.mocked(createDashboard).mock.lastCall![0].body).toMatchObject({
@@ -559,7 +560,36 @@ describe("Dashboard", () => {
     });
     expect(mockRoute.query).toEqual({ dashboard: "customer" });
     expect(wrapper.find("[aria-current=page]").text()).toBe("Customer");
-    expect(wrapper.text()).not.toContain("Test Shop 1");
+    expect(wrapper.findAll("h3").map((h) => h.text())).not.toContain("Test Shop 1");
+    expect(vi.mocked(listDashboards)).not.toHaveBeenCalled();
     expect(vi.mocked(deleteDashboard)).not.toHaveBeenCalled();
+  });
+
+  it("does not pull people back who left while a save was running", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockDashboards(true, customer);
+    const wrapper = mountComponent();
+    await flushPromises();
+    await button(wrapper, "+ New dashboard")!.trigger("click");
+    await wrapper.find("form input[maxlength]").setValue("Other");
+    const pending = Promise.withResolvers<any>();
+    vi.mocked(createDashboard).mockReturnValueOnce(pending.promise);
+    await wrapper.find("form").trigger("submit");
+    mockRoute.query = { dashboard: "customer" };
+    await flushPromises();
+    pending.resolve(answer({ id: "other" }));
+    await flushPromises();
+    expect(mockRoute.query).toEqual({ dashboard: "customer" });
+    expect(wrapper.find("nav").text()).toContain("Other");
+  });
+
+  it("loads the widgets of the dashboard it shows when the address is unknown", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockRoute.query = { dashboard: "customer" };
+    vi.mocked(listDashboards).mockResolvedValue(answer(undefined, { message: "Down" }));
+    const wrapper = mountComponent();
+    await flushPromises();
+    expect(wrapper.text()).toContain("Test Shop 1");
+    expect(vi.mocked(getAccountDashboard)).toHaveBeenLastCalledWith({ query: undefined });
   });
 });

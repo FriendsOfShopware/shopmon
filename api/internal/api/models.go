@@ -402,7 +402,7 @@ type DashboardTask struct {
 	Kind    string `json:"kind" enum:"outage,connection,shopwareUpdate,securityPluginInstall,securityPluginUpdate,packageUpdate,check,tasks,accounts,extensionUpdates"`
 	Urgency string `json:"urgency" enum:"today,soon,later"`
 
-	// Subject What to update: a Shopware line such as "6.7", or a Composer package.
+	// Subject What to update: a Shopware line such as "6.7" (also for the security plugin), or a Composer package.
 	Subject string `json:"subject"`
 
 	// TargetVersion Lowest version that resolves every advisory of this task. Null when none is known.
@@ -410,8 +410,8 @@ type DashboardTask struct {
 	Advisories     []DashboardAdvisory `json:"advisories"`
 	EnvironmentIds []int               `json:"environmentIds"`
 
-	// Count Number of extensions, for extensionUpdates.
-	Count int `json:"count"`
+	// Extensions Technical names of the outdated extensions, for extensionUpdates.
+	Extensions []string `json:"extensions"`
 
 	// Since Start of the longest open outage.
 	Since *time.Time `json:"since"`

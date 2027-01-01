@@ -853,8 +853,8 @@ export type DashboardList = {
 export type DashboardTask = {
     advisories: Array<DashboardAdvisory>;
     checkId: string;
-    count: number;
     environmentIds: Array<number>;
+    extensions: Array<string>;
     kind: 'outage' | 'connection' | 'shopwareUpdate' | 'securityPluginInstall' | 'securityPluginUpdate' | 'packageUpdate' | 'check' | 'tasks' | 'accounts' | 'extensionUpdates';
     message: string;
     messageKey: string | null;

@@ -25,6 +25,7 @@ func TestUpdateTasksMergeAdvisoriesIntoUpdates(t *testing.T) {
 	pluginNewer := plugin
 	pluginNewer.EnvironmentID, pluginNewer.AdvisoryID, pluginNewer.PluginFixVersion = 2, "E", "4.0.10"
 	olderBranch := plugin
+	olderBranch.ShopwareVersion = "6.6.1.0"
 	olderBranch.EnvironmentID, olderBranch.PluginFixVersion = 3, "3.0.2"
 	dependency := advisoryRow(3, "F", "low", "6.6.1.0", `{}`)
 	dependency.PackageName = "twig/twig"
@@ -37,6 +38,8 @@ func TestUpdateTasksMergeAdvisoriesIntoUpdates(t *testing.T) {
 		pluginNewer,
 		advisoryRow(3, "A", "medium", "6.6.1.0", patched),
 		advisoryRow(3, "C", "", "6.6.1.0", `{}`),
+		// Still affected on the version that is said to fix it.
+		advisoryRow(3, "G", "low", "6.6.10.18", patched),
 		olderBranch,
 		dependency,
 	})
@@ -61,11 +64,11 @@ func TestUpdateTasksMergeAdvisoriesIntoUpdates(t *testing.T) {
 	assert.Equal(t, []summary{
 		// The highest patched version closes every advisory; worst one first.
 		{taskShopwareUpdate, "6.7", "6.7.10.1", urgencyToday, []int{1, 2}, []string{"B", "A"}},
-		{taskPluginUpdate, "", "4.0.10", urgencySoon, []int{1, 2}, []string{"D", "E"}},
+		{taskPluginUpdate, "6.7", "4.0.10", urgencySoon, []int{1, 2}, []string{"D", "E"}},
 		{taskShopwareUpdate, "6.6", "6.6.10.18", urgencySoon, []int{3}, []string{"A"}},
 		// Without a known fix the task must not claim that 6.6.10.18 closes it.
-		{taskShopwareUpdate, "6.6", "", urgencySoon, []int{3}, []string{"C"}},
-		{taskPluginUpdate, "", "3.0.2", urgencySoon, []int{3}, []string{"D"}},
+		{taskShopwareUpdate, "6.6", "", urgencySoon, []int{3}, []string{"G", "C"}},
+		{taskPluginUpdate, "6.6", "3.0.2", urgencySoon, []int{3}, []string{"D"}},
 		{taskPackageUpdate, "twig/twig", "", urgencySoon, []int{3}, []string{"F"}},
 	}, got)
 }

@@ -21,93 +21,87 @@
         </p>
         <ul v-else class="-mx-2 divide-y">
           <li v-for="row in group.rows" :key="row.key">
-            <RouterLink
-              v-if="row.task.kind === 'extensionUpdates'"
-              :to="{ name: 'account.extension.list' }"
+            <button
+              type="button"
               :class="ROW_CLASSES"
+              :aria-expanded="expanded.has(row.key)"
+              @click="toggle(row.key)"
             >
               <component
                 :is="row.icon"
                 class="mt-0.5 size-4 shrink-0"
                 :class="URGENCY_CLASSES[group.urgency]"
               />
-              <span class="min-w-0 flex-1 font-medium">{{ row.title }}</span>
-              <icon-fa6-solid:chevron-right class="mt-1 size-2.5 shrink-0 text-muted-foreground" />
-            </RouterLink>
-            <template v-else>
-              <button
-                type="button"
-                :class="ROW_CLASSES"
-                :aria-expanded="expanded.has(row.key)"
-                @click="toggle(row.key)"
-              >
-                <component
-                  :is="row.icon"
-                  class="mt-0.5 size-4 shrink-0"
-                  :class="URGENCY_CLASSES[group.urgency]"
-                />
-                <span class="min-w-0 flex-1">
-                  <span class="block font-medium">{{ row.title }}</span>
-                  <span v-if="row.benefit" class="block text-xs text-muted-foreground">{{
-                    row.benefit
-                  }}</span>
-                </span>
-                <span class="max-w-40 shrink-0 truncate text-xs leading-5 text-muted-foreground">{{
-                  row.where
+              <span class="min-w-0 flex-1">
+                <span class="block font-medium">{{ row.title }}</span>
+                <span v-if="row.benefit" class="block text-xs text-muted-foreground">{{
+                  row.benefit
                 }}</span>
-                <icon-fa6-solid:chevron-right
-                  class="mt-1 size-2.5 shrink-0 text-muted-foreground transition-transform"
-                  :class="{ 'rotate-90': expanded.has(row.key) }"
-                />
-              </button>
-              <div v-if="expanded.has(row.key)" class="space-y-3 px-2 pb-3 pl-9 text-sm">
-                <p v-if="row.explanation" class="text-muted-foreground">{{ row.explanation }}</p>
-                <ul v-if="row.task.advisories.length > 0" class="space-y-1">
-                  <li
-                    v-for="advisory in row.task.advisories.slice(0, MAX_ADVISORIES)"
-                    :key="advisory.id"
-                  >
-                    <RouterLink
-                      :to="{ name: 'account.advisories.detail', params: { id: advisory.id } }"
-                      class="flex items-center gap-2 hover:text-primary"
-                    >
-                      <span class="flex w-18 shrink-0"
-                        ><SeverityBadge :severity="advisory.severity"
-                      /></span>
-                      <span class="min-w-0 truncate" :title="advisory.title">{{
-                        advisory.title
-                      }}</span>
-                    </RouterLink>
-                  </li>
-                  <li
-                    v-if="row.task.advisories.length > MAX_ADVISORIES"
-                    class="text-xs text-muted-foreground"
-                  >
-                    {{
-                      $t("dashboard.moreAdvisories", {
-                        count: row.task.advisories.length - MAX_ADVISORIES,
-                      })
-                    }}
-                  </li>
-                </ul>
-                <div class="flex flex-wrap gap-1.5">
+              </span>
+              <span class="max-w-40 shrink-0 truncate text-xs leading-5 text-muted-foreground">{{
+                row.where
+              }}</span>
+              <icon-fa6-solid:chevron-right
+                class="mt-1 size-2.5 shrink-0 text-muted-foreground transition-transform"
+                :class="{ 'rotate-90': expanded.has(row.key) }"
+              />
+            </button>
+            <div v-if="expanded.has(row.key)" class="space-y-3 px-2 pb-3 pl-9 text-sm">
+              <p v-if="row.explanation" class="text-muted-foreground">{{ row.explanation }}</p>
+              <ul v-if="row.task.advisories.length > 0" class="space-y-1">
+                <li
+                  v-for="advisory in row.task.advisories.slice(0, MAX_ADVISORIES)"
+                  :key="advisory.id"
+                >
                   <RouterLink
-                    v-for="environment in row.environments.slice(0, MAX_SHOPS)"
-                    :key="environment.id"
-                    :to="environmentLink(row.task.kind, environment.id)"
-                    class="rounded-md border px-2 py-0.5 text-xs transition-colors hover:border-primary/30 hover:text-primary"
-                    >{{ environment.label }}</RouterLink
+                    :to="{ name: 'account.advisories.detail', params: { id: advisory.id } }"
+                    class="flex items-center gap-2 hover:text-primary"
                   >
-                  <span
-                    v-if="row.environments.length > MAX_SHOPS"
-                    class="px-2 py-0.5 text-xs text-muted-foreground"
-                    >{{
-                      $t("dashboard.moreShops", { count: row.environments.length - MAX_SHOPS })
-                    }}</span
-                  >
-                </div>
+                    <span class="flex w-18 shrink-0"
+                      ><SeverityBadge :severity="advisory.severity"
+                    /></span>
+                    <span class="min-w-0 truncate" :title="advisory.title">{{
+                      advisory.title
+                    }}</span>
+                  </RouterLink>
+                </li>
+                <li
+                  v-if="row.task.advisories.length > MAX_ADVISORIES"
+                  class="text-xs text-muted-foreground"
+                >
+                  {{
+                    $t("dashboard.moreAdvisories", {
+                      count: row.task.advisories.length - MAX_ADVISORIES,
+                    })
+                  }}
+                </li>
+              </ul>
+              <p v-if="row.task.extensions.length > 0" class="flex flex-wrap gap-x-3 gap-y-1">
+                <RouterLink
+                  v-for="name in row.task.extensions"
+                  :key="name"
+                  :to="{ name: 'account.extension.detail', params: { name } }"
+                  class="hover:text-primary"
+                  >{{ name }}</RouterLink
+                >
+              </p>
+              <div class="flex flex-wrap gap-1.5">
+                <RouterLink
+                  v-for="environment in row.environments.slice(0, MAX_SHOPS)"
+                  :key="environment.id"
+                  :to="environmentLink(row.task.kind, environment.id)"
+                  class="rounded-md border px-2 py-0.5 text-xs transition-colors hover:border-primary/30 hover:text-primary"
+                  >{{ environment.label }}</RouterLink
+                >
+                <span
+                  v-if="row.environments.length > MAX_SHOPS"
+                  class="px-2 py-0.5 text-xs text-muted-foreground"
+                  >{{
+                    $t("dashboard.moreShops", { count: row.environments.length - MAX_SHOPS })
+                  }}</span
+                >
               </div>
-            </template>
+            </div>
           </li>
         </ul>
         <Button
@@ -246,13 +240,17 @@ function title(task: DashboardTask): string {
     case "check":
       return checkAction(task) ?? checkMessage(task);
     case "extensionUpdates":
-      return t("dashboard.task.extensionUpdates", { count: task.count }, task.count);
+      return t(
+        "dashboard.task.extensionUpdates",
+        { count: task.extensions.length },
+        task.extensions.length,
+      );
     case "shopwareUpdate":
       return version
         ? t("dashboard.task.shopwareUpdate", { line: task.subject, version })
         : t("dashboard.task.shopwareUpgrade", { line: task.subject });
     default:
-      return t(`dashboard.task.${task.kind}`, { version, package: task.subject });
+      return t(`dashboard.task.${task.kind}`, { version, subject: task.subject });
   }
 }
 
@@ -282,7 +280,12 @@ function explanation(task: DashboardTask): string {
 }
 
 function environmentLink(kind: DashboardTask["kind"], environmentId: number) {
-  const section = kind === "tasks" || kind === "accounts" ? kind : "checks";
+  const section =
+    kind === "extensionUpdates"
+      ? "extensions"
+      : kind === "tasks" || kind === "accounts"
+        ? kind
+        : "checks";
   const name =
     kind === "outage" || kind === "connection"
       ? "account.environments.detail"

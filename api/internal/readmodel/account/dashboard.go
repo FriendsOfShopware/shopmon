@@ -81,9 +81,7 @@ func (s *Service) Dashboard(ctx context.Context, userID string, activeOrgID, das
 		}
 		result.Tasks = append(result.Tasks, task)
 	}
-	if count := countOutdated(extensions); count > 0 {
-		task := newTask(taskExtensionUpdates, urgencyLater)
-		task.Count = count
+	if task := extensionTask(extensions); len(task.Extensions) > 0 {
 		result.Tasks = append(result.Tasks, task)
 	}
 	slices.SortStableFunc(result.Tasks, compareTasks)
@@ -93,7 +91,7 @@ func (s *Service) Dashboard(ctx context.Context, userID string, activeOrgID, das
 func newTask(kind, urgency string) api.DashboardTask {
 	return api.DashboardTask{
 		Kind: kind, Urgency: urgency,
-		Advisories: []api.DashboardAdvisory{}, EnvironmentIds: []int{}, Params: map[string]any{},
+		Advisories: []api.DashboardAdvisory{}, EnvironmentIds: []int{}, Extensions: []string{}, Params: map[string]any{},
 	}
 }
 
@@ -148,8 +146,8 @@ func outageTasks(rows []queries.ListDashboardOutagesRow) []api.DashboardTask {
 // release lines need different versions and stay apart.
 func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask, error) {
 	type key struct {
-		kind, subject, line string
-		known               bool
+		kind, subject string
+		known         bool
 	}
 	groups := make(map[key]*api.DashboardTask)
 	var order []key
@@ -165,7 +163,8 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 				k.kind = taskPluginUpdate
 			}
 			target = row.PluginFixVersion
-			k.line, _, _ = strings.Cut(target, ".")
+			// Each line has its own plugin branch, whose fixes the others lack.
+			k.subject = shopwareLine(row.ShopwareVersion)
 		default:
 			k.kind, k.subject = taskShopwareUpdate, shopwareLine(row.ShopwareVersion)
 			var patched map[string]string
@@ -173,6 +172,10 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 				return nil, fmt.Errorf("decode patched versions of %s: %w", row.AdvisoryID, err)
 			}
 			target = patched[k.subject]
+			// Affected although it has that version: it is not the fix.
+			if target != "" && version.Compare(row.ShopwareVersion, target) >= 0 {
+				target = ""
+			}
 		}
 		k.known = target != ""
 
@@ -249,12 +252,18 @@ func checkUrgency(checkID string, isRed bool) string {
 	}
 }
 
-func countOutdated(rows []queries.ListDashboardExtensionVersionsRow) int {
-	outdated := make(map[string]struct{})
+// extensionTask expects the rows ordered by environment.
+func extensionTask(rows []queries.ListDashboardExtensionVersionsRow) api.DashboardTask {
+	task := newTask(taskExtensionUpdates, urgencyLater)
 	for _, row := range rows {
-		if version.IsNewer(row.Version, row.LatestVersion) {
-			outdated[row.Name] = struct{}{}
+		if !version.IsNewer(row.Version, row.LatestVersion) {
+			continue
 		}
+		task.Extensions = append(task.Extensions, row.Name)
+		task.EnvironmentIds = append(task.EnvironmentIds, int(row.EnvironmentID))
 	}
-	return len(outdated)
+	slices.Sort(task.Extensions)
+	task.Extensions = slices.Compact(task.Extensions)
+	task.EnvironmentIds = slices.Compact(task.EnvironmentIds)
+	return task
 }

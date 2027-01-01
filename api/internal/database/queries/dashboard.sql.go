@@ -192,25 +192,28 @@ func (q *Queries) ListDashboardChecks(ctx context.Context, arg ListDashboardChec
 }
 
 const listDashboardExtensionVersions = `-- name: ListDashboardExtensionVersions :many
-SELECT ese.extension_name AS name, ese.version, ese.latest_version::text AS latest_version
-FROM environment_store_extension ese
-JOIN environment e ON e.id = ese.environment_id
-JOIN member m ON m.organization_id = e.organization_id
-WHERE m.user_id = $1 AND e.organization_id = $2
+SELECT e.id AS environment_id, x.extension_name AS name, x.version, x.latest_version::text AS latest_version
+FROM shop s
+JOIN member m ON m.organization_id = s.organization_id
+JOIN environment e ON e.id = s.default_environment_id
+JOIN environment_store_extension x ON x.environment_id = e.id
+WHERE m.user_id = $1 AND s.organization_id = $2
   AND ($3::text IS NULL OR EXISTS (
-    SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = e.organization_id
-      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = e.shop_id))))
-  AND ese.installed AND ese.latest_version <> ese.version
+    SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = s.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
+  AND x.installed AND x.latest_version <> x.version
 UNION
-SELECT ee.name, ee.version, ee.latest_version::text
-FROM environment_extension ee
-JOIN environment e ON e.id = ee.environment_id
-JOIN member m ON m.organization_id = e.organization_id
-WHERE m.user_id = $1 AND e.organization_id = $2
+SELECT e.id AS environment_id, x.name AS name, x.version, x.latest_version::text AS latest_version
+FROM shop s
+JOIN member m ON m.organization_id = s.organization_id
+JOIN environment e ON e.id = s.default_environment_id
+JOIN environment_extension x ON x.environment_id = e.id
+WHERE m.user_id = $1 AND s.organization_id = $2
   AND ($3::text IS NULL OR EXISTS (
-    SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = e.organization_id
-      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = e.shop_id))))
-  AND ee.installed AND ee.latest_version <> ee.version
+    SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = s.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
+  AND x.installed AND x.latest_version <> x.version
+ORDER BY environment_id, name
 `
 
 type ListDashboardExtensionVersionsParams struct {
@@ -220,13 +223,13 @@ type ListDashboardExtensionVersionsParams struct {
 }
 
 type ListDashboardExtensionVersionsRow struct {
+	EnvironmentID int32  `json:"environment_id"`
 	Name          string `json:"name"`
 	Version       string `json:"version"`
 	LatestVersion string `json:"latest_version"`
 }
 
-// Version pairs that may be updates; the caller compares them. Covers every
-// environment, like the extension list the count links to.
+// Version pairs that may be updates; the caller compares them.
 func (q *Queries) ListDashboardExtensionVersions(ctx context.Context, arg ListDashboardExtensionVersionsParams) ([]ListDashboardExtensionVersionsRow, error) {
 	rows, err := q.db.Query(ctx, listDashboardExtensionVersions, arg.UserID, arg.OrganizationID, arg.DashboardID)
 	if err != nil {
@@ -236,7 +239,12 @@ func (q *Queries) ListDashboardExtensionVersions(ctx context.Context, arg ListDa
 	items := []ListDashboardExtensionVersionsRow{}
 	for rows.Next() {
 		var i ListDashboardExtensionVersionsRow
-		if err := rows.Scan(&i.Name, &i.Version, &i.LatestVersion); err != nil {
+		if err := rows.Scan(
+			&i.EnvironmentID,
+			&i.Name,
+			&i.Version,
+			&i.LatestVersion,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

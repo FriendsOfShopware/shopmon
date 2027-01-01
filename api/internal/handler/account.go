@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/friendsofshopware/shopmon/api/internal/access"
 	"github.com/friendsofshopware/shopmon/api/internal/api"
+	"github.com/friendsofshopware/shopmon/api/internal/dashboard"
 	accountread "github.com/friendsofshopware/shopmon/api/internal/readmodel/account"
 )
 
@@ -163,12 +164,20 @@ func (h *Handler) GetAccountShops(ctx context.Context, _ *struct{}) (*getAccount
 	return &getAccountShopsOutput{Body: result}, nil
 }
 
+// filter is the dashboard to limit the shops to. The built-in one has them all.
+func (i *accountDashboardInput) filter() *string {
+	if i.DashboardID == dashboard.DefaultID {
+		return nil
+	}
+	return optionalStringQuery(i.DashboardID)
+}
+
 func (h *Handler) GetAccountDashboard(ctx context.Context, input *accountDashboardInput) (*getAccountDashboardOutput, error) {
 	user, err := h.requireUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.account.Dashboard(ctx, user.ID, activeOrganizationID(ctx), optionalStringQuery(input.DashboardID))
+	result, err := h.account.Dashboard(ctx, user.ID, activeOrganizationID(ctx), input.filter())
 	if err != nil {
 		return nil, h.writeAccountReadError(ctx, "get account dashboard", err)
 	}
@@ -180,7 +189,7 @@ func (h *Handler) GetAccountChangelogs(ctx context.Context, input *accountDashbo
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.account.Changelogs(ctx, user.ID, activeOrganizationID(ctx), optionalStringQuery(input.DashboardID))
+	result, err := h.account.Changelogs(ctx, user.ID, activeOrganizationID(ctx), input.filter())
 	if err != nil {
 		return nil, h.writeAccountReadError(ctx, "get account changelogs", err)
 	}

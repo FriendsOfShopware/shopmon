@@ -208,13 +208,14 @@ const emit = defineEmits<{ save: []; cancel: []; remove: [] }>();
 const search = ref("");
 // Shops chosen earlier come first, or they would be lost in a long list. The
 // order stays as it was on opening, so rows don't jump while being ticked.
-const orderedShops = [
-  ...props.shops.filter((shop) => draft.value.shopIds.includes(shop.id)),
-  ...props.shops.filter((shop) => !draft.value.shopIds.includes(shop.id)),
-];
+const initiallyChosen = new Set(draft.value.shopIds);
+const orderedShops = computed(() => [
+  ...props.shops.filter((shop) => initiallyChosen.has(shop.id)),
+  ...props.shops.filter((shop) => !initiallyChosen.has(shop.id)),
+]);
 const matchingShops = computed(() => {
   const term = search.value.trim().toLowerCase();
-  return orderedShops.filter((shop) => shop.name.toLowerCase().includes(term));
+  return orderedShops.value.filter((shop) => shop.name.toLowerCase().includes(term));
 });
 const unusedWidgets = computed(() =>
   WIDGET_TYPES.filter((type) => !draft.value.widgets.some((widget) => widget.type === type)),

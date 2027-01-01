@@ -104,6 +104,7 @@ func TestDashboards(t *testing.T) {
 		return data.Tasks[0].EnvironmentIds
 	}
 	assert.Equal(t, []int{envA, envB}, environments(member, ""))
+	assert.Equal(t, []int{envA, envB}, environments(member, "default"), "the id the list gives to all shops")
 	assert.Equal(t, []int{envA}, environments(member, created.Id))
 	assert.Empty(t, environments(member, "unknown"))
 	assert.Empty(t, environments(outsider, created.Id))
@@ -156,6 +157,14 @@ func TestDefaultDashboard(t *testing.T) {
 		assert.True(t, list.Dashboards[0].AllShops)
 		assert.Equal(t, request.Widgets, list.Dashboards[0].Widgets)
 	}
+
+	// Its saved layout does not use up one of the 50 dashboards.
+	_, err := env.Pool.Exec(t.Context(), `INSERT INTO dashboard (id, organization_id, name, all_shops, widgets)
+		SELECT 'd' || n, 'org-1', 'D', true, '[]' FROM generate_series(1, 49) n`)
+	require.NoError(t, err)
+	last := api.SaveDashboardRequest{Name: "Last", AllShops: true, ShopIds: []int{}, Widgets: []api.DashboardWidget{{Type: "shops", Width: "full"}}}
+	assert.Equal(t, 201, dashboardRequest(t, env, owner, "POST", dashboardsPath, last, nil))
+	assert.Equal(t, 400, dashboardRequest(t, env, owner, "POST", dashboardsPath, last, nil))
 
 	require.Equal(t, 204, dashboardRequest(t, env, owner, "DELETE", dashboardsPath+"/default", nil, nil))
 	var list api.DashboardList

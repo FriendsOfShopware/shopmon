@@ -689,9 +689,9 @@
       "connection": "Restore Shopmon's connection to the shop",
       "shopwareUpdate": "Update Shopware {line} to {version} or later",
       "shopwareUpgrade": "Upgrade from Shopware {line}",
-      "securityPluginInstall": "Install the Shopware Security Plugin {version} or later",
-      "securityPluginUpdate": "Update the Shopware Security Plugin to {version} or later",
-      "packageUpdate": "Update {package}",
+      "securityPluginInstall": "Install and activate the Shopware Security Plugin {version} or later for Shopware {subject}",
+      "securityPluginUpdate": "Update the Shopware Security Plugin for Shopware {subject} to {version} or later",
+      "packageUpdate": "Update {subject}",
       "tasks": "Get overdue scheduled tasks running",
       "accounts": "Review account changes",
       "extensionUpdates": "Update {count} extension | Update {count} extensions"
