@@ -104,7 +104,8 @@ func TestGetEnvironment_Uptime(t *testing.T) {
 	shopID := env.SeedShop(t, "org-1", "Test Shop")
 	environmentID := env.SeedEnvironment(t, "org-1", shopID, "My Environment", "https://env.example.com")
 
-	checkedAt := time.Date(2027, 1, 4, 10, 0, 0, 0, time.UTC)
+	// Recent, or the monitor counts as paused (uptime.StaleAfter).
+	checkedAt := time.Now().UTC().Truncate(time.Second)
 	_, err := env.Pool.Exec(t.Context(), `
 		INSERT INTO environment_uptime (environment_id, status, consecutive_failures, next_check_at,
 		                                last_checked_at, last_status_code, last_latency_ms, last_error, status_changed_at)
