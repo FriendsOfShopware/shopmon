@@ -46,11 +46,21 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { Button } from "@/components/ui/button";
+import { useAccountEnvironments } from "@/composables/useAccountEnvironments";
 import { useOnboarding } from "@/composables/useOnboarding";
 
 defineProps<{ empty: boolean }>();
 
-const { unfinished, forget } = useOnboarding();
+const { unfinished: remembered, forget } = useOnboarding();
+const { environments } = useAccountEnvironments();
+
+// The environment may have been deleted since.
+const unfinished = computed(() =>
+  environments.value.some((environment) => environment.id === remembered.value?.environmentId)
+    ? remembered.value
+    : null,
+);
 </script>

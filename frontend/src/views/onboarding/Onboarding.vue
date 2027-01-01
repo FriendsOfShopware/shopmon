@@ -42,7 +42,6 @@
 import { computed } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { Button } from "@/components/ui/button";
-import { useOnboarding } from "@/composables/useOnboarding";
 import { useSession } from "@/composables/useSession";
 import StepAlerts from "./StepAlerts.vue";
 import StepFirstCheck from "./StepFirstCheck.vue";
@@ -55,7 +54,6 @@ type Step = (typeof steps)[number];
 const route = useRoute();
 const router = useRouter();
 const { activeOrganizationId } = useSession();
-const { remember } = useOnboarding();
 
 const environmentId = computed(() => Number(route.query.environment) || 0);
 
@@ -68,11 +66,10 @@ const step = computed<Step>(() => {
 });
 const current = computed(() => steps.indexOf(step.value));
 
-async function onConnected(connected: { environmentId: number; name: string }) {
-  remember({ organizationId: activeOrganizationId.value!, ...connected });
+async function onConnected(connectedId: number) {
   await router.replace({
     name: "account.onboarding",
-    query: { environment: connected.environmentId },
+    query: { environment: connectedId },
   });
 }
 

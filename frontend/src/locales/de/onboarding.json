@@ -54,7 +54,8 @@
       "reads": "Liest Versionen, Erweiterungen, geplante Aufgaben, die Warteschlange, Logs und Administratorkonten.",
       "acts": "Leert den Cache oder startet eine geplante Aufgabe neu, nur wenn Sie darauf klicken.",
       "never": "Liest keine Bestellungen oder Kundendaten aus.",
-      "encrypted": "Der Sicherheitsschlüssel wird verschlüsselt gespeichert."
+      "encrypted": "Der Sicherheitsschlüssel wird verschlüsselt gespeichert.",
+      "unclearHint": "Shopmon hat keine eindeutige Antwort bekommen, der Shop könnte also gespeichert sein. Sehen Sie unter Meine Shops nach, bevor Sie es erneut versuchen."
     },
     "check": {
       "title": "Ihr Shop wird zum ersten Mal geprüft",
@@ -88,12 +89,15 @@
         "red": "Rot: Jetzt handeln, zum Beispiel bei einer Sicherheitslücke oder einem Ausfall."
       },
       "ignore": "Ein Punkt trifft bei Ihnen nicht zu? Ignorieren Sie ihn unter Prüfungen, dann zählt er nicht mehr.",
-      "schedule": "Shopmon wiederholt diese Prüfung jede Stunde."
+      "schedule": "Shopmon wiederholt diese Prüfung jede Stunde.",
+      "goneTitle": "Dieser Shop ist nicht verfügbar",
+      "gone": "Er wurde gelöscht, oder Sie haben keinen Zugriff mehr darauf.",
+      "toDashboard": "Zum Dashboard"
     },
     "alerts": {
       "title": "Probleme zuerst erfahren",
       "intro": "Shopmon benachrichtigt nur Personen, die einen Shop beobachten. Schalten Sie Meldungen ein, dann erfahren Sie zum Beispiel:",
-      "on": "Meldungen sind an. Sie gehen an {email} und an die Glocke oben.",
+      "on": "Meldungen sind an. Sie erhalten sie per E-Mail an {email} und in Shopmon, sofern Sie beides in den Einstellungen nicht ausgeschaltet haben.",
       "turnOn": "Meldungen einschalten",
       "finish": "Meinen Shop öffnen",
       "finishWithout": "Ohne Meldungen abschließen",

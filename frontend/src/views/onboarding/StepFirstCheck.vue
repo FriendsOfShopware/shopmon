@@ -32,6 +32,9 @@
       </AlertDescription>
     </Alert>
 
+    <!-- Deleted, or no longer theirs to see -->
+    <p v-else-if="state === 'gone'" class="text-sm">{{ $t("onboarding.check.gone") }}</p>
+
     <!-- What was found in their own shop -->
     <template v-else-if="environment">
       <dl class="grid grid-cols-3 divide-x overflow-hidden rounded-lg border text-center">
@@ -56,7 +59,12 @@
       </div>
     </template>
 
-    <Button :variant="state === 'done' ? 'default' : 'outline'" @click="$emit('next')">{{
+    <Button v-if="state === 'gone'" as-child>
+      <RouterLink :to="{ name: 'account.dashboard' }">{{
+        $t("onboarding.check.toDashboard")
+      }}</RouterLink>
+    </Button>
+    <Button v-else :variant="state === 'done' ? 'default' : 'outline'" @click="$emit('next')">{{
       state === "done" ? $t("onboarding.check.next") : $t("onboarding.check.nextWithoutWaiting")
     }}</Button>
 
@@ -112,10 +120,12 @@ const { error: showError } = useAlert();
 const environment = ref<EnvironmentDetail | null>(null);
 const slow = ref(false);
 const retrying = ref(false);
+const gone = ref(false);
 // A retry waits for a result newer than the failed one.
 const previousCheck = ref<string | null>(null);
 
-const state = computed<"waiting" | "failed" | "done">(() => {
+const state = computed<"waiting" | "gone" | "failed" | "done">(() => {
+  if (gone.value) return "gone";
   const checkedAt = environment.value?.lastScrapedAt;
   if (!checkedAt || checkedAt === previousCheck.value) return "waiting";
   return environment.value?.lastScrapedError ? "failed" : "done";
@@ -123,12 +133,14 @@ const state = computed<"waiting" | "failed" | "done">(() => {
 
 const problems = computed(() => (environment.value ? openChecks(environment.value) : []));
 const title = computed(() => {
+  if (state.value === "gone") return t("onboarding.check.goneTitle");
   if (state.value !== "done") return t("onboarding.check.title");
   return problems.value.length
     ? t("onboarding.check.foundTitle", { count: problems.value.length }, problems.value.length)
     : t("onboarding.check.healthyTitle");
 });
 const intro = computed(() => {
+  if (state.value === "gone") return "";
   if (state.value !== "done") return t("onboarding.check.intro");
   if (!problems.value.length) return t("onboarding.check.healthyIntro");
   // "Nothing has to be fixed right now" would contradict a red finding.
@@ -158,8 +170,14 @@ let startedAt = Date.now();
 
 async function poll() {
   try {
-    const { data } = await getEnvironment({ path: { environmentId: props.environmentId } });
+    const { data, response } = await getEnvironment({
+      path: { environmentId: props.environmentId },
+    });
     if (stopped) return;
+    if (response?.status === 403 || response?.status === 404) {
+      gone.value = true;
+      return;
+    }
     if (data) environment.value = data;
   } catch {
     // Offline for a moment: the next round tries again.

@@ -54,7 +54,8 @@
       "reads": "Reads versions, extensions, scheduled tasks, the queue, logs and administrator accounts.",
       "acts": "Clears the cache or restarts a scheduled task, only when you click it.",
       "never": "Does not read orders or customers.",
-      "encrypted": "The secret key is stored encrypted."
+      "encrypted": "The secret key is stored encrypted.",
+      "unclearHint": "Shopmon did not get a clear answer, so the shop may have been saved. Look under My Shops before you try again."
     },
     "check": {
       "title": "Checking your shop for the first time",
@@ -88,12 +89,15 @@
         "red": "Red: needs you now, for example a security issue or an outage."
       },
       "ignore": "A finding doesn't apply to you? Ignore it under Checks and it no longer counts.",
-      "schedule": "Shopmon repeats this check every hour."
+      "schedule": "Shopmon repeats this check every hour.",
+      "goneTitle": "This shop is not available",
+      "gone": "It was deleted, or you no longer have access to it.",
+      "toDashboard": "Go to the dashboard"
     },
     "alerts": {
       "title": "Hear about problems first",
       "intro": "Shopmon only notifies people who watch a shop. Turn alerts on, and you hear about things like these:",
-      "on": "Alerts are on. They go to {email} and to the bell at the top.",
+      "on": "Alerts are on. You get them by email at {email} and in Shopmon, unless you turned one of them off in your settings.",
       "turnOn": "Turn on alerts",
       "finish": "Open my shop",
       "finishWithout": "Finish without alerts",

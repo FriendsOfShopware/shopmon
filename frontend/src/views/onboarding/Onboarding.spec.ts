@@ -47,8 +47,8 @@ vi.mock("@/composables/useSession", () => ({
 vi.mock("@/composables/useAccountShops", () => ({ fetchAccountShops: vi.fn() }));
 vi.mock("@/composables/useAccountEnvironments", () => ({ fetchAccountEnvironments: vi.fn() }));
 
-const answer = (data: unknown, error?: unknown) =>
-  ({ data, error, response: new Response() }) as never;
+const answer = (data: unknown, error?: unknown, status = error ? 400 : 200) =>
+  ({ data, error, response: new Response(null, { status }) }) as never;
 const environment = (fields = {}) =>
   answer({
     id: 7,
@@ -145,6 +145,37 @@ describe("Onboarding", () => {
     expect(wrapper.text()).toContain("Nothing was saved");
   });
 
+  it("does not claim that nothing was saved when the answer got lost", async () => {
+    vi.mocked(createShop).mockRejectedValue(new TypeError("Failed to fetch"));
+    await open();
+    await wrapper.find("#setup-code").setValue(code);
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.text()).toContain("the shop may have been saved");
+    expect(wrapper.text()).not.toContain("Nothing was saved");
+  });
+
+  it("remembers the shop when somebody leaves while it is connecting", async () => {
+    let finish: (result: never) => void = () => {};
+    vi.mocked(createShop).mockReturnValue(new Promise((resolve) => (finish = resolve)) as never);
+    await open();
+    await wrapper.find("#setup-code").setValue(code);
+    await wrapper.find("form").trigger("submit");
+    wrapper.unmount();
+    finish(answer({ name: "acme", defaultEnvironmentId: 7 }));
+    await flushPromises();
+    expect(useOnboarding().unfinished.value?.environmentId).toBe(7);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("stops asking for a shop that is gone", async () => {
+    vi.mocked(getEnvironment).mockResolvedValue(answer(undefined, { message: "gone" }, 404));
+    await open({ environment: "7" });
+    expect(wrapper.text()).toContain("This shop is not available");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(getEnvironment).toHaveBeenCalledTimes(1);
+  });
+
   it("waits for the first check and lists what it found", async () => {
     await open({ environment: "7" });
     expect(wrapper.text()).toContain("Checking your shop for the first time");
@@ -204,7 +235,7 @@ describe("Onboarding", () => {
     expect(subscribeToEnvironment).not.toHaveBeenCalled();
 
     await click("Turn on alerts");
-    expect(wrapper.text()).toContain("They go to me@example.com");
+    expect(wrapper.text()).toContain("You get them by email at me@example.com");
     await click("Open my shop");
 
     expect(useOnboarding().unfinished.value).toBeNull();

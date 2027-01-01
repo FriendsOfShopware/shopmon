@@ -84,7 +84,7 @@ test("guides a new user from no organization to a watched shop", async ({ page }
 
   // 4. Alerts
   await page.getByRole("button", { name: "Turn on alerts" }).click();
-  await expect(page.getByText(`They go to ${USERS.regular.email}`)).toBeVisible();
+  await expect(page.getByText(`You get them by email at ${USERS.regular.email}`)).toBeVisible();
   await page.getByRole("button", { name: "Open my shop" }).click();
   await expect(page).toHaveURL(/\/app\/environments\/\d+$/);
   await page

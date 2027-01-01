@@ -134,7 +134,9 @@
         <AlertTitle>{{ $t("onboarding.shop.failedTitle") }}</AlertTitle>
         <AlertDescription>
           <p>{{ failure }}</p>
-          <p>{{ $t("onboarding.shop.failedHint") }}</p>
+          <p>
+            {{ rejected ? $t("onboarding.shop.failedHint") : $t("onboarding.shop.unclearHint") }}
+          </p>
         </AlertDescription>
       </Alert>
 
@@ -179,18 +181,20 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { fetchAccountEnvironments } from "@/composables/useAccountEnvironments";
 import { fetchAccountShops } from "@/composables/useAccountShops";
+import { useOnboarding } from "@/composables/useOnboarding";
 import { useSession } from "@/composables/useSession";
 import { apiErrorMessage } from "@/helpers/apiError";
 import { parsePluginData } from "@/helpers/pluginData";
 import StepLayout from "./StepLayout.vue";
 
-const emit = defineEmits<{ connected: [{ environmentId: number; name: string }] }>();
+const emit = defineEmits<{ connected: [environmentId: number] }>();
 
 const numberClass =
   "flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary";
 
 const { t } = useI18n();
 const { activeOrganizationId } = useSession();
+const { remember } = useOnboarding();
 
 const manual = ref(false);
 const code = ref("");
@@ -201,6 +205,8 @@ const clientSecret = ref("");
 const name = ref("");
 const environmentName = ref(t("environment.exampleProduction"));
 const failure = ref("");
+// Whether the API said no. Without an answer the shop may exist all the same.
+const rejected = ref(false);
 const submitting = ref(false);
 
 function hostOf(value: string): string {
@@ -255,9 +261,11 @@ async function submit() {
   if (!complete.value || submitting.value) return;
   submitting.value = true;
   failure.value = "";
+  rejected.value = false;
+  const organizationId = activeOrganizationId.value!;
   try {
-    const { data, error } = await createShop({
-      path: { orgId: activeOrganizationId.value! },
+    const { data, error, response } = await createShop({
+      path: { orgId: organizationId },
       body: {
         name: name.value.trim(),
         environmentName: environmentName.value.trim(),
@@ -267,12 +275,16 @@ async function submit() {
       },
     });
     if (error || !data?.defaultEnvironmentId) {
+      rejected.value = !!response && response.status >= 400 && response.status < 500;
       failure.value = apiErrorMessage(error, t("onboarding.failed"));
       return;
     }
     void fetchAccountShops({ force: true });
     void fetchAccountEnvironments({ force: true });
-    emit("connected", { environmentId: data.defaultEnvironmentId, name: data.name });
+    // Saved here and not by the parent: somebody who left in the meantime no
+    // longer gets the event, but can still continue from the dashboard.
+    remember({ organizationId, environmentId: data.defaultEnvironmentId, name: data.name });
+    emit("connected", data.defaultEnvironmentId);
   } catch {
     failure.value = t("onboarding.failed");
   } finally {
