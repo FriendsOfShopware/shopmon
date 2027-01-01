@@ -49,6 +49,21 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
     },
   },
   {
+    id: "2027-01-dashboard-to-do",
+    date: "2027-01-01",
+    to: { name: "account.dashboard" },
+    content: {
+      en: {
+        title: "See what to fix today",
+        text: "The dashboard now lists what to do across all your shops, most urgent first. Owners and admins can also add dashboards of their own, for example one per customer.",
+      },
+      de: {
+        title: "Sehen, was heute zu tun ist",
+        text: "Das Dashboard listet jetzt auf, was in allen Shops zu tun ist, das Dringendste zuerst. Inhaber und Admins können außerdem eigene Dashboards anlegen, zum Beispiel eins pro Kunde.",
+      },
+    },
+  },
+  {
     id: "2027-01-connect-froshtools",
     date: "2027-01-01",
     to: { name: "account.shop.list" },
@@ -85,11 +100,11 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
     content: {
       en: {
         title: "A dashboard that shows what needs work",
-        text: "Open problems and security advisories from all your shops are now in one place, next to the status history of the last 30 days.",
+        text: "Open problems and security advisories from all your shops are now in one place.",
       },
       de: {
         title: "Ein Dashboard, das zeigt, wo es hakt",
-        text: "Offene Probleme und Sicherheitsmeldungen aus allen Shops stehen jetzt an einer Stelle, zusammen mit dem Statusverlauf der letzten 30 Tage.",
+        text: "Offene Probleme und Sicherheitsmeldungen aus allen Shops stehen jetzt an einer Stelle.",
       },
     },
   },

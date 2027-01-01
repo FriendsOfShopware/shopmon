@@ -19,6 +19,8 @@ import (
 	catalogpostgres "github.com/friendsofshopware/shopmon/api/internal/catalog/postgres"
 	catalogshopware "github.com/friendsofshopware/shopmon/api/internal/catalog/shopware"
 	"github.com/friendsofshopware/shopmon/api/internal/config"
+	"github.com/friendsofshopware/shopmon/api/internal/dashboard"
+	dashboardpostgres "github.com/friendsofshopware/shopmon/api/internal/dashboard/postgres"
 	"github.com/friendsofshopware/shopmon/api/internal/database"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
 	"github.com/friendsofshopware/shopmon/api/internal/delivery"
@@ -225,6 +227,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 		Catalog:       catalogService,
 		SSO:           ssoService,
 		Destinations:  destinationService,
+		Dashboards:    dashboard.NewService(dashboardpostgres.NewRepository(pool, q), organizationAuthorizer),
 		Account:       accountReadModel,
 		Admin:         adminReadModel,
 		Environments:  environmentReadModel,

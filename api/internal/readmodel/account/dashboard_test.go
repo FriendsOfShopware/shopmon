@@ -1,10 +1,9 @@
 package account
 
 import (
+	"encoding/json"
 	"testing"
-	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -12,32 +11,82 @@ import (
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
 )
 
-func TestBuildStatusHistory(t *testing.T) {
-	now := time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)
-	at := func(month time.Month, day, hour int) pgtype.Timestamp {
-		return pgtype.Timestamp{Time: time.Date(2026, month, day, hour, 0, 0, 0, time.UTC), Valid: true}
+func advisoryRow(environmentID int32, id, severity, shopware, patched string) queries.ListDashboardAdvisoriesRow {
+	return queries.ListDashboardAdvisoriesRow{
+		EnvironmentID: environmentID, AdvisoryID: id, Severity: severity, ShopwareVersion: shopware,
+		MessageKey: "check.security.advisoryCve", FirstPatchedVersions: json.RawMessage(patched),
 	}
+}
 
-	days := buildStatusHistory([]queries.ListDashboardEnvironmentsRow{
-		{ID: 1, Status: "yellow", CreatedAt: at(1, 1, 0)},  // never changed
-		{ID: 2, Status: "green", CreatedAt: at(1, 1, 0)},   // short outage on Dec 10
-		{ID: 3, Status: "red", CreatedAt: at(1, 1, 0)},     // red since Dec 30
-		{ID: 4, Status: "green", CreatedAt: at(12, 31, 9)}, // added today
-	}, []queries.ListDashboardStatusEventsRow{
-		{EnvironmentID: 2, OldStatus: "green", NewStatus: "red", CreatedAt: at(12, 10, 8)},
-		{EnvironmentID: 2, OldStatus: "red", NewStatus: "green", CreatedAt: at(12, 10, 9)},
-		{EnvironmentID: 3, OldStatus: "green", NewStatus: "red", CreatedAt: at(12, 30, 23)},
-	}, now)
+func TestUpdateTasksMergeAdvisoriesIntoUpdates(t *testing.T) {
+	const patched = `{"6.6":"6.6.10.18","6.7":"6.7.9.0"}`
+	plugin := advisoryRow(1, "D", "medium", "6.7.8.0", `{}`)
+	plugin.MessageKey, plugin.PluginFixVersion = "check.security.advisoryPluginOutdatedShopmon", "4.0.9"
+	pluginNewer := plugin
+	pluginNewer.EnvironmentID, pluginNewer.AdvisoryID, pluginNewer.PluginFixVersion = 2, "E", "4.0.10"
+	olderBranch := plugin
+	olderBranch.ShopwareVersion = "6.6.1.0"
+	olderBranch.EnvironmentID, olderBranch.PluginFixVersion = 3, "3.0.2"
+	dependency := advisoryRow(3, "F", "low", "6.6.1.0", `{}`)
+	dependency.PackageName = "twig/twig"
 
-	require.Len(t, days, 30)
-	byDate := make(map[string]api.DashboardStatusDay, len(days))
-	for _, day := range days {
-		byDate[day.Date] = day
+	tasks, err := updateTasks([]queries.ListDashboardAdvisoriesRow{
+		advisoryRow(1, "A", "medium", "6.7.8.0", patched),
+		advisoryRow(1, "B", "high", "6.7.8.0", `{"6.7":"6.7.10.1"}`),
+		plugin,
+		advisoryRow(2, "A", "medium", "6.7.7.0", patched),
+		pluginNewer,
+		advisoryRow(3, "A", "medium", "6.6.1.0", patched),
+		advisoryRow(3, "C", "", "6.6.1.0", `{}`),
+		// Still affected on the version that is said to fix it.
+		advisoryRow(3, "G", "low", "6.6.10.18", patched),
+		olderBranch,
+		dependency,
+	})
+	require.NoError(t, err)
+
+	type summary struct {
+		kind, subject, target, urgency string
+		environments                   []int
+		advisories                     []string
 	}
-	assert.Equal(t, "2026-12-02", days[0].Date)
-	assert.Equal(t, api.DashboardStatusDay{Date: "2026-12-02", Green: 2, Yellow: 1}, days[0])
-	assert.Equal(t, api.DashboardStatusDay{Date: "2026-12-10", Green: 1, Yellow: 1, Red: 1}, byDate["2026-12-10"])
-	assert.Equal(t, api.DashboardStatusDay{Date: "2026-12-11", Green: 2, Yellow: 1}, byDate["2026-12-11"])
-	assert.Equal(t, api.DashboardStatusDay{Date: "2026-12-30", Green: 1, Yellow: 1, Red: 1}, byDate["2026-12-30"])
-	assert.Equal(t, api.DashboardStatusDay{Date: "2026-12-31", Green: 2, Yellow: 1, Red: 1}, byDate["2026-12-31"])
+	var got []summary
+	for _, task := range tasks {
+		item := summary{kind: task.Kind, subject: task.Subject, urgency: task.Urgency, environments: task.EnvironmentIds}
+		if task.TargetVersion != nil {
+			item.target = *task.TargetVersion
+		}
+		for _, advisory := range task.Advisories {
+			item.advisories = append(item.advisories, advisory.Id)
+		}
+		got = append(got, item)
+	}
+	assert.Equal(t, []summary{
+		// The highest patched version closes every advisory; worst one first.
+		{taskShopwareUpdate, "6.7", "6.7.10.1", urgencyToday, []int{1, 2}, []string{"B", "A"}},
+		{taskPluginUpdate, "6.7", "4.0.10", urgencySoon, []int{1, 2}, []string{"D", "E"}},
+		{taskShopwareUpdate, "6.6", "6.6.10.18", urgencySoon, []int{3}, []string{"A"}},
+		// Without a known fix the task must not claim that 6.6.10.18 closes it.
+		{taskShopwareUpdate, "6.6", "", urgencySoon, []int{3}, []string{"G", "C"}},
+		{taskPluginUpdate, "6.6", "3.0.2", urgencySoon, []int{3}, []string{"D"}},
+		{taskPackageUpdate, "twig/twig", "", urgencySoon, []int{3}, []string{"F"}},
+	}, got)
+}
+
+func TestCheckUrgency(t *testing.T) {
+	assert.Equal(t, urgencyToday, checkUrgency("frosh.cacheWarning", true))
+	assert.Equal(t, urgencyToday, checkUrgency("https.certificate_expiry", false))
+	assert.Equal(t, urgencySoon, checkUrgency("admin.worker", false))
+	assert.Equal(t, urgencySoon, checkUrgency("frosh.phpOutdated", false))
+	assert.Equal(t, urgencyLater, checkUrgency("frosh.cacheWarning", false))
+}
+
+func TestCompareTasks(t *testing.T) {
+	outage := newTask(taskOutage, urgencyToday)
+	critical, high := newTask(taskShopwareUpdate, urgencyToday), newTask(taskShopwareUpdate, urgencyToday)
+	critical.Advisories = []api.DashboardAdvisory{{Severity: "critical"}}
+	high.Advisories = []api.DashboardAdvisory{{Severity: "high"}}
+	assert.Negative(t, compareTasks(outage, critical))
+	assert.Negative(t, compareTasks(critical, high))
+	assert.Negative(t, compareTasks(newTask("check", urgencyToday), newTask(taskShopwareUpdate, urgencySoon)))
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
-import { defineComponent, h, ref } from "vue";
+import { defineComponent, h, reactive, ref } from "vue";
+import type { DashboardTask } from "@/api/generated";
 import Dashboard from "./Dashboard.vue";
 
 // Stubs
@@ -95,42 +96,47 @@ const mockChangelogs = [
   },
 ];
 
+function task(overrides: Partial<DashboardTask>): DashboardTask {
+  return {
+    kind: "check",
+    urgency: "today",
+    subject: "",
+    targetVersion: null,
+    advisories: [],
+    environmentIds: [1, 2],
+    extensions: [],
+    since: null,
+    checkId: "",
+    message: "",
+    messageKey: null,
+    params: {},
+    ...overrides,
+  };
+}
+
 const mockDashboard = {
-  attention: [
-    {
-      kind: "check",
+  tasks: [
+    task({
+      kind: "shopwareUpdate",
+      subject: "6.7",
+      targetVersion: "6.7.10.1",
+      advisories: [
+        { id: "CVE-2026-1", title: "Stored XSS", severity: "high" },
+        { id: "CVE-2026-2", title: "Open redirect", severity: "low" },
+      ],
+    }),
+    task({ checkId: "custom", message: "Custom check failed" }),
+    task({
+      urgency: "soon",
       checkId: "admin.worker",
-      level: "red",
-      message: "Admin worker",
-      messageKey: null,
-      params: {},
-      environmentIds: [1, 2],
-    },
-    {
-      kind: "tasks",
-      checkId: "",
-      level: "yellow",
-      message: "",
-      messageKey: null,
-      params: {},
-      environmentIds: [2],
-    },
-  ],
-  attentionTotal: 12,
-  advisories: [
-    {
-      id: "CVE-2026-1",
-      title: "Stored XSS",
-      cve: "CVE-2026-1",
-      severity: "high",
+      messageKey: "check.worker.enabled",
       environmentIds: [1],
-    },
-  ],
-  advisoriesTotal: 1,
-  extensionUpdates: 3,
-  statusHistory: [
-    { date: "2026-12-30", green: 2, yellow: 0, red: 0 },
-    { date: "2026-12-31", green: 1, yellow: 0, red: 1 },
+    }),
+    task({ urgency: "soon", kind: "shopwareUpdate", subject: "6.5", environmentIds: [2] }),
+    ...["cacheWarning", "lockWarning", "incrementWarning"].map((key) =>
+      task({ urgency: "later", checkId: `frosh.${key}`, messageKey: `check.frosh.${key}` }),
+    ),
+    task({ urgency: "later", kind: "extensionUpdates", extensions: ["A", "B", "C"] }),
   ],
 };
 
@@ -139,6 +145,23 @@ vi.mock("@/api/generated", async (importOriginal) => ({
   getAccountChangelogs: vi.fn(),
   getAccountDashboard: vi.fn(),
   getAccountShops: vi.fn(),
+  listDashboards: vi.fn(),
+  createDashboard: vi.fn(),
+  updateDashboard: vi.fn(),
+  deleteDashboard: vi.fn(),
+}));
+
+const mockRoute = reactive({
+  name: "account.dashboard",
+  query: {} as Record<string, string>,
+});
+const navigate = vi.fn(async (to: { query: Record<string, string> }) => {
+  mockRoute.query = to.query;
+});
+vi.mock("vue-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("vue-router")>()),
+  useRoute: () => mockRoute,
+  useRouter: () => ({ push: navigate, replace: navigate }),
 }));
 
 // Mock changelog helper
@@ -150,6 +173,7 @@ vi.mock("@/helpers/changelogSummary", async (importOriginal) => ({
 // Mock formatter
 vi.mock("@/helpers/formatter", () => ({
   formatDate: (date: string) => new Date(date).toLocaleDateString(),
+  formatDateTime: (date: string) => new Date(date).toLocaleDateString(),
 }));
 
 // Mock useAccountEnvironments - note: vi.mock is hoisted, so we use dynamic ref
@@ -171,11 +195,44 @@ vi.mock("@/composables/useSession", () => ({
   }),
 }));
 
-import { getAccountChangelogs, getAccountDashboard, getAccountShops } from "@/api/generated";
+import {
+  createDashboard,
+  deleteDashboard,
+  getAccountChangelogs,
+  getAccountDashboard,
+  getAccountShops,
+  listDashboards,
+  updateDashboard,
+} from "@/api/generated";
+import { defaultDashboard } from "@/helpers/dashboard";
+
+const customer = {
+  id: "customer",
+  name: "Customer",
+  allShops: false,
+  shopIds: [2],
+  widgets: [
+    { type: "shops", width: "full" },
+    { type: "status", width: "half" },
+  ],
+};
+
+function answer(data?: unknown, error?: unknown) {
+  return { data, error, response: new Response() } as any;
+}
+
+function mockDashboards(canManage: boolean, ...custom: unknown[]) {
+  vi.mocked(listDashboards).mockResolvedValue(
+    answer({ canManage, dashboards: [defaultDashboard(), ...custom] }),
+  );
+}
 
 describe("Dashboard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    mockRoute.query = {};
+    mockDashboards(false);
     mockActiveOrganizationId.value = null;
     // Populate the environments ref for useAccountEnvironments mock
     mockEnvironmentsRef.value = mockEnvironments;
@@ -234,27 +291,6 @@ describe("Dashboard", () => {
     expect(wrapper.text()).toContain("6.5.0");
   });
 
-  it("displays environment status icons", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    const statusIcons = wrapper.findAllComponents(StatusIconStub);
-    // Two shop cards and two open problems.
-    expect(statusIcons.length).toBe(4);
-  });
-
-  it("displays Shopware Versions section", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Shopware Versions");
-  });
-
-  it("displays version distribution data", async () => {
-    const wrapper = mountComponent();
-    await flushPromises();
-    expect(wrapper.text()).toContain("6.5.0");
-    expect(wrapper.text()).toContain("6.4.0");
-  });
-
   it("displays Last Changes section when changelogs exist", async () => {
     const wrapper = mountComponent();
     await flushPromises();
@@ -286,30 +322,56 @@ describe("Dashboard", () => {
     expect(shopLink).toBeTruthy();
   });
 
-  it("shows open problems and expands the affected shops", async () => {
+  it("lists tasks by urgency and names the action, its benefit and the shops", async () => {
     const wrapper = mountComponent();
     await flushPromises();
-    expect(wrapper.text()).toContain("12 open");
-    expect(wrapper.text()).toContain("3 extension updates available");
+    expect(wrapper.findAll("h3").map((h) => h.text().replace(/\s.*/, ""))).toEqual([
+      "Today",
+      "Soon",
+      "When",
+    ]);
 
-    const problem = wrapper.findAll("button").find((b) => b.text().includes("Admin worker"))!;
-    expect(problem.text()).toContain("2 shops");
-    await problem.trigger("click");
+    const update = wrapper.findAll("button").find((b) => b.text().includes("6.7.10.1"))!;
+    expect(update.text()).toContain("Update Shopware 6.7 to 6.7.10.1 or later");
+    expect(update.text()).toContain("Closes 2 security advisories");
+    expect(update.text()).toContain("2 shops");
+    await update.trigger("click");
     const links = wrapper.findAll("li a").map((a) => a.attributes("href"));
     expect(links.filter((href) => href?.includes("detail.checks"))).toHaveLength(2);
+    expect(links.some((href) => href?.includes("CVE-2026-1"))).toBe(true);
 
-    // A problem in a single shop links straight to it.
-    const tasks = wrapper.findAll("li a").find((a) => a.text().includes("tasks are overdue"))!;
-    expect(tasks.text()).toContain("Test Shop 2");
-    expect(tasks.attributes("href")).toContain("detail.tasks");
+    // No fixed version is known, so nothing is promised.
+    const upgrade = wrapper.findAll("button").find((b) => b.text().includes("6.5"))!;
+    expect(upgrade.text()).toContain("Upgrade from Shopware 6.5");
+    expect(upgrade.text()).not.toContain("Closes");
   });
 
-  it("lists security advisories and the status history", async () => {
+  it("explains a check, and falls back to its message without a known action", async () => {
     const wrapper = mountComponent();
     await flushPromises();
-    const advisory = wrapper.findAll("a").find((a) => a.text().includes("Stored XSS"))!;
-    expect(advisory.attributes("href")).toContain("CVE-2026-1");
-    expect(wrapper.findAll("table tbody tr")).toHaveLength(2);
+    const worker = wrapper.findAll("button").find((b) => b.text().includes("Turn off the admin"))!;
+    expect(worker.text()).toContain("Test Shop 1");
+    await worker.trigger("click");
+    expect(wrapper.text()).toContain("This can cause performance issues");
+    expect(wrapper.text()).toContain("Custom check failed");
+  });
+
+  it("folds long tuning advice", async () => {
+    const wrapper = mountComponent();
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("Update 3 extensions");
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Show 1 more")!
+      .trigger("click");
+    expect(wrapper.text()).toContain("Update 3 extensions");
+  });
+
+  it("says so when there is nothing to do", async () => {
+    vi.mocked(getAccountDashboard).mockResolvedValue(answer({ tasks: [] }));
+    const wrapper = mountComponent();
+    await flushPromises();
+    expect(wrapper.text()).toContain("All clear");
   });
 
   it("explains the setup instead of widgets while there are no shops", async () => {
@@ -341,29 +403,29 @@ describe("Dashboard", () => {
     const retry = wrapper.findAll("button").find((b) => b.text() === "Try again")!;
     await retry.trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("Admin worker");
+    expect(wrapper.text()).toContain("Turn off the admin worker");
   });
 
   it("clears the status filter when the active organization changes", async () => {
     const wrapper = mountComponent();
     await flushPromises();
 
-    const errorFilter = wrapper
-      .findAll("button")
-      .find((b) => b.text().includes("Errors") && b.attributes("aria-pressed") !== undefined);
-    expect(errorFilter).toBeTruthy();
-    await errorFilter!.trigger("click");
+    const errorFilter = () =>
+      wrapper
+        .findAll("button")
+        .find((b) => b.text().includes("Errors") && b.attributes("aria-pressed") !== undefined)!;
+    await errorFilter().trigger("click");
     await flushPromises();
-    expect(errorFilter!.attributes("aria-pressed")).toBe("true");
-    const shopGrid = wrapper.find("section");
-    expect(shopGrid.text()).not.toContain("Test Shop 1");
-    expect(shopGrid.text()).toContain("Test Shop 2");
+    expect(errorFilter().attributes("aria-pressed")).toBe("true");
+    const shopGrid = () => wrapper.find("section");
+    expect(shopGrid().text()).not.toContain("Test Shop 1");
+    expect(shopGrid().text()).toContain("Test Shop 2");
 
     mockActiveOrganizationId.value = "org-2";
     await flushPromises();
-    expect(errorFilter!.attributes("aria-pressed")).toBe("false");
-    expect(shopGrid.text()).toContain("Test Shop 1");
-    expect(shopGrid.text()).toContain("Test Shop 2");
+    expect(errorFilter().attributes("aria-pressed")).toBe("false");
+    expect(shopGrid().text()).toContain("Test Shop 1");
+    expect(shopGrid().text()).toContain("Test Shop 2");
   });
 
   it("ignores stale dashboard responses after an organization switch", async () => {
@@ -423,5 +485,143 @@ describe("Dashboard", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("Later Org Shop");
     expect(wrapper.text()).not.toContain("Stale Org Shop");
+  });
+
+  function button(wrapper: ReturnType<typeof mountComponent>, label: string) {
+    return wrapper
+      .findAll("button")
+      .find((b) => b.text() === label || b.attributes("aria-label") === label);
+  }
+
+  it("shows only the shops and widgets of the dashboard in the address", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockRoute.query = { dashboard: "customer" };
+    mockDashboards(false, customer);
+    const wrapper = mountComponent();
+    await flushPromises();
+
+    expect(vi.mocked(getAccountDashboard)).toHaveBeenCalledWith({
+      query: { dashboardId: "customer" },
+    });
+    expect(wrapper.text()).toContain("Test Shop 2");
+    expect(wrapper.text()).not.toContain("Test Shop 1");
+    expect(wrapper.text()).not.toContain("To do");
+    // Members can look but not change anything.
+    expect(button(wrapper, "Customize")).toBeUndefined();
+    expect(wrapper.text()).not.toContain("New dashboard");
+  });
+
+  it("falls back to the default dashboard when the one in the address is gone", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockRoute.query = { dashboard: "deleted" };
+    const wrapper = mountComponent();
+    await flushPromises();
+    expect(mockRoute.query).toEqual({});
+    expect(vi.mocked(getAccountDashboard)).toHaveBeenLastCalledWith({ query: undefined });
+    expect(wrapper.text()).toContain("Test Shop 1");
+  });
+
+  it("previews layout changes and drops them on cancel", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockDashboards(true);
+    const wrapper = mountComponent();
+    await flushPromises();
+    await button(wrapper, "Customize")!.trigger("click");
+    // The default dashboard has no name and always all shops.
+    expect(wrapper.find("form input").exists()).toBe(false);
+
+    await button(wrapper, "Remove To do")!.trigger("click");
+    expect(wrapper.text()).not.toContain("Turn off the admin worker");
+    await button(wrapper, "Cancel")!.trigger("click");
+    expect(wrapper.text()).toContain("Turn off the admin worker");
+
+    await button(wrapper, "Customize")!.trigger("click");
+    await button(wrapper, "Move Shop status down")!.trigger("click");
+    vi.mocked(updateDashboard).mockResolvedValue(answer());
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    const call = vi.mocked(updateDashboard).mock.calls[0][0];
+    expect(call.path).toEqual({ orgId: "org-1", dashboardId: "default" });
+    expect(call.body.widgets.slice(0, 2).map((widget) => widget.type)).toEqual(["tasks", "status"]);
+    expect(wrapper.find("form").exists()).toBe(false);
+  });
+
+  it("creates a dashboard for chosen shops and opens it", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockDashboards(true);
+    const wrapper = mountComponent();
+    await flushPromises();
+    await button(wrapper, "+ New dashboard")!.trigger("click");
+    await wrapper.find("form input[maxlength]").setValue("Customer");
+    await wrapper.findAll("form input[type=radio]")[1].setValue();
+    expect(button(wrapper, "Save")!.attributes("disabled")).toBeDefined();
+    await wrapper.findAll("form input[type=checkbox]")[1].setValue(true);
+
+    vi.mocked(createDashboard).mockResolvedValueOnce(answer(undefined, { message: "Nope" }));
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.find("form").text()).toContain("Nope");
+
+    vi.mocked(createDashboard).mockResolvedValueOnce(answer({ id: "customer" }));
+    // No second request is needed to show the result.
+    vi.mocked(listDashboards).mockClear();
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(vi.mocked(createDashboard).mock.lastCall![0].body).toMatchObject({
+      name: "Customer",
+      allShops: false,
+      shopIds: [2],
+    });
+    expect(mockRoute.query).toEqual({ dashboard: "customer" });
+    expect(wrapper.find("[aria-current=page]").text()).toBe("Customer");
+    expect(wrapper.findAll("h3").map((h) => h.text())).not.toContain("Test Shop 1");
+    expect(vi.mocked(listDashboards)).not.toHaveBeenCalled();
+    expect(vi.mocked(deleteDashboard)).not.toHaveBeenCalled();
+  });
+
+  it("does not keep the widgets of the old shops when reloading them fails", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockDashboards(true, { ...customer, widgets: [{ type: "tasks", width: "full" }] });
+    mockRoute.query = { dashboard: "customer" };
+    const wrapper = mountComponent();
+    await flushPromises();
+    expect(wrapper.text()).toContain("Custom check failed");
+
+    await button(wrapper, "Customize")!.trigger("click");
+    await wrapper.findAll("form input[type=radio]")[0].setValue();
+    vi.mocked(updateDashboard).mockResolvedValue(answer());
+    vi.mocked(getAccountDashboard).mockResolvedValue(answer(undefined, { message: "Down" }));
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("Custom check failed");
+    expect(button(wrapper, "Try again")).toBeDefined();
+  });
+
+  it("does not pull people back who left while a save was running", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockDashboards(true, customer);
+    const wrapper = mountComponent();
+    await flushPromises();
+    await button(wrapper, "+ New dashboard")!.trigger("click");
+    await wrapper.find("form input[maxlength]").setValue("Other");
+    const pending = Promise.withResolvers<any>();
+    vi.mocked(createDashboard).mockReturnValueOnce(pending.promise);
+    await wrapper.find("form").trigger("submit");
+    mockRoute.query = { dashboard: "customer" };
+    await flushPromises();
+    pending.resolve(answer({ id: "other" }));
+    await flushPromises();
+    expect(mockRoute.query).toEqual({ dashboard: "customer" });
+    expect(wrapper.find("nav").text()).toContain("Other");
+  });
+
+  it("loads the widgets of the dashboard it shows when the address is unknown", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockRoute.query = { dashboard: "customer" };
+    vi.mocked(listDashboards).mockResolvedValue(answer(undefined, { message: "Down" }));
+    const wrapper = mountComponent();
+    await flushPromises();
+    expect(wrapper.text()).toContain("Test Shop 1");
+    expect(vi.mocked(getAccountDashboard)).toHaveBeenLastCalledWith({ query: undefined });
   });
 });

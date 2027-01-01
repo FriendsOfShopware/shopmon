@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/friendsofshopware/shopmon/api/internal/access"
 	"github.com/friendsofshopware/shopmon/api/internal/api"
+	"github.com/friendsofshopware/shopmon/api/internal/dashboard"
 	accountread "github.com/friendsofshopware/shopmon/api/internal/readmodel/account"
 )
 
@@ -46,6 +47,10 @@ type getAccountEnvironmentsOutput struct {
 
 type getAccountShopsOutput struct {
 	Body []api.AccountShop
+}
+
+type accountDashboardInput struct {
+	DashboardID string `query:"dashboardId" doc:"Only cover the shops of this saved dashboard"`
 }
 
 type getAccountDashboardOutput struct {
@@ -159,24 +164,32 @@ func (h *Handler) GetAccountShops(ctx context.Context, _ *struct{}) (*getAccount
 	return &getAccountShopsOutput{Body: result}, nil
 }
 
-func (h *Handler) GetAccountDashboard(ctx context.Context, _ *struct{}) (*getAccountDashboardOutput, error) {
+// filter is the dashboard to limit the shops to. The built-in one has them all.
+func (i *accountDashboardInput) filter() *string {
+	if i.DashboardID == dashboard.DefaultID {
+		return nil
+	}
+	return optionalStringQuery(i.DashboardID)
+}
+
+func (h *Handler) GetAccountDashboard(ctx context.Context, input *accountDashboardInput) (*getAccountDashboardOutput, error) {
 	user, err := h.requireUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.account.Dashboard(ctx, user.ID, activeOrganizationID(ctx))
+	result, err := h.account.Dashboard(ctx, user.ID, activeOrganizationID(ctx), input.filter())
 	if err != nil {
 		return nil, h.writeAccountReadError(ctx, "get account dashboard", err)
 	}
 	return &getAccountDashboardOutput{Body: result}, nil
 }
 
-func (h *Handler) GetAccountChangelogs(ctx context.Context, _ *struct{}) (*getAccountChangelogsOutput, error) {
+func (h *Handler) GetAccountChangelogs(ctx context.Context, input *accountDashboardInput) (*getAccountChangelogsOutput, error) {
 	user, err := h.requireUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.account.Changelogs(ctx, user.ID, activeOrganizationID(ctx))
+	result, err := h.account.Changelogs(ctx, user.ID, activeOrganizationID(ctx), input.filter())
 	if err != nil {
 		return nil, h.writeAccountReadError(ctx, "get account changelogs", err)
 	}
