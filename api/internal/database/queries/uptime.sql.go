@@ -242,8 +242,8 @@ func (q *Queries) DeleteUptimeMaintenance(ctx context.Context, arg DeleteUptimeM
 }
 
 const ensureUptimeMonitors = `-- name: EnsureUptimeMonitors :exec
-INSERT INTO environment_uptime (environment_id, next_check_at, history_since)
-SELECT e.id, $1::timestamp + make_interval(secs => random() * $2::double precision), $1::timestamp
+INSERT INTO environment_uptime (environment_id, next_check_at)
+SELECT e.id, $1::timestamp + make_interval(secs => random() * $2::double precision)
 FROM environment e
 ON CONFLICT (environment_id) DO NOTHING
 `
@@ -685,22 +685,23 @@ func (q *Queries) OpenUptimeIncident(ctx context.Context, arg OpenUptimeIncident
 const recordUptimeCheck = `-- name: RecordUptimeCheck :exec
 UPDATE environment_uptime
 SET status = $1,
-    consecutive_failures = $2,
-    consecutive_successes = $3,
-    last_checked_at = $4::timestamp,
+    history_since = COALESCE(history_since, $2::timestamp),
+    consecutive_failures = $3,
+    consecutive_successes = $4,
+    last_checked_at = $2::timestamp,
     last_status_code = $5,
     last_latency_ms = $6,
     last_error = $7,
-    status_changed_at = CASE WHEN status <> $1 THEN $4::timestamp ELSE status_changed_at END,
+    status_changed_at = CASE WHEN status <> $1 THEN $2::timestamp ELSE status_changed_at END,
     next_check_at = LEAST(next_check_at, COALESCE($8::timestamp, next_check_at))
 WHERE environment_id = $9
 `
 
 type RecordUptimeCheckParams struct {
 	Status               string           `json:"status"`
+	CheckedAt            pgtype.Timestamp `json:"checked_at"`
 	ConsecutiveFailures  int32            `json:"consecutive_failures"`
 	ConsecutiveSuccesses int32            `json:"consecutive_successes"`
-	CheckedAt            pgtype.Timestamp `json:"checked_at"`
 	LastStatusCode       *int32           `json:"last_status_code"`
 	LastLatencyMs        *int32           `json:"last_latency_ms"`
 	LastError            *string          `json:"last_error"`
@@ -709,13 +710,14 @@ type RecordUptimeCheckParams struct {
 }
 
 // Stores one check result. next_check_at only moves when a recheck is wanted
-// sooner than the claimed schedule.
+// sooner than the claimed schedule. The first check also marks when history
+// starts, in the same transaction as its rollup.
 func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckParams) error {
 	_, err := q.db.Exec(ctx, recordUptimeCheck,
 		arg.Status,
+		arg.CheckedAt,
 		arg.ConsecutiveFailures,
 		arg.ConsecutiveSuccesses,
-		arg.CheckedAt,
 		arg.LastStatusCode,
 		arg.LastLatencyMs,
 		arg.LastError,
