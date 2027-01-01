@@ -222,28 +222,6 @@ func TestTickMaintenanceFailureBreaksTheRecoveryStreak(t *testing.T) {
 	assert.Empty(t, records[0].Transition)
 }
 
-func TestTickKeepsTheShopDownAcrossAGapInChecks(t *testing.T) {
-	last := testNow.Add(-3 * 24 * time.Hour)
-	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusDown, Failures: 5}, LastCheckedAt: &last}}}
-	records := runTick(t, repo, fakeProber{Result{Err: "HTTP 503"}}, &fakeCanaries{healthy: true}, Config{})
-
-	require.Len(t, records, 1)
-	require.NotNil(t, records[0].GapSince)
-	assert.True(t, records[0].GapSince.Equal(last))
-	assert.Equal(t, StatusDown, records[0].State.Status, "only a check can show the shop is back")
-	assert.Empty(t, records[0].Transition)
-}
-
-func TestTickKeepsAnOutageWithoutAGap(t *testing.T) {
-	last := testNow.Add(-5 * time.Minute)
-	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusDown, Failures: 5}, LastCheckedAt: &last}}}
-	records := runTick(t, repo, fakeProber{Result{Err: "HTTP 503"}}, &fakeCanaries{healthy: true}, Config{})
-
-	require.Len(t, records, 1)
-	assert.Nil(t, records[0].GapSince)
-	assert.Equal(t, StatusDown, records[0].State.Status)
-}
-
 func TestTickHoldsFailuresWhenBehindSchedule(t *testing.T) {
 	oldest := testNow.Add(-3 * time.Minute)
 	start := State{Status: StatusUp, Failures: 2}

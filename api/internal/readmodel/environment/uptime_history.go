@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/bits"
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/api"
@@ -129,11 +130,19 @@ func buildUptimeHistory(now, openUntil time.Time, dayRows []queries.ListUptimeDa
 	firstDay := today.AddDate(0, 0, -(uptimeHistoryDays - 1))
 
 	byDay := make(map[time.Time]queries.ListUptimeDailyRow, len(dayRows))
+	// Rollups are only written since history exists. Before the first one,
+	// an outage's time counts as observed (it was, but nothing was rolled
+	// up); after it, only hours with a conclusive check do.
+	rollupsSince := now
 	for _, row := range dayRows {
 		if !row.Day.Valid {
 			continue
 		}
-		byDay[startOfDay(row.Day.Time)] = row
+		day := startOfDay(row.Day.Time)
+		byDay[day] = row
+		if first := firstRollupHour(day, row.MonitoredHoursMask); first.Before(rollupsSince) {
+			rollupsSince = first
+		}
 	}
 
 	spans := make([]span, 0, len(incidentRows))
@@ -174,25 +183,18 @@ func buildUptimeHistory(now, openUntil time.Time, dayRows []queries.ListUptimeDa
 		if dayEnd.After(now) {
 			dayEnd = now
 		}
-		var downtime time.Duration
-		for _, sp := range spans {
-			from, to := maxTime(sp.from, d), minTime(sp.to, dayEnd)
-			if to.After(from) {
-				downtime += to.Sub(from)
-			}
-		}
 		row := byDay[d]
 		checks := int(row.ChecksOk + row.ChecksFailed)
+		// Time after the last check (checks switched off) and hours without
+		// a conclusive check were never observed, so they are neither uptime
+		// nor downtime, also while an outage was open.
+		length, downtime := observedTime(d, minTime(dayEnd, openUntil.UTC()), row.MonitoredHoursMask, spans, rollupsSince)
 		day := api.UptimeDay{
 			Date:            d.Format(time.DateOnly),
 			Checks:          checks,
 			DowntimeSeconds: int(downtime / time.Second),
 		}
-		// Time after the last check (checks switched off) was never
-		// observed, so it is neither uptime nor downtime.
-		length := monitoredTime(d, minTime(dayEnd, openUntil.UTC()), row.MonitoredHoursMask, spans)
 		if length > 0 {
-			downtime = min(downtime, length)
 			availability := 1 - downtime.Seconds()/length.Seconds()
 			day.Availability = &availability
 			monitored90 += length
@@ -242,30 +244,48 @@ func publicReason(reason *string) *string {
 
 type span struct{ from, to time.Time }
 
-// monitoredTime is the part of [from, to) that was watched: the hours with a
-// conclusive check, plus outage time in hours without one (an outage from
-// before the rollups existed, or while every check was skipped). Healthy
-// checked hours always count, so an older outage never hides them.
-func monitoredTime(from, to time.Time, mask int32, spans []span) time.Duration {
-	var total time.Duration
+// observedTime returns the part of [from, to) that was watched and the
+// outage time within it. Watched are the hours with a conclusive check, and
+// before rollupsSince (no rollups yet) the outage time itself. An hour with no
+// conclusive check after that (checks paused, or every check skipped) counts
+// as neither uptime nor downtime, even inside an open outage.
+func observedTime(from, to time.Time, mask int32, spans []span, rollupsSince time.Time) (watched, down time.Duration) {
 	for h := range 24 {
 		hourStart := from.Add(time.Duration(h) * time.Hour)
 		hourEnd := minTime(hourStart.Add(time.Hour), to)
 		if !hourEnd.After(hourStart) {
 			break
 		}
-		if mask&(1<<h) != 0 {
-			total += hourEnd.Sub(hourStart)
+		checked := mask&(1<<h) != 0
+		legacy := hourStart.Before(rollupsSince)
+		if !checked && !legacy {
 			continue
 		}
+		var outage time.Duration
 		for _, sp := range spans {
 			a, b := maxTime(sp.from, hourStart), minTime(sp.to, hourEnd)
 			if b.After(a) {
-				total += b.Sub(a)
+				outage += b.Sub(a)
 			}
 		}
+		outage = min(outage, hourEnd.Sub(hourStart))
+		down += outage
+		if checked {
+			watched += hourEnd.Sub(hourStart)
+		} else {
+			watched += outage
+		}
 	}
-	return total
+	return watched, down
+}
+
+// firstRollupHour is the first hour of a stored day with a conclusive check,
+// or the start of the day when it only had skipped checks.
+func firstRollupHour(day time.Time, mask int32) time.Time {
+	if mask == 0 {
+		return day
+	}
+	return day.Add(time.Duration(bits.TrailingZeros32(uint32(mask))) * time.Hour) //nolint:gosec // a bit mask, not a number
 }
 
 func ratioUp(monitored, down time.Duration) *float64 {

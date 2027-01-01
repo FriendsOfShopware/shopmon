@@ -105,7 +105,7 @@ SET next_check_at = $1::timestamp + make_interval(secs => COALESCE(u.interval_se
 FROM due, environment e
 LEFT JOIN deployment d ON d.id = e.active_deployment_id
 WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
-RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end, u.last_checked_at
+RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end
 `
 
 type ClaimDueUptimeMonitorsParams struct {
@@ -121,7 +121,6 @@ type ClaimDueUptimeMonitorsRow struct {
 	ConsecutiveFailures  int32            `json:"consecutive_failures"`
 	ConsecutiveSuccesses int32            `json:"consecutive_successes"`
 	LastDeploymentEnd    pgtype.Timestamp `json:"last_deployment_end"`
-	LastCheckedAt        pgtype.Timestamp `json:"last_checked_at"`
 }
 
 // Claims due monitors and moves their next check one interval ahead in the
@@ -143,7 +142,6 @@ func (q *Queries) ClaimDueUptimeMonitors(ctx context.Context, arg ClaimDueUptime
 			&i.ConsecutiveFailures,
 			&i.ConsecutiveSuccesses,
 			&i.LastDeploymentEnd,
-			&i.LastCheckedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -185,46 +183,6 @@ func (q *Queries) CloseRefusalOpenedUptimeIncident(ctx context.Context, arg Clos
 			return nil, err
 		}
 		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const closeUptimeIncidentAt = `-- name: CloseUptimeIncidentAt :many
-UPDATE environment_uptime_incident
-SET resolved_at = GREATEST(started_at, $1::timestamp)
-WHERE environment_id = $2 AND resolved_at IS NULL
-RETURNING id, status_code, error
-`
-
-type CloseUptimeIncidentAtParams struct {
-	ResolvedAt    pgtype.Timestamp `json:"resolved_at"`
-	EnvironmentID int32            `json:"environment_id"`
-}
-
-type CloseUptimeIncidentAtRow struct {
-	ID         int32   `json:"id"`
-	StatusCode *int32  `json:"status_code"`
-	Error      *string `json:"error"`
-}
-
-// Closes the open incident at the given time (never before it started).
-// Returns the closed incident.
-func (q *Queries) CloseUptimeIncidentAt(ctx context.Context, arg CloseUptimeIncidentAtParams) ([]CloseUptimeIncidentAtRow, error) {
-	rows, err := q.db.Query(ctx, closeUptimeIncidentAt, arg.ResolvedAt, arg.EnvironmentID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []CloseUptimeIncidentAtRow{}
-	for rows.Next() {
-		var i CloseUptimeIncidentAtRow
-		if err := rows.Scan(&i.ID, &i.StatusCode, &i.Error); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
