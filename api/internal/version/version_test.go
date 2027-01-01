@@ -103,9 +103,11 @@ func TestFirstFixed(t *testing.T) {
 		{"1.0.0", []string{">=1.0.0,<=1.4.0"}, ""},
 		{"1.0.0", []string{"<1.1.0", ""}, ""},
 		{"1.0.0", []string{"<1.1.0", "invalid"}, ""},
+		{"2.8.0", []string{"<2.9.0", "<3.0.1"}, "3.0.1"},
 		// The end of one range can lie in the next one, or in another advisory.
-		{"3.1.0", []string{"<3.2.0|>=3.2.0,<3.4.0"}, "3.4.0"},
-		{"3.1.0", []string{"<3.2.0|>=3.4.0,<3.6.0", "<3.5.0"}, "3.6.0"},
+		{"3.1.0", []string{"<3.2.0|>=3.2.0,<3.4.0"}, ""},
+		{"3.1.0", []string{"<3.2.0|>=3.4.0,<3.6.0", "<3.5.0"}, ""},
+		{"2.8.0", []string{"<2.9.0|>=3.0.0,<3.2.0", ">=2.0.0,<=2.99.0"}, ""},
 	} {
 		if got := FirstFixed(test.installed, test.affected); got != test.want {
 			t.Errorf("FirstFixed(%q, %q) = %q, want %q", test.installed, test.affected, got, test.want)

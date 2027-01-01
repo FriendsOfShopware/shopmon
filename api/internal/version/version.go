@@ -96,25 +96,26 @@ func Satisfies(version, constraint string) (bool, error) {
 	return goversion.Satisfies(normalizeVersion(version), constraint)
 }
 
-// FirstFixed returns the lowest later version that none of the affected
-// constraints matches: "4.0.5" for 4.0.3 and "<3.2.6|>=4.0.0,<4.0.5". Only the
-// ends of affected ranges are known to be releases, so it is empty when none of
-// them is safe, when a constraint is missing or invalid, or when installed is not
-// affected, such as a branch.
+// FirstFixed returns the version that ends the affected ranges installed is in,
+// if none of the affected constraints matches it: "4.0.5" for 4.0.3 and
+// "<3.2.6|>=4.0.0,<4.0.5". Ranges of other release lines don't count, so it is
+// empty rather than an upgrade nobody asked for.
 func FirstFixed(installed string, affected []string) string {
 	best := ""
-	if safe(installed, affected) {
-		return best
-	}
 	for _, constraint := range affected {
-		for limit := range strings.FieldsFuncSeq(constraint, func(r rune) bool { return r == '|' || r == ',' }) {
-			candidate, ok := strings.CutPrefix(strings.TrimSpace(limit), "<")
-			if !ok || strings.HasPrefix(candidate, "=") {
+		for affectedRange := range strings.SplitSeq(constraint, "|") {
+			if inside, err := Satisfies(installed, affectedRange); err != nil || !inside {
 				continue
 			}
-			candidate = strings.TrimSpace(candidate)
-			if IsNewer(installed, candidate) && (best == "" || Compare(candidate, best) < 0) && safe(candidate, affected) {
-				best = candidate
+			for limit := range strings.SplitSeq(affectedRange, ",") {
+				candidate, ok := strings.CutPrefix(strings.TrimSpace(limit), "<")
+				if !ok || strings.HasPrefix(candidate, "=") {
+					continue
+				}
+				candidate = strings.TrimSpace(candidate)
+				if (best == "" || Compare(candidate, best) < 0) && safe(candidate, affected) {
+					best = candidate
+				}
 			}
 		}
 	}
