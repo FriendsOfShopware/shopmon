@@ -161,6 +161,7 @@ const ICONS: Record<DashboardTask["kind"], Component> = {
   securityPluginInstall: IconShield,
   securityPluginUpdate: IconShield,
   packageUpdate: IconShield,
+  runtimeUpdate: IconShield,
   check: IconWrench,
   tasks: IconClock,
   accounts: IconUser,
@@ -206,13 +207,15 @@ function toRow(task: DashboardTask) {
     if (text) shop.findings.push(text);
   }
   const rows = [...shops.values()];
-  const composer = task.kind === "packageUpdate";
+  const update = task.targetVersion ? `${task.subject}:^${task.targetVersion}` : task.subject;
   return {
     key: [
       task.kind,
       task.action,
       task.subject,
       task.targetVersion,
+      // Without a target, two release lines of a library look the same.
+      task.targetVersion ? "" : task.details[0]?.environmentId,
       task.action ? "" : task.checkId + task.message,
     ].join("|"),
     task,
@@ -220,7 +223,8 @@ function toRow(task: DashboardTask) {
     title: title(task),
     summary: summary(task, rows),
     explanation: explanation(task),
-    command: composer ? `composer update ${task.subject} --with-all-dependencies` : "",
+    command:
+      task.kind === "packageUpdate" ? `composer update "${update}" --with-all-dependencies` : "",
     shops: rows,
   };
 }
@@ -297,6 +301,11 @@ function title(task: DashboardTask): string {
       return version
         ? t("dashboard.task.shopwareUpdate", { line: task.subject, version })
         : t("dashboard.task.shopwareUpgrade", { line: task.subject });
+    case "runtimeUpdate":
+      return t(version ? "dashboard.task.runtimeUpdateTo" : "dashboard.task.runtimeUpdate", {
+        subject: task.subject,
+        version,
+      });
     case "packageUpdate":
       return t(version ? "dashboard.task.packageUpdateTo" : "dashboard.task.packageUpdate", {
         subject: task.subject,

@@ -96,24 +96,40 @@ func Satisfies(version, constraint string) (bool, error) {
 	return goversion.Satisfies(normalizeVersion(version), constraint)
 }
 
-// FirstFixed returns the version that ends the affected range installed is in:
-// "4.0.5" for 4.0.3 and "<3.2.6|>=4.0.0,<4.0.5". It is empty when the version is
-// not affected or the range does not name the release that follows it.
-func FirstFixed(installed, affected string) string {
-	for affectedRange := range strings.SplitSeq(affected, "|") {
-		affectedRange = strings.TrimSpace(affectedRange)
-		if affectedRange == "" {
-			continue
-		}
-		if ok, err := Satisfies(installed, affectedRange); err != nil || !ok {
-			continue
-		}
-		for limit := range strings.SplitSeq(affectedRange, ",") {
-			fixed, ok := strings.CutPrefix(strings.TrimSpace(limit), "<")
-			if ok && !strings.HasPrefix(fixed, "=") {
-				return strings.TrimSpace(fixed)
+// FirstFixed returns the lowest later version that none of the affected
+// constraints matches: "4.0.5" for 4.0.3 and "<3.2.6|>=4.0.0,<4.0.5". Only the
+// ends of affected ranges are known to be releases, so it is empty when none of
+// them is safe, when a constraint is missing or invalid, or when installed is not
+// affected, such as a branch.
+func FirstFixed(installed string, affected []string) string {
+	best := ""
+	if safe(installed, affected) {
+		return best
+	}
+	for _, constraint := range affected {
+		for limit := range strings.FieldsFuncSeq(constraint, func(r rune) bool { return r == '|' || r == ',' }) {
+			candidate, ok := strings.CutPrefix(strings.TrimSpace(limit), "<")
+			if !ok || strings.HasPrefix(candidate, "=") {
+				continue
+			}
+			candidate = strings.TrimSpace(candidate)
+			if IsNewer(installed, candidate) && (best == "" || Compare(candidate, best) < 0) && safe(candidate, affected) {
+				best = candidate
 			}
 		}
 	}
-	return ""
+	return best
+}
+
+// safe reports whether no constraint matches; an unusable one counts as a match.
+func safe(version string, affected []string) bool {
+	for _, constraint := range affected {
+		if constraint == "" {
+			return false
+		}
+		if matches, err := Satisfies(version, constraint); err != nil || matches {
+			return false
+		}
+	}
+	return true
 }

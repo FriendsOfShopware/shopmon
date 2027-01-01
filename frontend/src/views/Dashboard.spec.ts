@@ -153,6 +153,14 @@ const mockDashboard = {
       advisories: [{ id: "CVE-2026-3", title: "Sandbox bypass", severity: "medium" }],
     }),
     task({
+      urgency: "soon",
+      kind: "runtimeUpdate",
+      subject: "PHP",
+      targetVersion: "8.3.29",
+      details: [found(1, "", "8.3.20")],
+      advisories: [{ id: "CVE-2026-4", title: "Heap overflow", severity: "high" }],
+    }),
+    task({
       urgency: "later",
       action: "phpSettings",
       details: [
@@ -393,7 +401,14 @@ describe("Dashboard", () => {
     const library = row("Update the library twig/twig to 3.20.1 or later");
     expect(library.text()).toContain("3.1.0 installed · Closes 1 security advisory");
     await library.find("button").trigger("click");
-    expect(library.find("code").text()).toContain("composer update twig/twig");
+    expect(library.find("code").text()).toContain(
+      'composer update "twig/twig:^3.20.1" --with-all-dependencies',
+    );
+
+    // Composer can't update PHP itself.
+    const php = row("Update PHP to 8.3.29 or later");
+    await php.find("button").trigger("click");
+    expect(php.find("code").exists()).toBe(false);
 
     // Without advice, the message of the check has to do.
     expect(wrapper.text()).toContain("Custom check failed");

@@ -24,6 +24,7 @@ const (
 	taskPluginInstall    = "securityPluginInstall"
 	taskPluginUpdate     = "securityPluginUpdate"
 	taskPackageUpdate    = "packageUpdate"
+	taskRuntimeUpdate    = "runtimeUpdate"
 	taskExtensionUpdates = "extensionUpdates"
 )
 
@@ -156,7 +157,7 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 		known               bool
 	}
 	groups := make(map[key]*api.DashboardTask)
-	incomplete := make(map[key]bool)
+	packages := make(map[key]packageVersions)
 	var order []key
 	for _, row := range rows {
 		k := key{}
@@ -167,7 +168,10 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 			// Shops on another major version need another release.
 			installed = row.InstalledVersion
 			k.line, _, _ = strings.Cut(strings.TrimPrefix(installed, "v"), ".")
-			target = version.FirstFixed(installed, row.AffectedVersions)
+			// Advisories also cover what the server runs, which Composer can't update.
+			if name := runtimes[row.PackageName]; name != "" {
+				k.kind, k.subject, k.line = taskRuntimeUpdate, name, releaseLine(installed)
+			}
 		case strings.Contains(row.MessageKey, "advisoryPluginOutdated"), strings.Contains(row.MessageKey, "advisoryInstallPlugin"):
 			k.kind = taskPluginInstall
 			if strings.Contains(row.MessageKey, "advisoryPluginOutdated") {
@@ -175,9 +179,9 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 			}
 			target, installed = row.PluginFixVersion, row.PluginVersion
 			// Each line has its own plugin branch, whose fixes the others lack.
-			k.subject = shopwareLine(row.ShopwareVersion)
+			k.subject = releaseLine(row.ShopwareVersion)
 		default:
-			k.kind, k.subject = taskShopwareUpdate, shopwareLine(row.ShopwareVersion)
+			k.kind, k.subject = taskShopwareUpdate, releaseLine(row.ShopwareVersion)
 			var patched map[string]string
 			if err := json.Unmarshal(row.FirstPatchedVersions, &patched); err != nil {
 				return nil, fmt.Errorf("decode patched versions of %s: %w", row.AdvisoryID, err)
@@ -188,11 +192,17 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 				target = ""
 			}
 		}
-		// A package has one row, which names a version only if that closes all.
-		k.known = target != "" || k.kind == taskPackageUpdate
-		if target == "" {
-			incomplete[k] = true
+		// A package has one row, which names a version only if that closes all
+		// of its advisories in every shop.
+		if row.PackageName != "" {
+			versions := packages[k]
+			versions.affected = append(versions.affected, row.AffectedVersions)
+			if versions.installed == "" || version.Compare(installed, versions.installed) > 0 {
+				versions.installed = installed
+			}
+			packages[k] = versions
 		}
+		k.known = target != ""
 
 		task, ok := groups[k]
 		if !ok {
@@ -217,8 +227,10 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 	tasks := make([]api.DashboardTask, 0, len(order))
 	for _, k := range order {
 		task := groups[k]
-		if incomplete[k] {
-			task.TargetVersion = nil
+		if versions, ok := packages[k]; ok {
+			if target := version.FirstFixed(versions.installed, versions.affected); target != "" {
+				task.TargetVersion = &target
+			}
 		}
 		slices.SortStableFunc(task.Advisories, func(a, b api.DashboardAdvisory) int {
 			return cmp.Compare(rank(severities, a.Severity), rank(severities, b.Severity))
@@ -228,8 +240,17 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 	return tasks, nil
 }
 
-// shopwareLine returns the release line of a version: "6.7" for "6.7.8.0".
-func shopwareLine(shopwareVersion string) string {
+// runtimes are the advisory packages that are not Composer packages.
+var runtimes = map[string]string{"php": "PHP", "mysql": "MySQL", "mariadb": "MariaDB"}
+
+// packageVersions holds the newest installed version and the ranges to leave.
+type packageVersions struct {
+	installed string
+	affected  []string
+}
+
+// releaseLine returns the release line of a version: "6.7" for "6.7.8.0".
+func releaseLine(shopwareVersion string) string {
 	parts := strings.SplitN(shopwareVersion, ".", 3)
 	if len(parts) < 2 {
 		return shopwareVersion

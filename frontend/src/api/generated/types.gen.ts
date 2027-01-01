@@ -855,7 +855,7 @@ export type DashboardTask = {
     advisories: Array<DashboardAdvisory>;
     checkId: string;
     details: Array<DashboardTaskDetail>;
-    kind: 'outage' | 'connection' | 'shopwareUpdate' | 'securityPluginInstall' | 'securityPluginUpdate' | 'packageUpdate' | 'check' | 'tasks' | 'accounts' | 'extensionUpdates';
+    kind: 'outage' | 'connection' | 'shopwareUpdate' | 'securityPluginInstall' | 'securityPluginUpdate' | 'packageUpdate' | 'runtimeUpdate' | 'check' | 'tasks' | 'accounts' | 'extensionUpdates';
     message: string;
     messageKey: string | null;
     params: {

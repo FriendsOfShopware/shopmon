@@ -35,7 +35,11 @@ func TestUpdateTasksMergeAdvisoriesIntoUpdates(t *testing.T) {
 	otherMajor := dependency
 	otherMajor.InstalledVersion, otherMajor.AffectedVersions = "2.8.0", "<2.9.0|>=3.0.0,<3.20.1"
 	noFix := otherMajor
-	noFix.AdvisoryID, noFix.AffectedVersions = "I", "<=2.8.0"
+	noFix.AdvisoryID, noFix.AffectedVersions = "I", ">=2.0.0,<3.0.0|>=3.0.0"
+	php := dependency
+	php.PackageName, php.InstalledVersion, php.AffectedVersions = "php", "8.1.30", "<8.1.34|>=8.3.0,<8.3.29"
+	newerPHP := php
+	newerPHP.InstalledVersion = "8.3.20"
 
 	tasks, err := updateTasks([]queries.ListDashboardAdvisoriesRow{
 		advisoryRow(1, "A", "medium", "6.7.8.0", patched),
@@ -48,7 +52,7 @@ func TestUpdateTasksMergeAdvisoriesIntoUpdates(t *testing.T) {
 		// Still affected on the version that is said to fix it.
 		advisoryRow(3, "G", "low", "6.6.10.18", patched),
 		olderBranch,
-		dependency, dependencyNewer, otherMajor, noFix,
+		dependency, dependencyNewer, otherMajor, noFix, php, newerPHP,
 	})
 	require.NoError(t, err)
 
@@ -78,6 +82,8 @@ func TestUpdateTasksMergeAdvisoriesIntoUpdates(t *testing.T) {
 		{taskPluginUpdate, "6.6", "3.0.2", urgencySoon, []int{3}, []string{"D"}},
 		{taskPackageUpdate, "twig/twig", "3.20.1", urgencySoon, []int{3}, []string{"F", "H"}},
 		{taskPackageUpdate, "twig/twig", "", urgencySoon, []int{3}, []string{"F", "I"}},
+		{taskRuntimeUpdate, "PHP", "8.1.34", urgencySoon, []int{3}, []string{"F"}},
+		{taskRuntimeUpdate, "PHP", "8.3.29", urgencySoon, []int{3}, []string{"F"}},
 	}, got)
 }
 

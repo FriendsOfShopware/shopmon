@@ -399,7 +399,7 @@ type AccountDashboard struct {
 
 // DashboardTask is one thing to do and the environments it applies to.
 type DashboardTask struct {
-	Kind    string `json:"kind" enum:"outage,connection,shopwareUpdate,securityPluginInstall,securityPluginUpdate,packageUpdate,check,tasks,accounts,extensionUpdates"`
+	Kind    string `json:"kind" enum:"outage,connection,shopwareUpdate,securityPluginInstall,securityPluginUpdate,packageUpdate,runtimeUpdate,check,tasks,accounts,extensionUpdates"`
 	Urgency string `json:"urgency" enum:"today,soon,later"`
 
 	// Subject What to update: a Shopware line such as "6.7" (also for the security plugin), or a Composer package.

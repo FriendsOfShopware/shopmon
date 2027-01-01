@@ -92,13 +92,23 @@ func TestIsNewer(t *testing.T) {
 }
 
 func TestFirstFixed(t *testing.T) {
-	const affected = "<3.2.6|>=4.0.0,<4.0.5"
-	for installed, want := range map[string]string{"3.1.0": "3.2.6", "v4.0.3": "4.0.5", "3.9.0": "", "4.0.5": "", "dev-main": ""} {
-		if got := FirstFixed(installed, affected); got != want {
-			t.Errorf("FirstFixed(%q) = %q, want %q", installed, got, want)
+	for _, test := range []struct {
+		installed string
+		affected  []string
+		want      string
+	}{
+		{"3.1.0", []string{"<3.2.6|>=4.0.0,<4.0.5"}, "3.2.6"},
+		{"v4.0.3", []string{"<3.2.6|>=4.0.0,<4.0.5"}, "4.0.5"},
+		{"dev-main", []string{"<3.2.6"}, ""},
+		{"1.0.0", []string{">=1.0.0,<=1.4.0"}, ""},
+		{"1.0.0", []string{"<1.1.0", ""}, ""},
+		{"1.0.0", []string{"<1.1.0", "invalid"}, ""},
+		// The end of one range can lie in the next one, or in another advisory.
+		{"3.1.0", []string{"<3.2.0|>=3.2.0,<3.4.0"}, "3.4.0"},
+		{"3.1.0", []string{"<3.2.0|>=3.4.0,<3.6.0", "<3.5.0"}, "3.6.0"},
+	} {
+		if got := FirstFixed(test.installed, test.affected); got != test.want {
+			t.Errorf("FirstFixed(%q, %q) = %q, want %q", test.installed, test.affected, got, test.want)
 		}
-	}
-	if got := FirstFixed("1.0.0", ">=1.0.0,<=1.4.0"); got != "" {
-		t.Errorf("an inclusive limit does not name the fix, got %q", got)
 	}
 }

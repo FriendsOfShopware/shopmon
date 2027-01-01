@@ -695,7 +695,9 @@
       "tasks": "Überfällige geplante Aufgaben wieder zum Laufen bringen",
       "accounts": "Kontoänderungen prüfen",
       "extensionUpdates": "{count} Erweiterung aktualisieren | {count} Erweiterungen aktualisieren",
-      "packageUpdateTo": "Bibliothek {subject} auf {version} oder neuer aktualisieren"
+      "packageUpdateTo": "Bibliothek {subject} auf {version} oder neuer aktualisieren",
+      "runtimeUpdateTo": "{subject} auf {version} oder neuer aktualisieren",
+      "runtimeUpdate": "{subject} aktualisieren"
     },
     "taskHelp": {
       "outage": "Die Erreichbarkeitsprüfung des Shops schlägt mehrmals hintereinander fehl.",
@@ -705,7 +707,8 @@
       "securityPluginUpdate": "Das Plugin schließt diese Lücken ohne Shopware-Update.",
       "packageUpdate": "Shopware oder eine Erweiterung nutzt diese Bibliothek. Führe diesen Befehl im Projektordner des Shops aus. Lehnt Composer ab, aktualisiere Shopware oder die Erweiterung, die die alte Version braucht.",
       "tasks": "Diese Aufgaben liefen nicht, als sie sollten, zum Beispiel Aufräumen, Produktexporte oder Suchindexierung. Prüfe, ob der Runner für geplante Aufgaben und die Queue-Worker auf dem Server laufen.",
-      "accounts": "Konten wurden angelegt oder ihre Rechte geändert. Bestätige, dass das du oder dein Team warst."
+      "accounts": "Konten wurden angelegt oder ihre Rechte geändert. Bestätige, dass das du oder dein Team warst.",
+      "runtimeUpdate": "Die Version auf dem Server hat bekannte Sicherheitslücken. Aktualisiere sie auf dem Server oder beim Hoster. Bleibst du bei derselben Versionsreihe, zum Beispiel 8.3, vermeidest du Überraschungen. Linux-Distributionen schließen Lücken manchmal, ohne die Versionsnummer zu erhöhen."
     },
     "expires": "Läuft ab am {date}",
     "setup": {

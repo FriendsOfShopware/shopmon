@@ -695,7 +695,9 @@
       "tasks": "Get overdue scheduled tasks running",
       "accounts": "Review account changes",
       "extensionUpdates": "Update {count} extension | Update {count} extensions",
-      "packageUpdateTo": "Update the library {subject} to {version} or later"
+      "packageUpdateTo": "Update the library {subject} to {version} or later",
+      "runtimeUpdateTo": "Update {subject} to {version} or later",
+      "runtimeUpdate": "Update {subject}"
     },
     "taskHelp": {
       "outage": "The shop's health check fails several times in a row.",
@@ -705,7 +707,8 @@
       "securityPluginUpdate": "The plugin closes these issues without a Shopware update.",
       "packageUpdate": "Shopware or an extension uses this library. Run this command in the shop's project folder. If Composer refuses, update Shopware or the extension that needs the older version.",
       "tasks": "These jobs did not run when they should have, for example cleanups, product exports or search indexing. Check that the scheduled task runner and the queue workers run on the server.",
-      "accounts": "Accounts were created, or their rights changed. Confirm that this was you or your team."
+      "accounts": "Accounts were created, or their rights changed. Confirm that this was you or your team.",
+      "runtimeUpdate": "The version on the server has known security holes. Update it on the server or at the hoster. Staying on the same release line, for example 8.3, avoids surprises. Linux distributions sometimes fix holes without raising the version number."
     },
     "expires": "Expires on {date}",
     "setup": {
