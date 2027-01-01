@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -112,4 +113,48 @@ func TestUptimeSettingsNeedMembership(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
 	resp = uptimeRequest(t, http.MethodGet, base+"/uptime", outsider, nil)
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+}
+
+func TestUptimeMaintenanceLimitHoldsUnderParallelRequests(t *testing.T) {
+	env := testutil.Setup(t)
+	token := env.SeedUser(t, "user-1", "Test User", "test@example.com", "user")
+	env.SeedOrganization(t, "org-1", "Test Org", "test-org", "user-1")
+	shopID := env.SeedShop(t, "org-1", "Test Shop")
+	environmentID := env.SeedEnvironment(t, "org-1", shopID, "Production", "https://env.example.com")
+	url := fmt.Sprintf("%s/api/environments/%d/uptime-maintenance", env.Server.URL, environmentID)
+
+	start := time.Now().UTC().Add(time.Hour).Truncate(time.Minute)
+	const requests = 30
+	codes := make(chan int, requests)
+	var wg sync.WaitGroup
+	for i := range requests {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			body, _ := json.Marshal(map[string]any{
+				"startsAt": start.Add(time.Duration(i) * 2 * time.Hour),
+				"endsAt":   start.Add(time.Duration(i)*2*time.Hour + time.Hour),
+			})
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, url, bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				codes <- 0
+				return
+			}
+			_ = resp.Body.Close()
+			codes <- resp.StatusCode
+		}()
+	}
+	wg.Wait()
+	close(codes)
+	created := 0
+	for code := range codes {
+		if code == http.StatusCreated {
+			created++
+		}
+	}
+	assert.Equal(t, 20, created)
+	assert.Len(t, getUptimeHistory(t, env.Server.URL, token, environmentID).Maintenance, 20)
 }

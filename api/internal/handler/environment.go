@@ -9,8 +9,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/friendsofshopware/shopmon/api/internal/api"
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring"
-	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring/sitespeed"
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
 	environmentread "github.com/friendsofshopware/shopmon/api/internal/readmodel/environment"
 	"github.com/friendsofshopware/shopmon/api/internal/shopware"
 )

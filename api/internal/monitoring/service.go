@@ -107,8 +107,9 @@ type Repository interface {
 	// SetUptimeInterval stores the environment's check interval; nil keeps
 	// the worker default.
 	SetUptimeInterval(ctx context.Context, environmentID int32, seconds *int, defaultInterval time.Duration, now time.Time) error
-	CountUpcomingUptimeMaintenance(ctx context.Context, environmentID int32, now time.Time) (int, error)
-	CreateUptimeMaintenance(ctx context.Context, environmentID int32, window uptime.Maintenance, userID string) (int32, error)
+	// CreateUptimeMaintenance adds a window, or returns
+	// uptime.ErrTooManyMaintenance when maxUpcoming windows have not ended.
+	CreateUptimeMaintenance(ctx context.Context, environmentID int32, window uptime.Maintenance, userID string, now time.Time, maxUpcoming int) (int32, error)
 	// DeleteUptimeMaintenance returns uptime.ErrMaintenanceNotFound when the
 	// window does not belong to the environment.
 	DeleteUptimeMaintenance(ctx context.Context, environmentID, windowID int32) error
@@ -606,15 +607,11 @@ func (s *Service) CreateUptimeMaintenance(ctx context.Context, userID string, en
 	if err != nil {
 		return 0, err
 	}
-	upcoming, err := s.repository.CountUpcomingUptimeMaintenance(ctx, environmentID, now)
+	id, err := s.repository.CreateUptimeMaintenance(ctx, environmentID, window, userID, now, uptime.MaxUpcomingMaintenance)
 	if err != nil {
-		return 0, fmt.Errorf("count uptime maintenance: %w", err)
-	}
-	if upcoming >= uptime.MaxUpcomingMaintenance {
-		return 0, uptime.ErrTooManyMaintenance
-	}
-	id, err := s.repository.CreateUptimeMaintenance(ctx, environmentID, window, userID)
-	if err != nil {
+		if errors.Is(err, uptime.ErrTooManyMaintenance) {
+			return 0, err
+		}
 		return 0, fmt.Errorf("create uptime maintenance: %w", err)
 	}
 	return id, nil

@@ -18,8 +18,6 @@ type Monitor struct {
 	// LastDeploymentEnd is when the environment's latest recorded deployment
 	// finished, if any.
 	LastDeploymentEnd *time.Time
-	// InMaintenance is true while a planned maintenance window is open.
-	InMaintenance bool
 }
 
 // CheckRecord is what one check writes back.
@@ -54,6 +52,9 @@ type Repository interface {
 	Record(ctx context.Context, record CheckRecord) (RecordResult, error)
 	// MarkAlertSent records that an incident alert reached everyone.
 	MarkAlertSent(ctx context.Context, alert Alert) error
+	// InMaintenance reports whether a planned maintenance window is open at
+	// the given moment.
+	InMaintenance(ctx context.Context, environmentID int32, at time.Time) (bool, error)
 }
 
 // RecordResult reports what Record changed beyond the state row.
@@ -344,7 +345,15 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 // maintenance, while a deployment is settling, or while the canaries show
 // Shopmon's own network is broken.
 func (l *Loop) failureCounts(ctx context.Context, mon Monitor, checkedAt time.Time, held bool) bool {
-	if held || mon.InMaintenance {
+	if held {
+		return false
+	}
+	// Judged when the probe finished, not when it was claimed, so a window
+	// that starts or ends during a slow probe is respected.
+	inMaintenance, err := l.repo.InMaintenance(ctx, mon.EnvironmentID, checkedAt)
+	if err != nil {
+		slog.Error("uptime: failed to check maintenance, counting the failure", "environmentId", mon.EnvironmentID, "error", err)
+	} else if inMaintenance {
 		return false
 	}
 	if mon.LastDeploymentEnd != nil && l.cfg.DeploymentSettle > 0 &&

@@ -122,11 +122,10 @@ func (r *stubRepository) SetUptimeInterval(_ context.Context, _ int32, seconds *
 	return nil
 }
 
-func (r *stubRepository) CountUpcomingUptimeMaintenance(context.Context, int32, time.Time) (int, error) {
-	return r.upcomingMaintenance, nil
-}
-
-func (r *stubRepository) CreateUptimeMaintenance(_ context.Context, _ int32, window uptime.Maintenance, _ string) (int32, error) {
+func (r *stubRepository) CreateUptimeMaintenance(_ context.Context, _ int32, window uptime.Maintenance, _ string, _ time.Time, maxUpcoming int) (int32, error) {
+	if r.upcomingMaintenance >= maxUpcoming {
+		return 0, uptime.ErrTooManyMaintenance
+	}
 	r.createdMaintenance = append(r.createdMaintenance, window)
 	return int32(len(r.createdMaintenance)), nil //nolint:gosec // test
 }

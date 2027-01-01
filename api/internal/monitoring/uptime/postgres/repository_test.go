@@ -105,32 +105,35 @@ func TestClaimDueUsesTheEnvironmentsIntervalAndMaintenance(t *testing.T) {
 	monitors, err := repo.ClaimDue(ctx, now, 5*time.Minute, 10)
 	require.NoError(t, err)
 	require.Len(t, monitors, 2)
-	byID := map[int32]uptime.Monitor{monitors[0].EnvironmentID: monitors[0], monitors[1].EnvironmentID: monitors[1]}
-	assert.False(t, byID[ids[0]].InMaintenance)
-	assert.True(t, byID[ids[1]].InMaintenance)
+	in, err := repo.InMaintenance(ctx, ids[0], now)
+	require.NoError(t, err)
+	assert.False(t, in)
+	in, err = repo.InMaintenance(ctx, ids[1], now)
+	require.NoError(t, err)
+	assert.True(t, in)
+	in, err = repo.InMaintenance(ctx, ids[1], now.Add(time.Hour))
+	require.NoError(t, err)
+	assert.False(t, in, "the window has ended by then")
 
-	var fastNext, defaultNext time.Time
-	require.NoError(t, pool.QueryRow(ctx, `SELECT next_check_at FROM environment_uptime WHERE environment_id = $1`, ids[0]).Scan(&fastNext))
-	require.NoError(t, pool.QueryRow(ctx, `SELECT next_check_at FROM environment_uptime WHERE environment_id = $1`, ids[1]).Scan(&defaultNext))
-	assert.True(t, fastNext.Equal(now.Add(time.Minute)))
-	assert.True(t, defaultNext.Equal(now.Add(5*time.Minute)))
+	assert.True(t, nextCheck(t, q, ids[0]).Equal(now.Add(time.Minute)))
+	assert.True(t, nextCheck(t, q, ids[1]).Equal(now.Add(5*time.Minute)))
 }
 
 func TestSetUptimeIntervalPullsTheNextCheckForward(t *testing.T) {
 	repo, pool, ids := setup(t, 1)
 	ctx := context.Background()
 	require.NoError(t, repo.EnsureMonitors(ctx, now.Add(-time.Hour), 0))
-	_, err := pool.Exec(ctx, `UPDATE environment_uptime SET next_check_at = $1 WHERE environment_id = $2`, now.Add(10*time.Minute), ids[0])
+	// A claim with a 10-minute interval puts the next check far out.
+	_, err := repo.ClaimDue(ctx, now, 10*time.Minute, 1)
 	require.NoError(t, err)
 
+	q := queries.New(pool)
 	fast := int32(60)
-	_, err = queries.New(pool).SetUptimeInterval(ctx, queries.SetUptimeIntervalParams{
+	_, err = q.SetUptimeInterval(ctx, queries.SetUptimeIntervalParams{
 		IntervalSeconds: &fast, Now: timestamp(now), DefaultIntervalSeconds: 300, EnvironmentID: ids[0],
 	})
 	require.NoError(t, err)
-	var next time.Time
-	require.NoError(t, pool.QueryRow(ctx, `SELECT next_check_at FROM environment_uptime WHERE environment_id = $1`, ids[0]).Scan(&next))
-	assert.True(t, next.Equal(now.Add(time.Minute)))
+	assert.True(t, nextCheck(t, q, ids[0]).Equal(now.Add(time.Minute)))
 }
 
 func TestClaimDueReturnsLastDeployment(t *testing.T) {
@@ -551,4 +554,20 @@ func TestRecordDropsStaleAndSupersededAlerts(t *testing.T) {
 	require.Len(t, res.Alerts, 1, "the older recovery is superseded by the new incident")
 	assert.Equal(t, uptime.AlertDown, res.Alerts[0].Kind)
 	assert.Equal(t, uptime.ReasonRequestFailed, res.Alerts[0].Reason)
+}
+
+func nextCheck(t *testing.T, q *queries.Queries, environmentID int32) time.Time {
+	t.Helper()
+	state, err := q.GetEnvironmentUptime(context.Background(), environmentID)
+	require.NoError(t, err)
+	return state.NextCheckAt.Time
+}
+
+func TestClaimDueKeepsSubSecondIntervalsApart(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	require.NoError(t, repo.EnsureMonitors(ctx, now.Add(-time.Hour), 0))
+	_, err := repo.ClaimDue(ctx, now, 500*time.Millisecond, 1)
+	require.NoError(t, err)
+	assert.True(t, nextCheck(t, queries.New(pool), ids[0]).Equal(now.Add(500*time.Millisecond)))
 }

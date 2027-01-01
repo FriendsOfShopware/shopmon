@@ -101,21 +101,16 @@ WITH due AS (
   FOR UPDATE SKIP LOCKED
 )
 UPDATE environment_uptime u
-SET next_check_at = $1::timestamp + make_interval(secs => COALESCE(u.interval_seconds, $2::int)::double precision)
+SET next_check_at = $1::timestamp + make_interval(secs => COALESCE(u.interval_seconds::double precision, $2::double precision))
 FROM due, environment e
 LEFT JOIN deployment d ON d.id = e.active_deployment_id
 WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
-RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end,
-  EXISTS (
-    SELECT 1 FROM environment_uptime_maintenance m
-    WHERE m.environment_id = u.environment_id
-      AND m.starts_at <= $1::timestamp AND m.ends_at > $1::timestamp
-  )::boolean AS in_maintenance
+RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end
 `
 
 type ClaimDueUptimeMonitorsParams struct {
 	Now             pgtype.Timestamp `json:"now"`
-	IntervalSeconds int32            `json:"interval_seconds"`
+	IntervalSeconds float64          `json:"interval_seconds"`
 	BatchSize       int32            `json:"batch_size"`
 }
 
@@ -126,7 +121,6 @@ type ClaimDueUptimeMonitorsRow struct {
 	ConsecutiveFailures  int32            `json:"consecutive_failures"`
 	ConsecutiveSuccesses int32            `json:"consecutive_successes"`
 	LastDeploymentEnd    pgtype.Timestamp `json:"last_deployment_end"`
-	InMaintenance        bool             `json:"in_maintenance"`
 }
 
 // Claims due monitors and moves their next check one interval ahead in the
@@ -148,7 +142,6 @@ func (q *Queries) ClaimDueUptimeMonitors(ctx context.Context, arg ClaimDueUptime
 			&i.ConsecutiveFailures,
 			&i.ConsecutiveSuccesses,
 			&i.LastDeploymentEnd,
-			&i.InMaintenance,
 		); err != nil {
 			return nil, err
 		}
@@ -352,6 +345,26 @@ func (q *Queries) InsertUptimeDownCheck(ctx context.Context, arg InsertUptimeDow
 		return nil, err
 	}
 	return items, nil
+}
+
+const isUptimeInMaintenance = `-- name: IsUptimeInMaintenance :one
+SELECT EXISTS (
+  SELECT 1 FROM environment_uptime_maintenance
+  WHERE environment_id = $1
+    AND starts_at <= $2::timestamp AND ends_at > $2::timestamp
+)::boolean
+`
+
+type IsUptimeInMaintenanceParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	At            pgtype.Timestamp `json:"at"`
+}
+
+func (q *Queries) IsUptimeInMaintenance(ctx context.Context, arg IsUptimeInMaintenanceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isUptimeInMaintenance, arg.EnvironmentID, arg.At)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const isUptimeIncidentOpen = `-- name: IsUptimeIncidentOpen :one
@@ -617,6 +630,17 @@ func (q *Queries) ListUptimeMaintenance(ctx context.Context, arg ListUptimeMaint
 	return items, nil
 }
 
+const lockEnvironmentForUptimeMaintenance = `-- name: LockEnvironmentForUptimeMaintenance :exec
+SELECT id FROM environment WHERE id = $1 FOR UPDATE
+`
+
+// Serializes new maintenance windows of one environment, so the limit on
+// upcoming windows holds under parallel requests.
+func (q *Queries) LockEnvironmentForUptimeMaintenance(ctx context.Context, id int32) error {
+	_, err := q.db.Exec(ctx, lockEnvironmentForUptimeMaintenance, id)
+	return err
+}
+
 const openUptimeIncident = `-- name: OpenUptimeIncident :many
 INSERT INTO environment_uptime_incident (environment_id, started_at, status_code, error)
 VALUES ($1, $2::timestamp, $3, $4)
@@ -752,14 +776,14 @@ INSERT INTO environment_uptime (environment_id, next_check_at, interval_seconds)
 VALUES ($1, $2::timestamp, $3)
 ON CONFLICT (environment_id) DO UPDATE
 SET interval_seconds = EXCLUDED.interval_seconds,
-    next_check_at = LEAST(environment_uptime.next_check_at, $2::timestamp + make_interval(secs => COALESCE(EXCLUDED.interval_seconds, $4::int)::double precision))
+    next_check_at = LEAST(environment_uptime.next_check_at, $2::timestamp + make_interval(secs => COALESCE(EXCLUDED.interval_seconds::double precision, $4::double precision)))
 `
 
 type SetUptimeIntervalParams struct {
 	EnvironmentID          int32            `json:"environment_id"`
 	Now                    pgtype.Timestamp `json:"now"`
 	IntervalSeconds        *int32           `json:"interval_seconds"`
-	DefaultIntervalSeconds int32            `json:"default_interval_seconds"`
+	DefaultIntervalSeconds float64          `json:"default_interval_seconds"`
 }
 
 // A shorter interval takes effect at once instead of after the old one. The

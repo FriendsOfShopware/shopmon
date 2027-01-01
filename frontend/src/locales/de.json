@@ -1549,6 +1549,7 @@
     "maintenanceAdded": "Wartungsfenster hinzugefügt",
     "maintenanceTimezone": "Zeiten in deiner Zeitzone ({timezone}).",
     "inMaintenance": "Wartungsfenster läuft",
+    "reloadFailed": "Gespeichert, aber die neuen Einstellungen konnten nicht geladen werden. Lade die Seite neu, um sie zu sehen.",
     "loadFailed": "Der Uptime-Verlauf konnte nicht geladen werden.",
     "paused": "Prüfungen pausiert",
     "pausedHint": "Uptime-Prüfungen sind auf dieser Instanz ausgeschaltet. Der Verlauf endet mit der letzten Prüfung.",

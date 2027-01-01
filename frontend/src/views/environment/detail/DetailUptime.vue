@@ -28,7 +28,7 @@
             {{ currentStatusText }}
           </div>
           <div
-            v-if="history.inMaintenance"
+            v-if="inMaintenance"
             class="mt-1 text-xs text-info"
             data-test="uptime-in-maintenance"
           >
@@ -303,9 +303,11 @@
         </CardContent>
       </Card>
       <UptimeSettings
-        :environment-id="Number(route.params.environmentId)"
+        v-if="loadedId !== null"
+        :key="loadedId"
+        :environment-id="loadedId"
         :history="history"
-        @changed="load"
+        :reload="refresh"
       />
     </template>
   </div>
@@ -329,12 +331,14 @@ import {
   formatUptimeDuration,
   uptimeDayTone,
   formatUtcDay,
+  maintenanceRunning,
   uptimeSummary,
   type UptimeTone,
 } from "@/helpers/uptime";
 
 import StatusIcon from "@/components/StatusIcon.vue";
 import UptimeSettings from "@/components/environment/UptimeSettings.vue";
+import { useClock } from "@/composables/useClock";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -408,11 +412,31 @@ function incidentReason(incident: UptimeIncident) {
   return incident.error ?? (incident.statusCode ? `HTTP ${incident.statusCode}` : "–");
 }
 
+// The clock moves on while the page stays open, so a window that starts or
+// ends is shown without a reload.
+const now = useClock();
+const inMaintenance = computed(() =>
+  (history.value?.maintenance ?? []).some((w) => maintenanceRunning(w, now.value)),
+);
+
+/** The environment the shown history belongs to. */
+const loadedId = ref<number | null>(null);
 let requestId = 0;
 
-async function load() {
-  const id = route.params.environmentId;
-  if (!id) return;
+/**
+ * Loads the history of the environment in the route. On a refresh of the same
+ * environment the old history stays visible when the request fails; another
+ * environment never shows the previous one's history or settings.
+ */
+async function load(): Promise<boolean> {
+  const raw = route.params.environmentId;
+  if (!raw) return false;
+  const id = Number(raw);
+  const refreshing = loadedId.value === id && history.value !== null;
+  if (!refreshing) {
+    history.value = null;
+    loadedId.value = null;
+  }
   const request = ++requestId;
   loading.value = true;
   loadFailed.value = false;
@@ -420,23 +444,28 @@ async function load() {
     // The client resolves with an error instead of throwing, so a failed
     // request must not be rendered as an empty history.
     const { data, error: responseError } = await getEnvironmentUptimeHistory({
-      path: { environmentId: Number(id) },
+      path: { environmentId: id },
     });
-    if (request !== requestId) return;
+    if (request !== requestId) return false;
     if (responseError || !data) {
-      history.value = null;
-      loadFailed.value = true;
-      return;
+      if (!refreshing) loadFailed.value = true;
+      return false;
     }
     history.value = data;
+    loadedId.value = id;
+    return true;
   } catch (err) {
-    if (request !== requestId) return;
-    history.value = null;
-    loadFailed.value = true;
+    if (request !== requestId) return false;
+    if (!refreshing) loadFailed.value = true;
     error(err instanceof Error ? err.message : String(err));
+    return false;
   } finally {
     if (request === requestId) loading.value = false;
   }
+}
+
+function refresh() {
+  return load();
 }
 
 watch(() => route.params.environmentId, load, { immediate: true });

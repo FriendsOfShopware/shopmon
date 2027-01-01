@@ -1549,6 +1549,7 @@
     "maintenanceAdded": "Maintenance window added",
     "maintenanceTimezone": "Times are in your time zone ({timezone}).",
     "inMaintenance": "Maintenance window running",
+    "reloadFailed": "Saved, but the updated settings could not be loaded. Reload the page to see them.",
     "loadFailed": "The uptime history could not be loaded.",
     "paused": "Checks paused",
     "pausedHint": "Uptime checks are switched off on this instance. The history ends at the last check.",

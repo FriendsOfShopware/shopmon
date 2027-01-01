@@ -433,26 +433,42 @@ func (r *Repository) SetUptimeInterval(ctx context.Context, environmentID int32,
 		EnvironmentID:          environmentID,
 		Now:                    pgtype.Timestamp{Time: now, Valid: true},
 		IntervalSeconds:        stored,
-		DefaultIntervalSeconds: int32(defaultInterval / time.Second), //nolint:gosec // minutes
+		DefaultIntervalSeconds: defaultInterval.Seconds(),
 	}); err != nil {
 		return fmt.Errorf("set uptime interval: %w", err)
 	}
 	return nil
 }
 
-func (r *Repository) CountUpcomingUptimeMaintenance(ctx context.Context, environmentID int32, now time.Time) (int, error) {
-	count, err := r.queries.CountUpcomingUptimeMaintenance(ctx, queries.CountUpcomingUptimeMaintenanceParams{
+// CreateUptimeMaintenance adds a window unless the environment already has
+// maxUpcoming windows that have not ended. The environment row is locked
+// first, so parallel requests cannot both pass the limit.
+func (r *Repository) CreateUptimeMaintenance(ctx context.Context, environmentID int32, window uptime.Maintenance, userID string, now time.Time, maxUpcoming int) (id int32, err error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return 0, fmt.Errorf("begin uptime maintenance: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback(context.WithoutCancel(ctx))
+		}
+	}()
+	q := r.queries.WithTx(tx)
+	if err = q.LockEnvironmentForUptimeMaintenance(ctx, environmentID); err != nil {
+		return 0, fmt.Errorf("lock environment: %w", err)
+	}
+	count, err := q.CountUpcomingUptimeMaintenance(ctx, queries.CountUpcomingUptimeMaintenanceParams{
 		EnvironmentID: environmentID,
 		Now:           pgtype.Timestamp{Time: now, Valid: true},
 	})
 	if err != nil {
 		return 0, fmt.Errorf("count uptime maintenance: %w", err)
 	}
-	return int(count), nil
-}
-
-func (r *Repository) CreateUptimeMaintenance(ctx context.Context, environmentID int32, window uptime.Maintenance, userID string) (int32, error) {
-	id, err := r.queries.CreateUptimeMaintenance(ctx, queries.CreateUptimeMaintenanceParams{
+	if int(count) >= maxUpcoming {
+		err = uptime.ErrTooManyMaintenance
+		return 0, err
+	}
+	id, err = q.CreateUptimeMaintenance(ctx, queries.CreateUptimeMaintenanceParams{
 		EnvironmentID: environmentID,
 		StartsAt:      pgtype.Timestamp{Time: window.StartsAt, Valid: true},
 		EndsAt:        pgtype.Timestamp{Time: window.EndsAt, Valid: true},
@@ -461,6 +477,9 @@ func (r *Repository) CreateUptimeMaintenance(ctx context.Context, environmentID 
 	})
 	if err != nil {
 		return 0, fmt.Errorf("create uptime maintenance: %w", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit uptime maintenance: %w", err)
 	}
 	return id, nil
 }

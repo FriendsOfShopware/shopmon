@@ -24,16 +24,11 @@ WITH due AS (
   FOR UPDATE SKIP LOCKED
 )
 UPDATE environment_uptime u
-SET next_check_at = sqlc.arg(now)::timestamp + make_interval(secs => COALESCE(u.interval_seconds, sqlc.arg(interval_seconds)::int)::double precision)
+SET next_check_at = sqlc.arg(now)::timestamp + make_interval(secs => COALESCE(u.interval_seconds::double precision, sqlc.arg(interval_seconds)::double precision))
 FROM due, environment e
 LEFT JOIN deployment d ON d.id = e.active_deployment_id
 WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
-RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end,
-  EXISTS (
-    SELECT 1 FROM environment_uptime_maintenance m
-    WHERE m.environment_id = u.environment_id
-      AND m.starts_at <= sqlc.arg(now)::timestamp AND m.ends_at > sqlc.arg(now)::timestamp
-  )::boolean AS in_maintenance;
+RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end;
 
 -- name: RecordUptimeCheck :exec
 -- Stores one check result. next_check_at only moves when a recheck is wanted
@@ -155,7 +150,7 @@ INSERT INTO environment_uptime (environment_id, next_check_at, interval_seconds)
 VALUES (sqlc.arg(environment_id), sqlc.arg(now)::timestamp, sqlc.narg(interval_seconds))
 ON CONFLICT (environment_id) DO UPDATE
 SET interval_seconds = EXCLUDED.interval_seconds,
-    next_check_at = LEAST(environment_uptime.next_check_at, sqlc.arg(now)::timestamp + make_interval(secs => COALESCE(EXCLUDED.interval_seconds, sqlc.arg(default_interval_seconds)::int)::double precision));
+    next_check_at = LEAST(environment_uptime.next_check_at, sqlc.arg(now)::timestamp + make_interval(secs => COALESCE(EXCLUDED.interval_seconds::double precision, sqlc.arg(default_interval_seconds)::double precision)));
 
 -- name: CreateUptimeMaintenance :one
 INSERT INTO environment_uptime_maintenance (environment_id, starts_at, ends_at, reason, created_by)
@@ -164,6 +159,18 @@ RETURNING id;
 
 -- name: DeleteUptimeMaintenance :execrows
 DELETE FROM environment_uptime_maintenance WHERE id = sqlc.arg(id) AND environment_id = sqlc.arg(environment_id);
+
+-- name: LockEnvironmentForUptimeMaintenance :exec
+-- Serializes new maintenance windows of one environment, so the limit on
+-- upcoming windows holds under parallel requests.
+SELECT id FROM environment WHERE id = $1 FOR UPDATE;
+
+-- name: IsUptimeInMaintenance :one
+SELECT EXISTS (
+  SELECT 1 FROM environment_uptime_maintenance
+  WHERE environment_id = sqlc.arg(environment_id)
+    AND starts_at <= sqlc.arg(at)::timestamp AND ends_at > sqlc.arg(at)::timestamp
+)::boolean;
 
 -- name: CountUpcomingUptimeMaintenance :one
 SELECT count(*)::int FROM environment_uptime_maintenance WHERE environment_id = sqlc.arg(environment_id) AND ends_at > sqlc.arg(now)::timestamp;

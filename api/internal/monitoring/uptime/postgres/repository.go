@@ -50,7 +50,7 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 	rows, err := r.queries.ClaimDueUptimeMonitors(ctx, queries.ClaimDueUptimeMonitorsParams{
 		Now:             timestamp(now),
 		BatchSize:       int32(limit), //nolint:gosec // bounded by MaxConcurrent
-		IntervalSeconds: int32(interval / time.Second), //nolint:gosec // minutes, far below int32
+		IntervalSeconds: interval.Seconds(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claim due uptime monitors: %w", err)
@@ -66,10 +66,17 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 				Successes: row.ConsecutiveSuccesses,
 			},
 			LastDeploymentEnd: database.TimePtr(row.LastDeploymentEnd),
-			InMaintenance:     row.InMaintenance,
 		})
 	}
 	return monitors, nil
+}
+
+func (r *Repository) InMaintenance(ctx context.Context, environmentID int32, at time.Time) (bool, error) {
+	in, err := r.queries.IsUptimeInMaintenance(ctx, queries.IsUptimeInMaintenanceParams{EnvironmentID: environmentID, At: timestamp(at)})
+	if err != nil {
+		return false, fmt.Errorf("check uptime maintenance: %w", err)
+	}
+	return in, nil
 }
 
 func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (result uptime.RecordResult, err error) {

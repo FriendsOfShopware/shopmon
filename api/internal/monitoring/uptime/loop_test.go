@@ -21,6 +21,15 @@ type fakeRepo struct {
 	// owed are the alerts Record reports; sent collects MarkAlertSent calls.
 	owed []Alert
 	sent []Alert
+
+	// maintenance lists environments inside a maintenance window.
+	maintenance map[int32]bool
+}
+
+func (f *fakeRepo) InMaintenance(_ context.Context, environmentID int32, _ time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.maintenance[environmentID], nil
 }
 
 func (f *fakeRepo) EnsureMonitors(context.Context, time.Time, time.Duration) error {
@@ -163,7 +172,7 @@ func TestTickDoesNotCountFailureWhileDeploymentSettles(t *testing.T) {
 
 func TestTickDoesNotCountFailureDuringMaintenance(t *testing.T) {
 	start := State{Status: StatusUp, Failures: 2}
-	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: start, InMaintenance: true}}}
+	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: start}}, maintenance: map[int32]bool{7: true}}
 	canaries := &fakeCanaries{healthy: true}
 	records := runTick(t, repo, fakeProber{Result{Err: "HTTP 503"}}, canaries, Config{})
 
