@@ -21,6 +21,9 @@
         <SheetContent side="left" class="w-80 p-0">
           <SheetHeader class="border-b px-4 py-3 text-left">
             <SheetTitle class="text-base">{{ $t("admin.filters") }}</SheetTitle>
+            <SheetDescription class="sr-only">{{
+              $t("admin.filtersDescription")
+            }}</SheetDescription>
           </SheetHeader>
           <slot name="filters" :in-drawer="true" />
         </SheetContent>
@@ -56,7 +59,14 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { ref } from "vue";
 
 defineProps<{

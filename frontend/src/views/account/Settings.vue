@@ -315,8 +315,8 @@
             <icon-fa6-solid:key class="mt-0.5 size-5 shrink-0 text-primary" />
             <DialogTitle>{{ $t("settings.addPasskeyTitle") }}</DialogTitle>
           </div>
+          <DialogDescription>{{ $t("settings.addPasskeyDesc") }}</DialogDescription>
         </DialogHeader>
-        <p class="text-muted-foreground">{{ $t("settings.addPasskeyDesc") }}</p>
         <Input
           v-model="passKeyName"
           name="name"
@@ -350,6 +350,7 @@ import EmptyState from "@/components/EmptyState.vue";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,

@@ -43,6 +43,14 @@
       "titleOne": "Umgebung: {name} hat eine sicherheitsrelevante Kontoänderung",
       "message": "{count} Kontoänderungen warten auf Ihre Prüfung",
       "messageOne": "1 Kontoänderung wartet auf Ihre Prüfung"
+    },
+    "uptimeDown": {
+      "title": "Umgebung: {name} ist nicht erreichbar",
+      "message": "Der Health-Check der Shop-API ist dreimal in Folge fehlgeschlagen ({reason}). Shopmon prüft alle paar Minuten erneut und meldet sich, sobald der Shop wieder erreichbar ist."
+    },
+    "uptimeRecovered": {
+      "title": "Umgebung: {name} ist wieder erreichbar",
+      "message": "Die Shop-API antwortet nach etwa {minutes} Minuten Ausfall wieder."
     }
   },
   "scrapeIssue": {
@@ -188,6 +196,10 @@
       "passwordChanged": "{label} hat das Passwort geändert",
       "passwordRecoveryClosed": "Die offene Passwortzurücksetzung für {label} wurde erledigt",
       "rolePrivilegesChanged": "Rechterolle {label} gewährt jetzt andere Berechtigungen ({to} insgesamt), betrifft {holders} Konto/Konten"
+    },
+    "uptime": {
+      "down": "Der Health-Check der Shop-API schlägt fehl ({reason}). Prüfe, ob der Shop läuft und erreichbar ist.",
+      "up": "Der Health-Check der Shop-API antwortet wieder."
     }
   },
   "common": {
@@ -777,6 +789,8 @@
     "eventType": {
       "status_degraded": "Status verschlechtert",
       "status_recovered": "Status wiederhergestellt",
+      "uptime_down": "Shop ist nicht erreichbar",
+      "uptime_recovered": "Shop ist wieder erreichbar",
       "certificate_expiring": "HTTPS-Zertifikat läuft bald ab",
       "auth_error": "Verbindungs-/Authentifizierungsfehler",
       "data_fetch_error": "Fehler beim Datenabruf",
@@ -911,6 +925,7 @@
     "apiKeys": "API-Schlüssel",
     "apiKeyInfo": "API-Schlüssel ermöglichen externen Anwendungen die Interaktion mit Ihrem Shop. Jeder Schlüssel kann bestimmte Berechtigungen haben, um die möglichen Aktionen einzuschränken.",
     "createApiKey": "API-Schlüssel erstellen",
+    "createApiKeyDescription": "Benennen Sie den API-Schlüssel und wählen Sie seine Berechtigungen aus.",
     "loadingApiKeys": "API-Schlüssel werden geladen...",
     "noApiKeys": "Noch keine API-Schlüssel erstellt.",
     "noApiKeysHint": "Erstellen Sie einen API-Schlüssel, um externen Anwendungen den Zugriff auf Ihr Shop zu ermöglichen.",
@@ -981,6 +996,7 @@
     "deleteOrganization": "Organisation löschen",
     "detailTitle": "Organisation",
     "addMember": "Mitglied hinzufügen",
+    "addMemberDescription": "Geben Sie die E-Mail-Adresse und die Rolle des neuen Mitglieds ein.",
     "memberEmail": "E-Mail",
     "memberRole": "Rolle",
     "roleMember": "Mitglied",
@@ -999,6 +1015,7 @@
     "leaveOrgWarning": "Wenn Sie diese Organisation verlassen, verlieren Sie den Zugang zu allen damit verbundenen Ressourcen und Daten.",
     "leaveOrganization": "Organisation verlassen",
     "changeMemberRole": "Mitgliedsrolle ändern",
+    "changeMemberRoleDescription": "Wählen Sie die neue Rolle für dieses Mitglied aus.",
     "leftOrg": "Sie haben die Organisation erfolgreich verlassen.",
     "invitationAccepted": "Einladung erfolgreich angenommen!",
     "invitationRejected": "Einladung erfolgreich abgelehnt!",
@@ -1026,6 +1043,7 @@
     "noProvidersHint": "Fügen Sie einen SSO-Anbieter hinzu, um Single Sign-On für Ihre Organisation zu aktivieren.",
     "editProvider": "SSO-Anbieter bearbeiten",
     "addProviderTitle": "SSO-Anbieter hinzufügen",
+    "providerDescription": "Geben Sie die E-Mail-Domain und die Verbindungsdaten Ihres Identitätsanbieters ein.",
     "domainHelp": "Benutzer mit E-Mail-Adressen dieser Domain verwenden diesen SSO-Anbieter. Die Domain muss per DNS verifiziert werden, bevor die Anmeldung funktioniert.",
     "issuerUrl": "Aussteller-URL",
     "discover": "Erkennen",
@@ -1218,6 +1236,7 @@
   },
   "changelogModal": {
     "title": "Umgebungs-Änderungsprotokoll - {date}",
+    "description": "Änderungen an Shopware und Erweiterungen in dieser Umgebung.",
     "shopwareUpdate": "Shopware-Update von **{oldVersion}** auf **{newVersion}**",
     "pluginChangelog": "Umgebungs-Plugin Änderungsprotokoll:",
     "installed": "installiert",
@@ -1256,6 +1275,7 @@
   },
   "extensionChangelog": {
     "title": "Änderungsprotokoll",
+    "description": "Änderungen in den einzelnen Versionen dieser Erweiterung.",
     "noData": "Keine Änderungsprotokolldaten vorhanden"
   },
   "extensions": {
@@ -1300,6 +1320,7 @@
   },
   "updateWizard": {
     "title": "Shopware Erweiterungs-Kompatibilitätsprüfung",
+    "description": "Wählen Sie eine Shopware-Version aus, um die Kompatibilität Ihrer Erweiterungen zu prüfen.",
     "selectVersion": "Update-Version auswählen",
     "extensionCompatibility": "Erweiterungs-Kompatibilität",
     "notInStore": "Dieses Plugin ist nicht im Store verfügbar. Bitte kontaktieren Sie den Plugin-Hersteller.",
@@ -1312,19 +1333,12 @@
     }
   },
   "whatsNew": {
-    "title": "Neuigkeiten: Packages Mirror",
-    "badge": "Neu im März 2026",
-    "heroTitle": "75x schnellere Shopware Store Packages über Global CDN",
-    "heroDesc": "Fügen Sie Ihre Shopware Store Tokens einem Projekt hinzu und liefern Sie Packages über den Shopmon Packages Mirror — ~80ms statt ~6s von packages.shopware.com.",
-    "featureCdn": "Packages werden auf einem Global CDN für nahezu sofortige Composer-Installationen zwischengespeichert.",
-    "featureSync": "Tokens werden automatisch jede Stunde synchronisiert — oder lösen Sie jederzeit eine manuelle Synchronisierung aus.",
-    "featureValidation": "Tokens werden vor dem Speichern gegen den Shopware Store validiert.",
-    "quickSetup": "Schnelleinrichtung",
-    "quickSetupDesc": "Fügen Sie einen Shopware Store Token in Ihren Projekteinstellungen hinzu, ersetzen Sie dann packages.shopware.com durch die Mirror-URL in Ihrer composer.json. Die genauen Snippets werden nach dem Hinzufügen eines Tokens angezeigt.",
-    "sponsors": "Sponsoren",
-    "sponsorsDesc": "Die öffentliche Startseite zeigt die Unternehmen, die die laufende Shopmon-Entwicklung unterstützen.",
-    "openShops": "Shops öffnen",
-    "close": "Schließen"
+    "title": "Neuigkeiten",
+    "description": "Neue Funktionen und Änderungen in Shopmon.",
+    "new": "Neu",
+    "goTo": "Zu „{page}“",
+    "hasNew": "Neuigkeiten (neue Einträge)",
+    "sponsors": "Unterstützt von"
   },
   "packages": {
     "title": "Packages Tokens",

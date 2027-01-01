@@ -17,6 +17,10 @@ type fakeRepo struct {
 	ensured  int
 	records  []CheckRecord
 	claimLim int
+
+	// owed are the alerts Record reports; sent collects MarkAlertSent calls.
+	owed []Alert
+	sent []Alert
 }
 
 func (f *fakeRepo) EnsureMonitors(context.Context, time.Time, time.Duration) error {
@@ -37,11 +41,31 @@ func (f *fakeRepo) ClaimDue(_ context.Context, _ time.Time, _ time.Duration, lim
 	return due, nil
 }
 
-func (f *fakeRepo) Record(_ context.Context, r CheckRecord) error {
+func (f *fakeRepo) Record(_ context.Context, r CheckRecord) (RecordResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.records = append(f.records, r)
+	return RecordResult{Alerts: f.owed}, nil
+}
+
+func (f *fakeRepo) MarkAlertSent(_ context.Context, a Alert) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent = append(f.sent, a)
 	return nil
+}
+
+type fakeAlerter struct {
+	mu     sync.Mutex
+	fail   bool
+	alerts []Alert
+}
+
+func (a *fakeAlerter) Send(_ context.Context, _ int32, alert Alert) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.alerts = append(a.alerts, alert)
+	return !a.fail
 }
 
 type fakeProber struct{ result Result }
@@ -65,7 +89,12 @@ var testNow = time.Date(2027, 1, 4, 10, 0, 0, 0, time.UTC)
 
 func runTick(t *testing.T, repo *fakeRepo, prober Prober, canaries Canaries, cfg Config) []CheckRecord {
 	t.Helper()
-	l := NewLoop(cfg, repo, prober, canaries)
+	return runTickWithAlerter(t, repo, prober, canaries, cfg, nil)
+}
+
+func runTickWithAlerter(t *testing.T, repo *fakeRepo, prober Prober, canaries Canaries, cfg Config, alerter Alerter) []CheckRecord {
+	t.Helper()
+	l := NewLoop(cfg, repo, prober, canaries, alerter)
 	l.now = func() time.Time { return testNow }
 	ctx := context.Background()
 	l.tick(ctx, ctx)
@@ -154,7 +183,7 @@ func TestTickSuccessIsAlwaysCounted(t *testing.T) {
 
 func TestTickClaimsOnlyFreeSlots(t *testing.T) {
 	repo := &fakeRepo{}
-	l := NewLoop(Config{MaxConcurrent: 4}, repo, fakeProber{}, nil)
+	l := NewLoop(Config{MaxConcurrent: 4}, repo, fakeProber{}, nil, nil)
 	l.now = func() time.Time { return testNow }
 	l.inFlight.Store(3)
 	ctx := context.Background()
@@ -164,11 +193,34 @@ func TestTickClaimsOnlyFreeSlots(t *testing.T) {
 
 func TestStartAndStop(t *testing.T) {
 	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 1}}}
-	l := NewLoop(Config{TickInterval: time.Hour}, repo, fakeProber{Result{OK: true, StatusCode: 200}}, nil)
+	l := NewLoop(Config{TickInterval: time.Hour}, repo, fakeProber{Result{OK: true, StatusCode: 200}}, nil, nil)
 	l.Start(context.Background())
 	l.Stop()
 	l.Stop()
 	repo.mu.Lock()
 	defer repo.mu.Unlock()
 	assert.Len(t, repo.records, 1, "the immediate first tick ran and was drained")
+}
+
+func TestTickSendsOwedAlertsAndMarksThem(t *testing.T) {
+	owed := []Alert{{Kind: AlertDown, IncidentID: 1, StartedAt: testNow, Reason: "timeout"}}
+
+	// Delivered: marked sent.
+	alerter := &fakeAlerter{}
+	repo := &fakeRepo{owed: owed, due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusUp, Failures: 2}}}}
+	runTickWithAlerter(t, repo, fakeProber{Result{Err: "timeout"}}, &fakeCanaries{healthy: true}, Config{}, alerter)
+	assert.Equal(t, owed, alerter.alerts)
+	assert.Equal(t, owed, repo.sent)
+
+	// Not delivered: left owed, so the next check retries it.
+	alerter = &fakeAlerter{fail: true}
+	repo = &fakeRepo{owed: owed, due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusDown, Failures: 3}}}}
+	runTickWithAlerter(t, repo, fakeProber{Result{Err: "timeout"}}, &fakeCanaries{healthy: true}, Config{}, alerter)
+	assert.Len(t, alerter.alerts, 1)
+	assert.Empty(t, repo.sent)
+
+	// Without an alerter nothing is sent or marked.
+	repo = &fakeRepo{owed: owed, due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusUp}}}}
+	runTick(t, repo, fakeProber{Result{OK: true, StatusCode: 200}}, nil, Config{})
+	assert.Empty(t, repo.sent)
 }

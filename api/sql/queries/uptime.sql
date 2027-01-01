@@ -45,15 +45,54 @@ SET status = sqlc.arg(status),
     next_check_at = LEAST(next_check_at, COALESCE(sqlc.narg(next_check_at)::timestamp, next_check_at))
 WHERE environment_id = sqlc.arg(environment_id);
 
--- name: OpenUptimeIncident :exec
+-- name: OpenUptimeIncident :many
+-- Returns the new incident's id (none when one was already open).
 INSERT INTO environment_uptime_incident (environment_id, started_at, status_code, error)
 VALUES (sqlc.arg(environment_id), sqlc.arg(started_at)::timestamp, sqlc.narg(status_code), sqlc.narg(error))
-ON CONFLICT (environment_id) WHERE resolved_at IS NULL DO NOTHING;
+ON CONFLICT (environment_id) WHERE resolved_at IS NULL DO NOTHING
+RETURNING id;
 
--- name: ResolveUptimeIncident :exec
+-- name: ResolveUptimeIncident :many
+-- Returns the start of the incident it closed (none when nothing was open).
 UPDATE environment_uptime_incident
 SET resolved_at = sqlc.arg(resolved_at)::timestamp
-WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL;
+WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL
+RETURNING started_at;
+
+-- name: ListUptimeIncidentsForAlerts :many
+-- Incidents whose alert may still be owed: open ones that started after
+-- open_since, and ones resolved after resolved_since.
+SELECT id, started_at, resolved_at, status_code, error
+FROM environment_uptime_incident
+WHERE environment_id = sqlc.arg(environment_id)
+  AND ((resolved_at IS NULL AND started_at > sqlc.arg(open_since)::timestamp)
+       OR resolved_at > sqlc.arg(resolved_since)::timestamp)
+ORDER BY started_at;
+
+-- name: IsUptimeIncidentOpen :one
+SELECT EXISTS (SELECT 1 FROM environment_uptime_incident WHERE id = $1 AND resolved_at IS NULL);
+
+-- name: InsertUptimeDownCheck :many
+-- Adds the red uptime check while an environment is down. Returns a row only
+-- when the check was missing, so the caller knows the status needs a recount.
+INSERT INTO environment_check (environment_id, check_id, level, message, message_key, params, source)
+VALUES (sqlc.arg(environment_id), 'uptime.down', 'red', 'The shop API health check fails.', 'check.uptime.down', sqlc.arg(params), 'Uptime')
+ON CONFLICT (environment_id, check_id) DO NOTHING
+RETURNING check_id;
+
+-- name: DeleteUptimeDownCheck :many
+-- Removes the red uptime check once an environment is up. Returns a row only
+-- when there was one to remove.
+DELETE FROM environment_check
+WHERE environment_id = $1 AND check_id = 'uptime.down'
+RETURNING check_id;
+
+-- name: GetEnvironmentStatusInputs :one
+-- What a status recount needs: the current status and the ignored check IDs.
+SELECT status, ignores FROM environment WHERE id = $1 FOR UPDATE;
+
+-- name: SetEnvironmentStatus :exec
+UPDATE environment SET status = $1 WHERE id = $2;
 
 -- name: GetEnvironmentUptime :one
 SELECT * FROM environment_uptime WHERE environment_id = $1;

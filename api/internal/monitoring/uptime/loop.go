@@ -42,8 +42,47 @@ type Repository interface {
 	// one interval ahead, atomically.
 	ClaimDue(ctx context.Context, now time.Time, interval time.Duration, limit int) ([]Monitor, error)
 	// Record stores a check result, opening or resolving the incident on a
-	// transition in the same transaction.
-	Record(ctx context.Context, record CheckRecord) error
+	// transition and keeping the environment status in step, all in one
+	// transaction.
+	Record(ctx context.Context, record CheckRecord) (RecordResult, error)
+	// MarkAlertSent records that an incident alert reached everyone.
+	MarkAlertSent(ctx context.Context, alert Alert) error
+}
+
+// RecordResult reports what Record changed beyond the state row.
+type RecordResult struct {
+	// Alerts are the incident alerts still owed after this record: the one
+	// a transition just created, and any earlier one whose delivery failed.
+	// Every check of the environment retries them until they are marked
+	// sent, so a failed webhook does not lose the alert.
+	Alerts []Alert
+}
+
+// AlertKind says which of an incident's two alerts is meant.
+type AlertKind string
+
+const (
+	AlertDown      AlertKind = "down"
+	AlertRecovered AlertKind = "recovered"
+)
+
+// Alert is one owed incident alert. The incident identifies it, so a retry
+// sends under the same dedup key and channels that already got it skip it.
+type Alert struct {
+	Kind       AlertKind
+	IncidentID int32
+	StartedAt  time.Time
+	// ResolvedAt is set for AlertRecovered.
+	ResolvedAt *time.Time
+	// Reason is the failure that opened the incident.
+	Reason string
+}
+
+// Alerter tells people about incidents. It runs after the check is stored,
+// so a failed delivery never loses the incident. Send reports whether every
+// channel took the alert; only then is it marked sent.
+type Alerter interface {
+	Send(ctx context.Context, environmentID int32, alert Alert) bool
 }
 
 // Config tunes the loop.
@@ -93,13 +132,14 @@ func (c Config) withDefaults() Config {
 }
 
 // Loop claims due monitors, checks them with bounded concurrency and records
-// the results. Phase 1 sends no notifications: transitions are logged,
-// counted in metrics and stored as incidents.
+// the results. Transitions are stored as incidents, turn the environment red
+// while it is down, and are passed to the Alerter.
 type Loop struct {
 	cfg      Config
 	repo     Repository
 	prober   Prober
 	canaries Canaries
+	alerter  Alerter
 	now      func() time.Time
 
 	sem      chan struct{}
@@ -114,13 +154,16 @@ type Loop struct {
 	tickDone    chan struct{}
 }
 
-func NewLoop(cfg Config, repo Repository, prober Prober, canaries Canaries) *Loop {
+// NewLoop builds the loop. alerter may be nil to store transitions without
+// telling anyone.
+func NewLoop(cfg Config, repo Repository, prober Prober, canaries Canaries, alerter Alerter) *Loop {
 	cfg = cfg.withDefaults()
 	return &Loop{
 		cfg:      cfg,
 		repo:     repo,
 		prober:   prober,
 		canaries: canaries,
+		alerter:  alerter,
 		now:      time.Now,
 		sem:      make(chan struct{}, cfg.MaxConcurrent),
 	}
@@ -257,7 +300,8 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 		metrics.RecordUptimeCheck(ctx, metrics.OutcomeSkipped)
 	}
 
-	if err := l.repo.Record(ctx, record); err != nil {
+	result, err := l.repo.Record(ctx, record)
+	if err != nil {
 		slog.Error("uptime: failed to record check", "environmentId", mon.EnvironmentID, "error", err)
 		return
 	}
@@ -270,6 +314,20 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 	case TransitionUp:
 		metrics.RecordUptimeTransition(ctx, metrics.UptimeTransitionUp)
 		slog.Info("uptime: environment is up again", "environmentId", mon.EnvironmentID)
+	}
+
+	if l.alerter == nil {
+		return
+	}
+	for _, alert := range result.Alerts {
+		if !l.alerter.Send(ctx, mon.EnvironmentID, alert) {
+			slog.Warn("uptime: alert not delivered, retrying on the next check",
+				"environmentId", mon.EnvironmentID, "incidentId", alert.IncidentID, "kind", alert.Kind)
+			continue
+		}
+		if err := l.repo.MarkAlertSent(ctx, alert); err != nil {
+			slog.Error("uptime: failed to mark alert sent", "environmentId", mon.EnvironmentID, "incidentId", alert.IncidentID, "error", err)
+		}
 	}
 }
 

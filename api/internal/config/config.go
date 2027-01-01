@@ -82,6 +82,9 @@ type Config struct {
 
 	// UptimeEnabled runs the uptime check loop in the worker.
 	UptimeEnabled bool `env:"UPTIME_ENABLED" envDefault:"true"`
+	// UptimeAlertsEnabled sends notifications when an environment goes down
+	// or recovers. Off still records incidents and turns the status red.
+	UptimeAlertsEnabled bool `env:"UPTIME_ALERTS_ENABLED" envDefault:"true"`
 	// UptimeInterval is the time between regular checks of one environment.
 	UptimeInterval time.Duration `env:"UPTIME_INTERVAL" envDefault:"5m"`
 	// UptimeMaxConcurrent bounds uptime checks in flight per worker.

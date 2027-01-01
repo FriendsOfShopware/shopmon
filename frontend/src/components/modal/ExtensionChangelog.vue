@@ -6,6 +6,9 @@
           {{ $t("extensionChangelog.title") }} -
           <span class="font-normal text-muted-foreground">{{ extension?.name }}</span>
         </DialogTitle>
+        <DialogDescription class="sr-only">{{
+          $t("extensionChangelog.description")
+        }}</DialogDescription>
       </DialogHeader>
 
       <ul
@@ -36,7 +39,13 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { CircleX } from "lucide-vue-next";
 import { formatDate } from "@/helpers/formatter";

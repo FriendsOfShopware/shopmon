@@ -177,9 +177,16 @@ func (h *Service) recordScrapeIssues(ctx context.Context, env queries.GetAllEnvi
 // (auth or config stage) and applies the notification policy, including the
 // one-time "refresh slowed down" notice when the consecutive-failure count
 // crosses the scheduler backoff threshold.
-func (h *Service) handleTotalScrapeFailure(ctx context.Context, env queries.GetAllEnvironmentsRow, dataset string, err error, evaluated map[string]bool) {
+//
+// While the shop is down the issue is still recorded but nobody is told: the
+// uptime alert already said so. The issue stays unnotified, so it is sent
+// after the shop is back if the problem outlives the outage.
+func (h *Service) handleTotalScrapeFailure(ctx context.Context, env queries.GetAllEnvironmentsRow, dataset string, err error, evaluated map[string]bool, shopDown bool) {
 	current := []scrapeIssueInput{issueFromError(dataset, err)}
 	res := h.recordScrapeIssues(ctx, env, current, evaluated)
+	if shopDown {
+		return
+	}
 
 	// env.ConnectionIssueCount predates the increment
 	// UpdateEnvironmentScrapeError just applied for this failure.

@@ -34,6 +34,7 @@ describe("DeleteConfirmationModal", () => {
             DialogContent: { template: "<div><slot /></div>" },
             DialogHeader: { template: "<div><slot /></div>" },
             DialogTitle: { template: "<h2><slot /></h2>" },
+            DialogDescription: { template: "<div><slot /></div>" },
             DialogFooter: { template: "<div><slot /></div>" },
           },
         },

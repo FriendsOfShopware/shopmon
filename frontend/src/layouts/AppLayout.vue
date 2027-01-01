@@ -157,6 +157,21 @@
         </div>
 
         <div class="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            class="relative size-8"
+            :aria-label="hasUnseenNews ? $t('whatsNew.hasNew') : $t('whatsNew.title')"
+            :title="$t('whatsNew.title')"
+            @click="openWhatsNew"
+          >
+            <icon-fa6-solid:bullhorn class="size-4" />
+            <span
+              v-if="hasUnseenNews"
+              class="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-background"
+            />
+          </Button>
+
           <!-- Notifications -->
           <Popover>
             <PopoverTrigger as-child>
@@ -348,6 +363,7 @@ import {
   fetchAccountShops,
   resetAccountShops,
 } from "@/composables/useAccountShops";
+import { useWhatsNew } from "@/composables/useWhatsNew";
 import { useEnvironmentLookup } from "@/composables/useEnvironmentLookup";
 import { preloadRouteComponents } from "@/router";
 import { clearAdminToken, setToken } from "@/helpers/api";
@@ -452,6 +468,7 @@ const {
   deleteAllNotifications,
   deleteNotification,
 } = useNotifications();
+const { hasUnseen: hasUnseenNews, load: loadWhatsNew, open: openWhatsNew } = useWhatsNew();
 const { darkMode, toggleDarkMode } = useDarkMode();
 const { locale, toggleLocale } = useLocale();
 
@@ -476,6 +493,9 @@ const navigation = computed(() => [
 // trip for its chunk.
 onMounted(() => {
   const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 1500));
+  idle(() => {
+    if (session.value) void loadWhatsNew();
+  });
   // Respect data saver; prefetching is only a head start.
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
   if (connection?.saveData) return;

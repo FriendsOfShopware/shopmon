@@ -7,6 +7,7 @@ package queries
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -73,6 +74,34 @@ func (q *Queries) ClaimDueUptimeMonitors(ctx context.Context, arg ClaimDueUptime
 	return items, nil
 }
 
+const deleteUptimeDownCheck = `-- name: DeleteUptimeDownCheck :many
+DELETE FROM environment_check
+WHERE environment_id = $1 AND check_id = 'uptime.down'
+RETURNING check_id
+`
+
+// Removes the red uptime check once an environment is up. Returns a row only
+// when there was one to remove.
+func (q *Queries) DeleteUptimeDownCheck(ctx context.Context, environmentID int32) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteUptimeDownCheck, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var check_id string
+		if err := rows.Scan(&check_id); err != nil {
+			return nil, err
+		}
+		items = append(items, check_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const ensureUptimeMonitors = `-- name: EnsureUptimeMonitors :exec
 INSERT INTO environment_uptime (environment_id, next_check_at)
 SELECT e.id, $1::timestamp + make_interval(secs => random() * $2::double precision)
@@ -91,6 +120,23 @@ type EnsureUptimeMonitorsParams struct {
 func (q *Queries) EnsureUptimeMonitors(ctx context.Context, arg EnsureUptimeMonitorsParams) error {
 	_, err := q.db.Exec(ctx, ensureUptimeMonitors, arg.Now, arg.SpreadSeconds)
 	return err
+}
+
+const getEnvironmentStatusInputs = `-- name: GetEnvironmentStatusInputs :one
+SELECT status, ignores FROM environment WHERE id = $1 FOR UPDATE
+`
+
+type GetEnvironmentStatusInputsRow struct {
+	Status  string          `json:"status"`
+	Ignores json.RawMessage `json:"ignores"`
+}
+
+// What a status recount needs: the current status and the ignored check IDs.
+func (q *Queries) GetEnvironmentStatusInputs(ctx context.Context, id int32) (GetEnvironmentStatusInputsRow, error) {
+	row := q.db.QueryRow(ctx, getEnvironmentStatusInputs, id)
+	var i GetEnvironmentStatusInputsRow
+	err := row.Scan(&i.Status, &i.Ignores)
+	return i, err
 }
 
 const getEnvironmentUptime = `-- name: GetEnvironmentUptime :one
@@ -127,10 +173,107 @@ func (q *Queries) GetOldestUptimeCheckDue(ctx context.Context) (pgtype.Timestamp
 	return oldest, err
 }
 
-const openUptimeIncident = `-- name: OpenUptimeIncident :exec
+const insertUptimeDownCheck = `-- name: InsertUptimeDownCheck :many
+INSERT INTO environment_check (environment_id, check_id, level, message, message_key, params, source)
+VALUES ($1, 'uptime.down', 'red', 'The shop API health check fails.', 'check.uptime.down', $2, 'Uptime')
+ON CONFLICT (environment_id, check_id) DO NOTHING
+RETURNING check_id
+`
+
+type InsertUptimeDownCheckParams struct {
+	EnvironmentID int32           `json:"environment_id"`
+	Params        json.RawMessage `json:"params"`
+}
+
+// Adds the red uptime check while an environment is down. Returns a row only
+// when the check was missing, so the caller knows the status needs a recount.
+func (q *Queries) InsertUptimeDownCheck(ctx context.Context, arg InsertUptimeDownCheckParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, insertUptimeDownCheck, arg.EnvironmentID, arg.Params)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var check_id string
+		if err := rows.Scan(&check_id); err != nil {
+			return nil, err
+		}
+		items = append(items, check_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const isUptimeIncidentOpen = `-- name: IsUptimeIncidentOpen :one
+SELECT EXISTS (SELECT 1 FROM environment_uptime_incident WHERE id = $1 AND resolved_at IS NULL)
+`
+
+func (q *Queries) IsUptimeIncidentOpen(ctx context.Context, id int32) (bool, error) {
+	row := q.db.QueryRow(ctx, isUptimeIncidentOpen, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const listUptimeIncidentsForAlerts = `-- name: ListUptimeIncidentsForAlerts :many
+SELECT id, started_at, resolved_at, status_code, error
+FROM environment_uptime_incident
+WHERE environment_id = $1
+  AND ((resolved_at IS NULL AND started_at > $2::timestamp)
+       OR resolved_at > $3::timestamp)
+ORDER BY started_at
+`
+
+type ListUptimeIncidentsForAlertsParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	OpenSince     pgtype.Timestamp `json:"open_since"`
+	ResolvedSince pgtype.Timestamp `json:"resolved_since"`
+}
+
+type ListUptimeIncidentsForAlertsRow struct {
+	ID         int32            `json:"id"`
+	StartedAt  pgtype.Timestamp `json:"started_at"`
+	ResolvedAt pgtype.Timestamp `json:"resolved_at"`
+	StatusCode *int32           `json:"status_code"`
+	Error      *string          `json:"error"`
+}
+
+// Incidents whose alert may still be owed: open ones that started after
+// open_since, and ones resolved after resolved_since.
+func (q *Queries) ListUptimeIncidentsForAlerts(ctx context.Context, arg ListUptimeIncidentsForAlertsParams) ([]ListUptimeIncidentsForAlertsRow, error) {
+	rows, err := q.db.Query(ctx, listUptimeIncidentsForAlerts, arg.EnvironmentID, arg.OpenSince, arg.ResolvedSince)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUptimeIncidentsForAlertsRow{}
+	for rows.Next() {
+		var i ListUptimeIncidentsForAlertsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StartedAt,
+			&i.ResolvedAt,
+			&i.StatusCode,
+			&i.Error,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openUptimeIncident = `-- name: OpenUptimeIncident :many
 INSERT INTO environment_uptime_incident (environment_id, started_at, status_code, error)
 VALUES ($1, $2::timestamp, $3, $4)
 ON CONFLICT (environment_id) WHERE resolved_at IS NULL DO NOTHING
+RETURNING id
 `
 
 type OpenUptimeIncidentParams struct {
@@ -140,14 +283,30 @@ type OpenUptimeIncidentParams struct {
 	Error         *string          `json:"error"`
 }
 
-func (q *Queries) OpenUptimeIncident(ctx context.Context, arg OpenUptimeIncidentParams) error {
-	_, err := q.db.Exec(ctx, openUptimeIncident,
+// Returns the new incident's id (none when one was already open).
+func (q *Queries) OpenUptimeIncident(ctx context.Context, arg OpenUptimeIncidentParams) ([]int32, error) {
+	rows, err := q.db.Query(ctx, openUptimeIncident,
 		arg.EnvironmentID,
 		arg.StartedAt,
 		arg.StatusCode,
 		arg.Error,
 	)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int32{}
+	for rows.Next() {
+		var id int32
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordUptimeCheck = `-- name: RecordUptimeCheck :exec
@@ -193,10 +352,11 @@ func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckPa
 	return err
 }
 
-const resolveUptimeIncident = `-- name: ResolveUptimeIncident :exec
+const resolveUptimeIncident = `-- name: ResolveUptimeIncident :many
 UPDATE environment_uptime_incident
 SET resolved_at = $1::timestamp
 WHERE environment_id = $2 AND resolved_at IS NULL
+RETURNING started_at
 `
 
 type ResolveUptimeIncidentParams struct {
@@ -204,7 +364,37 @@ type ResolveUptimeIncidentParams struct {
 	EnvironmentID int32            `json:"environment_id"`
 }
 
-func (q *Queries) ResolveUptimeIncident(ctx context.Context, arg ResolveUptimeIncidentParams) error {
-	_, err := q.db.Exec(ctx, resolveUptimeIncident, arg.ResolvedAt, arg.EnvironmentID)
+// Returns the start of the incident it closed (none when nothing was open).
+func (q *Queries) ResolveUptimeIncident(ctx context.Context, arg ResolveUptimeIncidentParams) ([]pgtype.Timestamp, error) {
+	rows, err := q.db.Query(ctx, resolveUptimeIncident, arg.ResolvedAt, arg.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.Timestamp{}
+	for rows.Next() {
+		var started_at pgtype.Timestamp
+		if err := rows.Scan(&started_at); err != nil {
+			return nil, err
+		}
+		items = append(items, started_at)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setEnvironmentStatus = `-- name: SetEnvironmentStatus :exec
+UPDATE environment SET status = $1 WHERE id = $2
+`
+
+type SetEnvironmentStatusParams struct {
+	Status string `json:"status"`
+	ID     int32  `json:"id"`
+}
+
+func (q *Queries) SetEnvironmentStatus(ctx context.Context, arg SetEnvironmentStatusParams) error {
+	_, err := q.db.Exec(ctx, setEnvironmentStatus, arg.Status, arg.ID)
 	return err
 }

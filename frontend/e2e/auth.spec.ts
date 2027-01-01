@@ -1,4 +1,4 @@
-import { test, expect } from "./support/test";
+import { test, expect } from "@playwright/test";
 import { PASSWORD, USERS } from "./support/constants";
 
 // These flows exercise login/logout themselves, so they run without the

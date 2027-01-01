@@ -50,6 +50,10 @@ func checkAIBots(ctx context.Context, input Input, output *Output) {
 	if input.URL == "" || input.WebClient == nil {
 		return
 	}
+	if input.SkipAIBots {
+		output.MarkUnavailable(SourceHosting, prefixAIBots)
+		return
+	}
 	target, err := url.Parse(strings.TrimRight(input.URL, "/") + "/")
 	if err != nil || (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" {
 		return

@@ -43,6 +43,14 @@
       "titleOne": "Environment: {name} has a security-relevant account change",
       "message": "{count} account changes need your review",
       "messageOne": "1 account change needs your review"
+    },
+    "uptimeDown": {
+      "title": "Environment: {name} is down",
+      "message": "The shop API health check failed three times in a row ({reason}). Shopmon checks again every few minutes and tells you when it is back."
+    },
+    "uptimeRecovered": {
+      "title": "Environment: {name} is back up",
+      "message": "The shop API answers again after about {minutes} minutes of downtime."
     }
   },
   "scrapeIssue": {
@@ -188,6 +196,10 @@
       "passwordChanged": "{label} changed their password",
       "passwordRecoveryClosed": "The pending password reset for {label} was resolved",
       "rolePrivilegesChanged": "Permission role {label} now grants different privileges ({to} total), affecting {holders} account(s)"
+    },
+    "uptime": {
+      "down": "The shop API health check fails ({reason}). Check that the shop is running and reachable.",
+      "up": "The shop API health check answers again."
     }
   },
   "common": {
@@ -777,6 +789,8 @@
     "eventType": {
       "status_degraded": "Status degraded",
       "status_recovered": "Status recovered",
+      "uptime_down": "Shop is down",
+      "uptime_recovered": "Shop is back up",
       "certificate_expiring": "HTTPS certificate expires soon",
       "auth_error": "Connection / authentication errors",
       "data_fetch_error": "Data fetch errors",
@@ -911,6 +925,7 @@
     "apiKeys": "API Keys",
     "apiKeyInfo": "API keys allow external applications to interact with your shop. Each key can have specific scopes to limit what actions it can perform.",
     "createApiKey": "Create API Key",
+    "createApiKeyDescription": "Name the API key and choose what it can access.",
     "loadingApiKeys": "Loading API keys...",
     "noApiKeys": "No API keys created yet.",
     "noApiKeysHint": "Create an API key to allow external applications to access your shop.",
@@ -981,6 +996,7 @@
     "deleteOrganization": "Delete organization",
     "detailTitle": "Organization",
     "addMember": "Add member",
+    "addMemberDescription": "Enter the email address and role of the new member.",
     "memberEmail": "Email",
     "memberRole": "Role",
     "roleMember": "Member",
@@ -999,6 +1015,7 @@
     "leaveOrgWarning": "If you leave this organization, you will lose access to all resources and data associated with it.",
     "leaveOrganization": "Leave Organization",
     "changeMemberRole": "Change Member Role",
+    "changeMemberRoleDescription": "Choose the new role for this member.",
     "leftOrg": "You have left the organization successfully.",
     "invitationAccepted": "Invitation accepted successfully!",
     "invitationRejected": "Invitation rejected successfully!",
@@ -1026,6 +1043,7 @@
     "noProvidersHint": "Add an SSO provider to enable single sign-on for your organization.",
     "editProvider": "Edit SSO Provider",
     "addProviderTitle": "Add SSO Provider",
+    "providerDescription": "Enter the email domain and connection details of your identity provider.",
     "domainHelp": "Users with email addresses from this domain will use this SSO provider. You must verify the domain through DNS before sign-in works.",
     "issuerUrl": "Issuer URL",
     "discover": "Discover",
@@ -1218,6 +1236,7 @@
   },
   "changelogModal": {
     "title": "Environment changelog - {date}",
+    "description": "Shopware and extension changes in this environment.",
     "shopwareUpdate": "Shopware update from **{oldVersion}** to **{newVersion}**",
     "pluginChangelog": "Environment Plugin Changelog:",
     "installed": "installed",
@@ -1256,6 +1275,7 @@
   },
   "extensionChangelog": {
     "title": "Changelog",
+    "description": "Changes in each version of this extension.",
     "noData": "No Changelog data provided"
   },
   "extensions": {
@@ -1300,6 +1320,7 @@
   },
   "updateWizard": {
     "title": "Shopware Extension Compatibility Check",
+    "description": "Select a Shopware version to check whether your extensions are compatible with it.",
     "selectVersion": "Select update Version",
     "extensionCompatibility": "Extension Compatibility",
     "notInStore": "This plugin is not available in the Store. Please contact the plugin manufacturer.",
@@ -1312,19 +1333,12 @@
     }
   },
   "whatsNew": {
-    "title": "What's new: Packages Mirror",
-    "badge": "New in March 2026",
-    "heroTitle": "75x faster Shopware store packages via Global CDN",
-    "heroDesc": "Add your Shopware store tokens to a shop and serve packages through the Shopmon packages mirror — ~80ms instead of ~6s from packages.shopware.com.",
-    "featureCdn": "Packages are cached on a Global CDN for near-instant Composer installs.",
-    "featureSync": "Tokens sync automatically every hour — or trigger a manual sync any time.",
-    "featureValidation": "Tokens are validated against the Shopware store before being saved.",
-    "quickSetup": "Quick setup",
-    "quickSetupDesc": "Add a Shopware store token in your shop settings, then replace packages.shopware.com with the mirror URL in your composer.json. The exact snippets are shown after adding a token.",
-    "sponsors": "Sponsors",
-    "sponsorsDesc": "The public start page highlights the companies supporting ongoing Shopmon development.",
-    "openShops": "Open Shops",
-    "close": "Close"
+    "title": "What's new",
+    "description": "New features and changes in Shopmon.",
+    "new": "New",
+    "goTo": "Go to {page}",
+    "hasNew": "What's new (new entries)",
+    "sponsors": "Supported by"
   },
   "packages": {
     "title": "Packages Tokens",

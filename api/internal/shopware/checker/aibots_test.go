@@ -78,3 +78,20 @@ func TestCheckAIBots_SkipsWithoutClient(t *testing.T) {
 	assert.Empty(t, output.Result().Checks)
 	assert.Empty(t, output.Result().Unavailable)
 }
+
+func TestCheckAIBots_SkipKeepsLastResult(t *testing.T) {
+	called := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	output := NewOutput(nil)
+	checkAIBots(context.Background(), Input{URL: server.URL, WebClient: server.Client(), SkipAIBots: true}, output)
+	result := output.Result()
+
+	assert.False(t, called)
+	assert.Empty(t, result.Checks)
+	assert.Contains(t, result.Unavailable, AIBotChecks)
+}

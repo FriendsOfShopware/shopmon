@@ -78,6 +78,7 @@ func (q *Queries) DeleteEnvironment(ctx context.Context, id int32) error {
 
 const deleteEnvironmentChecksNotIn = `-- name: DeleteEnvironmentChecksNotIn :exec
 DELETE FROM environment_check WHERE environment_id = $1 AND check_id != ALL($2::text[])
+  AND check_id NOT LIKE 'uptime.%'
 `
 
 type DeleteEnvironmentChecksNotInParams struct {
@@ -85,6 +86,7 @@ type DeleteEnvironmentChecksNotInParams struct {
 	Column2       []string `json:"column_2"`
 }
 
+// Uptime checks belong to the uptime loop, so a scrape never removes them.
 func (q *Queries) DeleteEnvironmentChecksNotIn(ctx context.Context, arg DeleteEnvironmentChecksNotInParams) error {
 	_, err := q.db.Exec(ctx, deleteEnvironmentChecksNotIn, arg.EnvironmentID, arg.Column2)
 	return err

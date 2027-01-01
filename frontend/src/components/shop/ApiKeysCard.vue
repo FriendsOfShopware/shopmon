@@ -93,7 +93,11 @@
       </DialogHeader>
       <Alert variant="destructive">
         <AlertTitle>{{ $t("shop.apiKeyCopyWarning") }}</AlertTitle>
-        <AlertDescription>{{ $t("shop.apiKeyCopyDesc") }}</AlertDescription>
+        <AlertDescription>
+          <DialogDescription class="text-inherit">{{
+            $t("shop.apiKeyCopyDesc")
+          }}</DialogDescription>
+        </AlertDescription>
       </Alert>
       <div class="flex gap-2 rounded-lg border bg-muted p-3">
         <code class="flex-1 break-all rounded border bg-background p-2 font-mono text-sm">{{
@@ -143,6 +147,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,

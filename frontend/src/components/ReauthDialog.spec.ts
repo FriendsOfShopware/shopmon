@@ -1,8 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createI18n } from "vue-i18n";
-
-import { fullMessages } from "@/test-locales";
 
 const mockPush = vi.hoisted(() => vi.fn());
 vi.mock("vue-router", async (importOriginal) => ({
@@ -53,8 +50,6 @@ import { flagReauthResponse, isReauthResponse, useReauth } from "@/composables/u
 import { useReturnUrl } from "@/composables/useReturnUrl";
 import { clearSession, fetchSession } from "@/composables/useSession";
 
-const i18n = createI18n({ legacy: false, locale: "en", messages: { en: fullMessages("en") } });
-
 function reauthResponse() {
   return new Response(null, { status: 403, headers: { "X-Shopmon-Reauth-Required": "1" } });
 }
@@ -85,7 +80,7 @@ describe("reauth", () => {
     localStorage.setItem("shopmon_token", "old-token");
     flagReauthResponse(reauthResponse());
     const wrapper = mount(ReauthDialog, {
-      global: { plugins: [i18n], stubs: { teleport: true } },
+      global: { stubs: { teleport: true } },
     });
     await (wrapper.vm as any).signInAgain();
     await flushPromises();
@@ -101,7 +96,7 @@ describe("reauth", () => {
 
   function mountDialog() {
     return mount(ReauthDialog, {
-      global: { plugins: [i18n], stubs: { teleport: true } },
+      global: { stubs: { teleport: true } },
     });
   }
 

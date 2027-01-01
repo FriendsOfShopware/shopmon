@@ -253,7 +253,9 @@ ON CONFLICT (environment_id) DO UPDATE SET environment = $2, http_cache = $3, ca
 WHERE (environment_cache.environment, environment_cache.http_cache, environment_cache.cache_adapter) IS DISTINCT FROM ($2, $3, $4);
 
 -- name: DeleteEnvironmentChecksNotIn :exec
-DELETE FROM environment_check WHERE environment_id = $1 AND check_id != ALL($2::text[]);
+-- Uptime checks belong to the uptime loop, so a scrape never removes them.
+DELETE FROM environment_check WHERE environment_id = $1 AND check_id != ALL($2::text[])
+  AND check_id NOT LIKE 'uptime.%';
 
 -- name: InsertEnvironmentCheck :exec
 INSERT INTO environment_check (environment_id, check_id, level, message, message_key, params, source, link)
