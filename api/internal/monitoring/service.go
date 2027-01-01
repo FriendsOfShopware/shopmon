@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring/sitespeed"
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
 )
 
 var (
@@ -103,6 +104,14 @@ type Repository interface {
 	DeleteEnvironment(ctx context.Context, environmentID int32) error
 	ListDeploymentIDs(ctx context.Context, environmentID int32) ([]int32, error)
 	UpdateSitespeedSettings(ctx context.Context, environmentID int32, enabled bool, urls []string) error
+	// SetUptimeInterval stores the environment's check interval; nil keeps
+	// the worker default.
+	SetUptimeInterval(ctx context.Context, environmentID int32, seconds *int, defaultInterval time.Duration, now time.Time) error
+	CountUpcomingUptimeMaintenance(ctx context.Context, environmentID int32, now time.Time) (int, error)
+	CreateUptimeMaintenance(ctx context.Context, environmentID int32, window uptime.Maintenance, userID string) (int32, error)
+	// DeleteUptimeMaintenance returns uptime.ErrMaintenanceNotFound when the
+	// window does not belong to the environment.
+	DeleteUptimeMaintenance(ctx context.Context, environmentID, windowID int32) error
 	SubscribeEnvironment(ctx context.Context, userID string, environmentID int32) error
 	UnsubscribeEnvironment(ctx context.Context, userID string, environmentID int32) error
 	IsEnvironmentSubscribed(ctx context.Context, userID string, environmentID int32) (bool, error)
@@ -166,11 +175,13 @@ type DeploymentOutputStore interface {
 }
 
 type Service struct {
-	repository   Repository
-	authorizer   MembershipAuthorizer
-	environments EnvironmentGateway
-	jobs         JobDispatcher
-	outputs      DeploymentOutputStore
+	// uptimeInterval is the worker's default check interval.
+	uptimeInterval time.Duration
+	repository     Repository
+	authorizer     MembershipAuthorizer
+	environments   EnvironmentGateway
+	jobs           JobDispatcher
+	outputs        DeploymentOutputStore
 }
 
 func NewService(repository Repository, authorizer MembershipAuthorizer, environments EnvironmentGateway, jobs JobDispatcher, outputs DeploymentOutputStore) *Service {
@@ -561,6 +572,59 @@ func (s *Service) UpdateSitespeedSettings(ctx context.Context, userID string, en
 		return fmt.Errorf("update sitespeed settings: %w", err)
 	}
 	return nil
+}
+
+// SetUptimeDefaultInterval tells the service the worker's default interval,
+// so that a shorter interval pulls the next check forward correctly.
+func (s *Service) SetUptimeDefaultInterval(interval time.Duration) {
+	s.uptimeInterval = interval
+}
+
+func (s *Service) UpdateUptimeInterval(ctx context.Context, userID string, environmentID int32, seconds *int) error {
+	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {
+		return err
+	}
+	if err := uptime.ValidateInterval(seconds); err != nil {
+		return err
+	}
+	interval := s.uptimeInterval
+	if interval <= 0 {
+		interval = 5 * time.Minute
+	}
+	if err := s.repository.SetUptimeInterval(ctx, environmentID, seconds, interval, time.Now().UTC()); err != nil {
+		return fmt.Errorf("set uptime interval: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) CreateUptimeMaintenance(ctx context.Context, userID string, environmentID int32, window uptime.Maintenance) (int32, error) {
+	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {
+		return 0, err
+	}
+	now := time.Now().UTC()
+	window, err := window.Normalize(now)
+	if err != nil {
+		return 0, err
+	}
+	upcoming, err := s.repository.CountUpcomingUptimeMaintenance(ctx, environmentID, now)
+	if err != nil {
+		return 0, fmt.Errorf("count uptime maintenance: %w", err)
+	}
+	if upcoming >= uptime.MaxUpcomingMaintenance {
+		return 0, uptime.ErrTooManyMaintenance
+	}
+	id, err := s.repository.CreateUptimeMaintenance(ctx, environmentID, window, userID)
+	if err != nil {
+		return 0, fmt.Errorf("create uptime maintenance: %w", err)
+	}
+	return id, nil
+}
+
+func (s *Service) DeleteUptimeMaintenance(ctx context.Context, userID string, environmentID, windowID int32) error {
+	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {
+		return err
+	}
+	return s.repository.DeleteUptimeMaintenance(ctx, environmentID, windowID)
 }
 
 func (s *Service) SubscribeToEnvironment(ctx context.Context, userID string, environmentID int32, _ []string) error {

@@ -1017,8 +1017,13 @@ export type EnvironmentUptimeHistory = {
     availability30d: number | null;
     availability90d: number | null;
     days: Array<UptimeDay>;
+    defaultIntervalSeconds: number;
     hours: Array<UptimeHour>;
+    inMaintenance: boolean;
     incidents: Array<UptimeIncident>;
+    intervalChoices: Array<number>;
+    intervalSeconds: number | null;
+    maintenance: Array<UptimeMaintenance>;
 };
 
 export type ErrorResponse = {
@@ -1564,6 +1569,28 @@ export type UptimeIncident = {
     resolvedAt: string | null;
     startedAt: string;
     statusCode: number | null;
+};
+
+export type UptimeMaintenance = {
+    createdByName: string | null;
+    endsAt: string;
+    id: number;
+    reason: string | null;
+    startsAt: string;
+};
+
+export type UptimeMaintenanceCreated = {
+    id: number;
+};
+
+export type UptimeMaintenanceRequest = {
+    endsAt: string;
+    reason?: string;
+    startsAt: string;
+};
+
+export type UptimeSettingsRequest = {
+    intervalSeconds: number | null;
 };
 
 export type UrlResponse = {
@@ -5531,6 +5558,156 @@ export type GetEnvironmentUptimeHistoryResponses = {
 };
 
 export type GetEnvironmentUptimeHistoryResponse = GetEnvironmentUptimeHistoryResponses[keyof GetEnvironmentUptimeHistoryResponses];
+
+export type CreateUptimeMaintenanceData = {
+    body: UptimeMaintenanceRequest;
+    path: {
+        /**
+         * Environment ID
+         */
+        environmentId: number;
+    };
+    query?: never;
+    url: '/environments/{environmentId}/uptime-maintenance';
+};
+
+export type CreateUptimeMaintenanceErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+};
+
+export type CreateUptimeMaintenanceError = CreateUptimeMaintenanceErrors[keyof CreateUptimeMaintenanceErrors];
+
+export type CreateUptimeMaintenanceResponses = {
+    /**
+     * Created
+     */
+    201: UptimeMaintenanceCreated;
+};
+
+export type CreateUptimeMaintenanceResponse = CreateUptimeMaintenanceResponses[keyof CreateUptimeMaintenanceResponses];
+
+export type DeleteUptimeMaintenanceData = {
+    body?: never;
+    path: {
+        /**
+         * Environment ID
+         */
+        environmentId: number;
+        /**
+         * Maintenance window ID
+         */
+        maintenanceId: number;
+    };
+    query?: never;
+    url: '/environments/{environmentId}/uptime-maintenance/{maintenanceId}';
+};
+
+export type DeleteUptimeMaintenanceErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+};
+
+export type DeleteUptimeMaintenanceError = DeleteUptimeMaintenanceErrors[keyof DeleteUptimeMaintenanceErrors];
+
+export type DeleteUptimeMaintenanceResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteUptimeMaintenanceResponse = DeleteUptimeMaintenanceResponses[keyof DeleteUptimeMaintenanceResponses];
+
+export type UpdateUptimeSettingsData = {
+    body: UptimeSettingsRequest;
+    path: {
+        /**
+         * Environment ID
+         */
+        environmentId: number;
+    };
+    query?: never;
+    url: '/environments/{environmentId}/uptime-settings';
+};
+
+export type UpdateUptimeSettingsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+};
+
+export type UpdateUptimeSettingsError = UpdateUptimeSettingsErrors[keyof UpdateUptimeSettingsErrors];
+
+export type UpdateUptimeSettingsResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type UpdateUptimeSettingsResponse = UpdateUptimeSettingsResponses[keyof UpdateUptimeSettingsResponses];
 
 export type GetHealthData = {
     body?: never;

@@ -1535,6 +1535,26 @@
     "reason": "Grund",
     "ongoing": "Läuft seit {duration}",
     "avgLatencyLegend": "Durchschnittliche Antwortzeit pro Stunde",
-    "failedHourLegend": "Stunde mit fehlgeschlagenen Prüfungen"
+    "failedHourLegend": "Stunde mit fehlgeschlagenen Prüfungen",
+    "settings": "Einstellungen",
+    "interval": "Prüfintervall",
+    "intervalDefault": "Standard: {interval}",
+    "minutes": "Jede Minute | Alle {count} Minuten",
+    "intervalHint": "Wie oft Shopmon diesen Shop prüft. Nach einem Fehler wird immer nach 15 Sekunden erneut geprüft.",
+    "intervalSaved": "Prüfintervall gespeichert",
+    "saveFailed": "Die Einstellungen konnten nicht gespeichert werden. Bitte versuche es erneut.",
+    "maintenance": "Wartungsfenster",
+    "maintenanceHint": "Während eines Wartungsfensters zählen fehlgeschlagene Prüfungen nicht als Ausfall, und es wird keine Ausfallmeldung verschickt. Ein Fenster dauert höchstens 7 Tage.",
+    "running": "Läuft",
+    "noReason": "Kein Grund angegeben",
+    "removeMaintenance": "Wartungsfenster entfernen",
+    "maintenanceStart": "Beginn",
+    "maintenanceEnd": "Ende",
+    "maintenanceReason": "Grund (optional)",
+    "maintenanceReasonPlaceholder": "z. B. Shopware-Update",
+    "addMaintenance": "Fenster hinzufügen",
+    "maintenanceAdded": "Wartungsfenster hinzugefügt",
+    "maintenanceTimezone": "Zeiten in deiner Zeitzone ({timezone}).",
+    "inMaintenance": "Wartungsfenster läuft"
   }
 }

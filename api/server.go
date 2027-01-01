@@ -148,6 +148,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 		monitoringOutputs = s3
 	}
 	monitoringService := monitoring.NewService(monitoringRepository, organizationAuthorizer, monitoringGateway, monitoringDispatcher, monitoringOutputs)
+	monitoringService.SetUptimeDefaultInterval(cfg.UptimeInterval)
 	notificationRepository := notificationpostgres.NewRepository(q)
 	notificationService := notification.NewService(notificationRepository)
 	packagesRepository := packagespostgres.NewShopRepository(q)

@@ -1052,6 +1052,44 @@ type EnvironmentUptimeHistory struct {
 	Hours []UptimeHour `json:"hours"`
 	// Incidents are the outages of the last 90 days, newest first.
 	Incidents []UptimeIncident `json:"incidents"`
+	// IntervalSeconds is the environment's check interval, or null for the
+	// default.
+	IntervalSeconds        *int  `json:"intervalSeconds"`
+	DefaultIntervalSeconds int   `json:"defaultIntervalSeconds"`
+	IntervalChoices        []int `json:"intervalChoices"`
+	// Maintenance lists the windows that are running or still to come,
+	// soonest first.
+	Maintenance []UptimeMaintenance `json:"maintenance"`
+	// InMaintenance is true while a window is running.
+	InMaintenance bool `json:"inMaintenance"`
+}
+
+// UptimeMaintenance is a planned window during which failed checks do not
+// count as downtime.
+type UptimeMaintenance struct {
+	Id            int       `json:"id"`
+	StartsAt      time.Time `json:"startsAt"`
+	EndsAt        time.Time `json:"endsAt"`
+	Reason        *string   `json:"reason"`
+	CreatedByName *string   `json:"createdByName"`
+}
+
+// UptimeSettingsRequest changes an environment's check interval.
+type UptimeSettingsRequest struct {
+	// IntervalSeconds is 60, 120, 300 or 600, or null for the default.
+	IntervalSeconds *int `json:"intervalSeconds" nullable:"true"`
+}
+
+// UptimeMaintenanceRequest plans a maintenance window of at most 7 days.
+type UptimeMaintenanceRequest struct {
+	StartsAt time.Time `json:"startsAt"`
+	EndsAt   time.Time `json:"endsAt"`
+	Reason   *string   `json:"reason,omitempty" maxLength:"200"`
+}
+
+// UptimeMaintenanceCreated is the id of a new maintenance window.
+type UptimeMaintenanceCreated struct {
+	Id int `json:"id"`
 }
 
 // UptimeDay is one day of the 90-day bar.

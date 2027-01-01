@@ -50,7 +50,7 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 	rows, err := r.queries.ClaimDueUptimeMonitors(ctx, queries.ClaimDueUptimeMonitorsParams{
 		Now:             timestamp(now),
 		BatchSize:       int32(limit), //nolint:gosec // bounded by MaxConcurrent
-		IntervalSeconds: interval.Seconds(),
+		IntervalSeconds: int32(interval / time.Second), //nolint:gosec // minutes, far below int32
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claim due uptime monitors: %w", err)
@@ -66,6 +66,7 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 				Successes: row.ConsecutiveSuccesses,
 			},
 			LastDeploymentEnd: database.TimePtr(row.LastDeploymentEnd),
+			InMaintenance:     row.InMaintenance,
 		})
 	}
 	return monitors, nil

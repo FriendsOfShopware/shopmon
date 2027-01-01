@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/friendsofshopware/shopmon/api/internal/api"
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring"
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring/sitespeed"
 	environmentread "github.com/friendsofshopware/shopmon/api/internal/readmodel/environment"
 	"github.com/friendsofshopware/shopmon/api/internal/shopware"
@@ -477,4 +478,81 @@ func (h *Handler) GetEnvironmentUptimeHistory(ctx context.Context, input *enviro
 		return nil, h.writeEnvironmentReadError(ctx, "get environment uptime history", err)
 	}
 	return &getEnvironmentUptimeHistoryOutput{Body: history}, nil
+}
+
+type updateUptimeSettingsInput struct {
+	EnvironmentID api.EnvironmentId `path:"environmentId" doc:"Environment ID"`
+	Body          api.UptimeSettingsRequest
+}
+
+func (h *Handler) UpdateUptimeSettings(ctx context.Context, input *updateUptimeSettingsInput) (*noContentOutput, error) {
+	user, err := h.requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = h.monitoring.UpdateUptimeInterval(ctx, user.ID, int32(input.EnvironmentID), input.Body.IntervalSeconds)
+	if err != nil {
+		return nil, h.writeUptimeSettingsError(ctx, "update uptime settings", err)
+	}
+	return &noContentOutput{}, nil
+}
+
+type createUptimeMaintenanceInput struct {
+	EnvironmentID api.EnvironmentId `path:"environmentId" doc:"Environment ID"`
+	Body          api.UptimeMaintenanceRequest
+}
+
+type createUptimeMaintenanceOutput struct {
+	Body api.UptimeMaintenanceCreated
+}
+
+func (h *Handler) CreateUptimeMaintenance(ctx context.Context, input *createUptimeMaintenanceInput) (*createUptimeMaintenanceOutput, error) {
+	user, err := h.requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	id, err := h.monitoring.CreateUptimeMaintenance(ctx, user.ID, int32(input.EnvironmentID), uptime.Maintenance{
+		StartsAt: input.Body.StartsAt,
+		EndsAt:   input.Body.EndsAt,
+		Reason:   input.Body.Reason,
+	})
+	if err != nil {
+		return nil, h.writeUptimeSettingsError(ctx, "create uptime maintenance", err)
+	}
+	return &createUptimeMaintenanceOutput{Body: api.UptimeMaintenanceCreated{Id: int(id)}}, nil
+}
+
+type deleteUptimeMaintenanceInput struct {
+	EnvironmentID api.EnvironmentId `path:"environmentId" doc:"Environment ID"`
+	MaintenanceID int32             `path:"maintenanceId" doc:"Maintenance window ID"`
+}
+
+func (h *Handler) DeleteUptimeMaintenance(ctx context.Context, input *deleteUptimeMaintenanceInput) (*noContentOutput, error) {
+	user, err := h.requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.monitoring.DeleteUptimeMaintenance(ctx, user.ID, int32(input.EnvironmentID), input.MaintenanceID); err != nil {
+		return nil, h.writeUptimeSettingsError(ctx, "delete uptime maintenance", err)
+	}
+	return &noContentOutput{}, nil
+}
+
+func (h *Handler) writeUptimeSettingsError(ctx context.Context, operation string, err error) error {
+	switch {
+	case errors.Is(err, monitoring.ErrEnvironmentNotFound):
+		return huma.Error404NotFound("environment not found")
+	case errors.Is(err, uptime.ErrMaintenanceNotFound):
+		return huma.Error404NotFound(uptime.ErrMaintenanceNotFound.Error())
+	case errors.Is(err, monitoring.ErrNotAuthorized):
+		return huma.Error403Forbidden("not a member of this organization")
+	case errors.Is(err, uptime.ErrInvalidInterval),
+		errors.Is(err, uptime.ErrInvalidMaintenance),
+		errors.Is(err, uptime.ErrTooManyMaintenance):
+		// The messages are fixed guidance without user input.
+		return huma.Error400BadRequest(err.Error())
+	default:
+		slog.ErrorContext(ctx, operation, "error", err)
+		return huma.Error500InternalServerError("internal error")
+	}
 }

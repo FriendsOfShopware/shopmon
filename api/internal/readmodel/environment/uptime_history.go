@@ -9,6 +9,7 @@ import (
 	"github.com/friendsofshopware/shopmon/api/internal/api"
 	"github.com/friendsofshopware/shopmon/api/internal/database"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -63,7 +64,45 @@ func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentI
 	if err != nil {
 		return nil, fmt.Errorf("list uptime incidents: %w", err)
 	}
-	return buildUptimeHistory(now, days, hours, incidents), nil
+	maintenance, err := s.queries.ListUptimeMaintenance(ctx, queries.ListUptimeMaintenanceParams{
+		EnvironmentID: environmentID,
+		Since:         pgtype.Timestamp{Time: now, Valid: true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list uptime maintenance: %w", err)
+	}
+	var intervalSeconds *int
+	state, err := s.queries.GetEnvironmentUptime(ctx, environmentID)
+	switch {
+	case err == nil:
+		intervalSeconds = int32PointerToInt(state.IntervalSeconds)
+	case !errors.Is(err, pgx.ErrNoRows):
+		return nil, fmt.Errorf("get environment uptime: %w", err)
+	}
+
+	history := buildUptimeHistory(now, days, hours, incidents)
+	history.IntervalSeconds = intervalSeconds
+	defaultInterval := 5 * time.Minute
+	if s.config != nil && s.config.UptimeInterval > 0 {
+		defaultInterval = s.config.UptimeInterval
+	}
+	history.DefaultIntervalSeconds = int(defaultInterval / time.Second)
+	history.IntervalChoices = uptime.IntervalChoices
+	history.Maintenance = make([]api.UptimeMaintenance, 0, len(maintenance))
+	for _, row := range maintenance {
+		window := api.UptimeMaintenance{
+			Id:            int(row.ID),
+			StartsAt:      row.StartsAt.Time.UTC(),
+			EndsAt:        row.EndsAt.Time.UTC(),
+			Reason:        row.Reason,
+			CreatedByName: row.CreatedByName,
+		}
+		if !window.StartsAt.After(now) && window.EndsAt.After(now) {
+			history.InMaintenance = true
+		}
+		history.Maintenance = append(history.Maintenance, window)
+	}
+	return history, nil
 }
 
 // buildUptimeHistory turns the stored rows into the response. Downtime comes

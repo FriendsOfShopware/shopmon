@@ -846,7 +846,8 @@ CREATE TABLE "environment_uptime" (
   "last_status_code" integer,
   "last_latency_ms" integer,
   "last_error" text,
-  "status_changed_at" timestamp
+  "status_changed_at" timestamp,
+  "interval_seconds" integer CHECK ("interval_seconds" IN (60, 120, 300, 600))
 );
 
 CREATE INDEX "idx_environment_uptime_next_check" ON "environment_uptime" ("next_check_at");
@@ -897,3 +898,16 @@ CREATE TABLE "environment_uptime_daily" (
 
 CREATE INDEX "idx_environment_uptime_hourly_hour" ON "environment_uptime_hourly" ("hour");
 CREATE INDEX "idx_environment_uptime_daily_day" ON "environment_uptime_daily" ("day");
+
+CREATE TABLE "environment_uptime_maintenance" (
+  "id" serial PRIMARY KEY NOT NULL,
+  "environment_id" integer NOT NULL REFERENCES "environment"("id") ON DELETE cascade,
+  "starts_at" timestamp NOT NULL,
+  "ends_at" timestamp NOT NULL,
+  "reason" text,
+  "created_by" text REFERENCES "user"("id") ON DELETE SET NULL,
+  "created_at" timestamp NOT NULL DEFAULT now(),
+  CHECK ("ends_at" > "starts_at")
+);
+
+CREATE INDEX "idx_environment_uptime_maintenance_env" ON "environment_uptime_maintenance" ("environment_id", "ends_at");

@@ -366,6 +366,7 @@ type EnvironmentUptime struct {
 	LastLatencyMs        *int32           `json:"last_latency_ms"`
 	LastError            *string          `json:"last_error"`
 	StatusChangedAt      pgtype.Timestamp `json:"status_changed_at"`
+	IntervalSeconds      *int32           `json:"interval_seconds"`
 }
 
 type EnvironmentUptimeDaily struct {
@@ -395,6 +396,16 @@ type EnvironmentUptimeIncident struct {
 	ResolvedAt    pgtype.Timestamp `json:"resolved_at"`
 	StatusCode    *int32           `json:"status_code"`
 	Error         *string          `json:"error"`
+}
+
+type EnvironmentUptimeMaintenance struct {
+	ID            int32            `json:"id"`
+	EnvironmentID int32            `json:"environment_id"`
+	StartsAt      pgtype.Timestamp `json:"starts_at"`
+	EndsAt        pgtype.Timestamp `json:"ends_at"`
+	Reason        *string          `json:"reason"`
+	CreatedBy     *string          `json:"created_by"`
+	CreatedAt     pgtype.Timestamp `json:"created_at"`
 }
 
 type Invitation struct {

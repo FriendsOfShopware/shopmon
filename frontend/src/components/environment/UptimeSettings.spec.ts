@@ -1,0 +1,114 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
+
+enableAutoUnmount(afterEach);
+
+const updateUptimeSettings = vi.fn();
+const createUptimeMaintenance = vi.fn();
+const deleteUptimeMaintenance = vi.fn();
+vi.mock("@/api/generated", () => ({
+  updateUptimeSettings: (...args: unknown[]) => updateUptimeSettings(...args),
+  createUptimeMaintenance: (...args: unknown[]) => createUptimeMaintenance(...args),
+  deleteUptimeMaintenance: (...args: unknown[]) => deleteUptimeMaintenance(...args),
+}));
+const alert = { success: vi.fn(), error: vi.fn() };
+vi.mock("@/composables/useAlert", () => ({ useAlert: () => alert }));
+
+import UptimeSettings from "./UptimeSettings.vue";
+
+function history(overrides: Record<string, unknown> = {}) {
+  return {
+    availability30d: null,
+    availability90d: null,
+    days: [],
+    hours: [],
+    incidents: [],
+    intervalSeconds: null,
+    defaultIntervalSeconds: 300,
+    intervalChoices: [60, 120, 300, 600],
+    maintenance: [],
+    inMaintenance: false,
+    ...overrides,
+  };
+}
+
+function mountSettings(overrides: Record<string, unknown> = {}) {
+  return mount(UptimeSettings, { props: { environmentId: 7, history: history(overrides) } });
+}
+
+describe("UptimeSettings", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    updateUptimeSettings.mockResolvedValue({});
+    createUptimeMaintenance.mockResolvedValue({ data: { id: 1 } });
+    deleteUptimeMaintenance.mockResolvedValue({});
+  });
+
+  it("saves the interval only after it changed", async () => {
+    const wrapper = mountSettings({ intervalSeconds: 60 });
+    const save = wrapper.get('[data-test="uptime-interval-save"]');
+    expect(save.attributes("disabled")).toBeDefined();
+
+    (wrapper.vm as unknown as { interval: string }).interval = "default";
+    await flushPromises();
+    await save.trigger("click");
+    await flushPromises();
+    expect(updateUptimeSettings).toHaveBeenCalledWith({
+      path: { environmentId: 7 },
+      body: { intervalSeconds: null },
+    });
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
+  it("sends a new maintenance window in UTC", async () => {
+    const wrapper = mountSettings();
+    await wrapper.get("#uptime-maintenance-start").setValue("2027-01-12T22:00");
+    await wrapper.get("#uptime-maintenance-end").setValue("2027-01-13T01:00");
+    await wrapper.get("#uptime-maintenance-reason").setValue("  Shopware update ");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(createUptimeMaintenance).toHaveBeenCalledWith({
+      path: { environmentId: 7 },
+      body: {
+        startsAt: new Date("2027-01-12T22:00").toISOString(),
+        endsAt: new Date("2027-01-13T01:00").toISOString(),
+        reason: "Shopware update",
+      },
+    });
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
+  it("shows the API's message when a window is refused", async () => {
+    createUptimeMaintenance.mockResolvedValue({
+      error: { message: "a window can last at most 7 days" },
+    });
+    const wrapper = mountSettings();
+    await wrapper.get("#uptime-maintenance-start").setValue("2027-01-12T22:00");
+    await wrapper.get("#uptime-maintenance-end").setValue("2027-01-30T01:00");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(alert.error).toHaveBeenCalledWith("a window can last at most 7 days");
+    expect(wrapper.emitted("changed")).toBeUndefined();
+  });
+
+  it("removes a window", async () => {
+    const wrapper = mountSettings({
+      maintenance: [
+        {
+          id: 4,
+          startsAt: "2027-01-12T22:00:00Z",
+          endsAt: "2027-01-13T01:00:00Z",
+          reason: null,
+          createdByName: "Owner",
+        },
+      ],
+    });
+    expect(wrapper.findAll('[data-test="uptime-maintenance"]')).toHaveLength(1);
+    await wrapper.get('[data-test="uptime-maintenance-remove"]').trigger("click");
+    await flushPromises();
+    expect(deleteUptimeMaintenance).toHaveBeenCalledWith({
+      path: { environmentId: 7, maintenanceId: 4 },
+    });
+  });
+});

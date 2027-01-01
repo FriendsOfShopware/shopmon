@@ -380,6 +380,7 @@ func buildHarness(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) (
 	monitoringGateway := monitoringshopware.NewGateway(cfg.AppSecret)
 	monitoringDispatcher := monitoringqueue.NewDispatcher(bus)
 	monitoringService := monitoring.NewService(monitoringRepository, organizationAuthorizer, monitoringGateway, monitoringDispatcher, nil)
+	monitoringService.SetUptimeDefaultInterval(cfg.UptimeInterval)
 	notificationRepository := notificationpostgres.NewRepository(q)
 	notificationService := notification.NewService(notificationRepository)
 	packagesRepository := packagespostgres.NewShopRepository(q)

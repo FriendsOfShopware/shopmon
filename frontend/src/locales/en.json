@@ -1535,6 +1535,26 @@
     "reason": "Reason",
     "ongoing": "Ongoing, {duration}",
     "avgLatencyLegend": "Average response time per hour",
-    "failedHourLegend": "Hour with failed checks"
+    "failedHourLegend": "Hour with failed checks",
+    "settings": "Settings",
+    "interval": "Check interval",
+    "intervalDefault": "Default: {interval}",
+    "minutes": "Every minute | Every {count} minutes",
+    "intervalHint": "How often Shopmon checks this shop. A failure is always rechecked after 15 seconds.",
+    "intervalSaved": "Check interval saved",
+    "saveFailed": "Could not save the uptime settings. Please try again.",
+    "maintenance": "Maintenance windows",
+    "maintenanceHint": "During a window, failed checks do not count as downtime and no outage alert is sent. A window can last up to 7 days.",
+    "running": "Running",
+    "noReason": "No reason given",
+    "removeMaintenance": "Remove maintenance window",
+    "maintenanceStart": "Start",
+    "maintenanceEnd": "End",
+    "maintenanceReason": "Reason (optional)",
+    "maintenanceReasonPlaceholder": "e.g. Shopware update",
+    "addMaintenance": "Add window",
+    "maintenanceAdded": "Maintenance window added",
+    "maintenanceTimezone": "Times are in your time zone ({timezone}).",
+    "inMaintenance": "Maintenance window running"
   }
 }

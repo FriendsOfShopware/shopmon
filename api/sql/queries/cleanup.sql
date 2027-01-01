@@ -20,11 +20,14 @@ WHERE detected_at < NOW() - interval '180 days'
 
 -- name: CleanupOldUptimeHistory :exec
 -- Hourly rows feed the 24 hour latency chart and are kept 30 days. Daily rows
--- and resolved incidents are kept 2 years. An open incident is never deleted.
+-- resolved incidents and past maintenance windows are kept 2 years. An open
+-- incident is never deleted.
 WITH hourly AS (
     DELETE FROM environment_uptime_hourly WHERE hour < NOW() - interval '30 days'
 ), daily AS (
     DELETE FROM environment_uptime_daily WHERE day < (NOW() - interval '2 years')::date
+), maintenance AS (
+    DELETE FROM environment_uptime_maintenance WHERE ends_at < NOW() - interval '2 years'
 )
 DELETE FROM environment_uptime_incident
 WHERE resolved_at IS NOT NULL AND resolved_at < NOW() - interval '2 years';

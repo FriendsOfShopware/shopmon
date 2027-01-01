@@ -24,11 +24,16 @@ WITH due AS (
   FOR UPDATE SKIP LOCKED
 )
 UPDATE environment_uptime u
-SET next_check_at = sqlc.arg(now)::timestamp + make_interval(secs => sqlc.arg(interval_seconds)::double precision)
+SET next_check_at = sqlc.arg(now)::timestamp + make_interval(secs => COALESCE(u.interval_seconds, sqlc.arg(interval_seconds)::int)::double precision)
 FROM due, environment e
 LEFT JOIN deployment d ON d.id = e.active_deployment_id
 WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
-RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end;
+RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end,
+  EXISTS (
+    SELECT 1 FROM environment_uptime_maintenance m
+    WHERE m.environment_id = u.environment_id
+      AND m.starts_at <= sqlc.arg(now)::timestamp AND m.ends_at > sqlc.arg(now)::timestamp
+  )::boolean AS in_maintenance;
 
 -- name: RecordUptimeCheck :exec
 -- Stores one check result. next_check_at only moves when a recheck is wanted
@@ -138,3 +143,31 @@ WHERE environment_id = sqlc.arg(environment_id)
   AND (resolved_at IS NULL OR resolved_at >= sqlc.arg(since)::timestamp)
 ORDER BY started_at DESC
 LIMIT sqlc.arg(max_rows);
+
+-- name: SetUptimeInterval :execrows
+-- A shorter interval takes effect at once instead of after the old one. The
+-- state row is created when the loop has not made it yet.
+INSERT INTO environment_uptime (environment_id, next_check_at, interval_seconds)
+VALUES (sqlc.arg(environment_id), sqlc.arg(now)::timestamp, sqlc.narg(interval_seconds))
+ON CONFLICT (environment_id) DO UPDATE
+SET interval_seconds = EXCLUDED.interval_seconds,
+    next_check_at = LEAST(environment_uptime.next_check_at, sqlc.arg(now)::timestamp + make_interval(secs => COALESCE(EXCLUDED.interval_seconds, sqlc.arg(default_interval_seconds)::int)::double precision));
+
+-- name: CreateUptimeMaintenance :one
+INSERT INTO environment_uptime_maintenance (environment_id, starts_at, ends_at, reason, created_by)
+VALUES (sqlc.arg(environment_id), sqlc.arg(starts_at), sqlc.arg(ends_at), sqlc.narg(reason), sqlc.narg(created_by))
+RETURNING id;
+
+-- name: DeleteUptimeMaintenance :execrows
+DELETE FROM environment_uptime_maintenance WHERE id = sqlc.arg(id) AND environment_id = sqlc.arg(environment_id);
+
+-- name: CountUpcomingUptimeMaintenance :one
+SELECT count(*)::int FROM environment_uptime_maintenance WHERE environment_id = sqlc.arg(environment_id) AND ends_at > sqlc.arg(now)::timestamp;
+
+-- name: ListUptimeMaintenance :many
+-- Windows that end after the given moment, soonest first.
+SELECT m.id, m.starts_at, m.ends_at, m.reason, m.created_at, u.name AS created_by_name
+FROM environment_uptime_maintenance m
+LEFT JOIN "user" u ON u.id = m.created_by
+WHERE m.environment_id = sqlc.arg(environment_id) AND m.ends_at > sqlc.arg(since)::timestamp
+ORDER BY m.starts_at;

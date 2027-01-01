@@ -244,7 +244,7 @@ The worker checks every environment's Shopware API health endpoint (`<shop URL>/
 |---|---|---|
 | `UPTIME_ENABLED` | `true` | Run the uptime check loop in the worker |
 | `UPTIME_ALERTS_ENABLED` | `true` | Send "shop is down" and "shop is back up" notifications. Off still records incidents and turns the status red |
-| `UPTIME_INTERVAL` | `5m` | Time between regular checks of one environment (Go duration) |
+| `UPTIME_INTERVAL` | `5m` | Default time between regular checks of one environment (Go duration). Each environment can pick 1, 2, 5 or 10 minutes on its Uptime page |
 | `UPTIME_MAX_CONCURRENT` | `50` | Checks in flight per worker |
 | `UPTIME_CANARY_URLS` | Google, Cloudflare, shopware.com | Comma-separated outside URLs checked when a shop check fails. Any HTTP response counts as reachable. Set to `off` to disable |
 

@@ -85,6 +85,53 @@ func TestClaimDueSkipsClaimedRows(t *testing.T) {
 	assert.Empty(t, none)
 }
 
+func TestClaimDueUsesTheEnvironmentsIntervalAndMaintenance(t *testing.T) {
+	repo, pool, ids := setup(t, 2)
+	ctx := context.Background()
+	require.NoError(t, repo.EnsureMonitors(ctx, now.Add(-time.Hour), 0))
+	q := queries.New(pool)
+	fast := int32(60)
+	rows, err := q.SetUptimeInterval(ctx, queries.SetUptimeIntervalParams{
+		IntervalSeconds: &fast, Now: timestamp(now), DefaultIntervalSeconds: 300, EnvironmentID: ids[0],
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), rows)
+	_, err = q.CreateUptimeMaintenance(ctx, queries.CreateUptimeMaintenanceParams{
+		EnvironmentID: ids[1], StartsAt: timestamp(now.Add(-time.Minute)), EndsAt: timestamp(now.Add(time.Hour)),
+	})
+	require.NoError(t, err)
+
+	monitors, err := repo.ClaimDue(ctx, now, 5*time.Minute, 10)
+	require.NoError(t, err)
+	require.Len(t, monitors, 2)
+	byID := map[int32]uptime.Monitor{monitors[0].EnvironmentID: monitors[0], monitors[1].EnvironmentID: monitors[1]}
+	assert.False(t, byID[ids[0]].InMaintenance)
+	assert.True(t, byID[ids[1]].InMaintenance)
+
+	var fastNext, defaultNext time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT next_check_at FROM environment_uptime WHERE environment_id = $1`, ids[0]).Scan(&fastNext))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT next_check_at FROM environment_uptime WHERE environment_id = $1`, ids[1]).Scan(&defaultNext))
+	assert.True(t, fastNext.Equal(now.Add(time.Minute)))
+	assert.True(t, defaultNext.Equal(now.Add(5*time.Minute)))
+}
+
+func TestSetUptimeIntervalPullsTheNextCheckForward(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	require.NoError(t, repo.EnsureMonitors(ctx, now.Add(-time.Hour), 0))
+	_, err := pool.Exec(ctx, `UPDATE environment_uptime SET next_check_at = $1 WHERE environment_id = $2`, now.Add(10*time.Minute), ids[0])
+	require.NoError(t, err)
+
+	fast := int32(60)
+	_, err = queries.New(pool).SetUptimeInterval(ctx, queries.SetUptimeIntervalParams{
+		IntervalSeconds: &fast, Now: timestamp(now), DefaultIntervalSeconds: 300, EnvironmentID: ids[0],
+	})
+	require.NoError(t, err)
+	var next time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT next_check_at FROM environment_uptime WHERE environment_id = $1`, ids[0]).Scan(&next))
+	assert.True(t, next.Equal(now.Add(time.Minute)))
+}
+
 func TestClaimDueReturnsLastDeployment(t *testing.T) {
 	repo, pool, ids := setup(t, 1)
 	ctx := context.Background()

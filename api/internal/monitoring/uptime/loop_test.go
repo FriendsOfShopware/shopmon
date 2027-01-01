@@ -161,6 +161,18 @@ func TestTickDoesNotCountFailureWhileDeploymentSettles(t *testing.T) {
 	assert.Equal(t, TransitionDown, records[0].Transition)
 }
 
+func TestTickDoesNotCountFailureDuringMaintenance(t *testing.T) {
+	start := State{Status: StatusUp, Failures: 2}
+	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: start, InMaintenance: true}}}
+	canaries := &fakeCanaries{healthy: true}
+	records := runTick(t, repo, fakeProber{Result{Err: "HTTP 503"}}, canaries, Config{})
+
+	require.Len(t, records, 1)
+	assert.Equal(t, start, records[0].State, "no incident opens during maintenance")
+	assert.True(t, records[0].Skipped)
+	assert.Zero(t, canaries.calls)
+}
+
 func TestTickHoldsFailuresWhenBehindSchedule(t *testing.T) {
 	oldest := testNow.Add(-3 * time.Minute)
 	start := State{Status: StatusUp, Failures: 2}

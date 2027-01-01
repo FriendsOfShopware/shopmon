@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring"
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -416,6 +419,59 @@ func (r *Repository) SetAccountMonitoring(ctx context.Context, environmentID int
 
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) SetUptimeInterval(ctx context.Context, environmentID int32, seconds *int, defaultInterval time.Duration, now time.Time) error {
+	var stored *int32
+	if seconds != nil {
+		v := int32(*seconds) //nolint:gosec // validated against a short list
+		stored = &v
+	}
+	if _, err := r.queries.SetUptimeInterval(ctx, queries.SetUptimeIntervalParams{
+		EnvironmentID:          environmentID,
+		Now:                    pgtype.Timestamp{Time: now, Valid: true},
+		IntervalSeconds:        stored,
+		DefaultIntervalSeconds: int32(defaultInterval / time.Second), //nolint:gosec // minutes
+	}); err != nil {
+		return fmt.Errorf("set uptime interval: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) CountUpcomingUptimeMaintenance(ctx context.Context, environmentID int32, now time.Time) (int, error) {
+	count, err := r.queries.CountUpcomingUptimeMaintenance(ctx, queries.CountUpcomingUptimeMaintenanceParams{
+		EnvironmentID: environmentID,
+		Now:           pgtype.Timestamp{Time: now, Valid: true},
+	})
+	if err != nil {
+		return 0, fmt.Errorf("count uptime maintenance: %w", err)
+	}
+	return int(count), nil
+}
+
+func (r *Repository) CreateUptimeMaintenance(ctx context.Context, environmentID int32, window uptime.Maintenance, userID string) (int32, error) {
+	id, err := r.queries.CreateUptimeMaintenance(ctx, queries.CreateUptimeMaintenanceParams{
+		EnvironmentID: environmentID,
+		StartsAt:      pgtype.Timestamp{Time: window.StartsAt, Valid: true},
+		EndsAt:        pgtype.Timestamp{Time: window.EndsAt, Valid: true},
+		Reason:        window.Reason,
+		CreatedBy:     &userID,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("create uptime maintenance: %w", err)
+	}
+	return id, nil
+}
+
+func (r *Repository) DeleteUptimeMaintenance(ctx context.Context, environmentID, windowID int32) error {
+	rows, err := r.queries.DeleteUptimeMaintenance(ctx, queries.DeleteUptimeMaintenanceParams{ID: windowID, EnvironmentID: environmentID})
+	if err != nil {
+		return fmt.Errorf("delete uptime maintenance: %w", err)
+	}
+	if rows == 0 {
+		return uptime.ErrMaintenanceNotFound
 	}
 	return nil
 }

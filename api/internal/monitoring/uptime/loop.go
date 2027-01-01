@@ -18,6 +18,8 @@ type Monitor struct {
 	// LastDeploymentEnd is when the environment's latest recorded deployment
 	// finished, if any.
 	LastDeploymentEnd *time.Time
+	// InMaintenance is true while a planned maintenance window is open.
+	InMaintenance bool
 }
 
 // CheckRecord is what one check writes back.
@@ -31,7 +33,8 @@ type CheckRecord struct {
 	NextCheckAt *time.Time
 	// Skipped marks a failed check that did not count against the shop,
 	// because Shopmon was behind, a deployment was settling or the canaries
-	// were unreachable. History shows it as no data, not as downtime.
+	// were unreachable, or a maintenance window was open. History shows it
+	// as no data, not as downtime.
 	Skipped bool
 }
 
@@ -337,10 +340,11 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 }
 
 // failureCounts reports whether a failed check says something about the
-// shop. It does not while Shopmon itself is behind, while a deployment is
-// settling, or while the canaries show Shopmon's own network is broken.
+// shop. It does not while Shopmon itself is behind, during planned
+// maintenance, while a deployment is settling, or while the canaries show
+// Shopmon's own network is broken.
 func (l *Loop) failureCounts(ctx context.Context, mon Monitor, checkedAt time.Time, held bool) bool {
-	if held {
+	if held || mon.InMaintenance {
 		return false
 	}
 	if mon.LastDeploymentEnd != nil && l.cfg.DeploymentSettle > 0 &&

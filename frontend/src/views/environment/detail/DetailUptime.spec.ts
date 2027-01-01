@@ -68,6 +68,11 @@ function history(overrides: Record<string, unknown> = {}) {
           error: "timeout",
         },
       ],
+      intervalSeconds: null,
+      defaultIntervalSeconds: 300,
+      intervalChoices: [60, 120, 300, 600],
+      maintenance: [],
+      inMaintenance: false,
       ...overrides,
     },
   };
@@ -118,6 +123,12 @@ describe("DetailUptime", () => {
     expect(rows[0]!.text()).toContain("HTTP 503");
     expect(rows[1]!.text()).toContain("45 min");
     expect(rows[1]!.text()).toContain("timeout");
+  });
+
+  it("says when a maintenance window is running", async () => {
+    expect((await mountView()).find('[data-test="uptime-in-maintenance"]').exists()).toBe(false);
+    getEnvironmentUptimeHistory.mockResolvedValue(history({ inMaintenance: true }));
+    expect((await mountView()).find('[data-test="uptime-in-maintenance"]').exists()).toBe(true);
   });
 
   it("shows the tooltip of a hovered day", async () => {

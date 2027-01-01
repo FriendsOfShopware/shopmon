@@ -15,6 +15,13 @@
             <StatusIcon :status="currentStatusIcon" />
             {{ currentStatusText }}
           </div>
+          <div
+            v-if="history.inMaintenance"
+            class="mt-1 text-xs text-info"
+            data-test="uptime-in-maintenance"
+          >
+            {{ $t("uptime.inMaintenance") }}
+          </div>
         </div>
         <div class="rounded-xl border px-4 py-3">
           <div class="text-xs text-muted-foreground">
@@ -271,6 +278,11 @@
           </div>
         </CardContent>
       </Card>
+      <UptimeSettings
+        :environment-id="Number(route.params.environmentId)"
+        :history="history"
+        @changed="load(route.params.environmentId)"
+      />
     </template>
   </div>
 </template>
@@ -297,6 +309,7 @@ import {
 } from "@/helpers/uptime";
 
 import StatusIcon from "@/components/StatusIcon.vue";
+import UptimeSettings from "@/components/environment/UptimeSettings.vue";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 const route = useRoute();
@@ -362,22 +375,20 @@ function incidentReason(incident: UptimeIncident) {
   return incident.error ?? (incident.statusCode ? `HTTP ${incident.statusCode}` : "–");
 }
 
-watch(
-  () => route.params.environmentId,
-  async (newId) => {
-    if (!newId) return;
-    loading.value = true;
-    try {
-      const { data } = await getEnvironmentUptimeHistory({
-        path: { environmentId: Number(newId) },
-      });
-      history.value = data ?? null;
-    } catch (err) {
-      error(err instanceof Error ? err.message : String(err));
-    } finally {
-      loading.value = false;
-    }
-  },
-  { immediate: true },
-);
+async function load(id: unknown) {
+  if (!id) return;
+  loading.value = true;
+  try {
+    const { data } = await getEnvironmentUptimeHistory({
+      path: { environmentId: Number(id) },
+    });
+    history.value = data ?? null;
+  } catch (err) {
+    error(err instanceof Error ? err.message : String(err));
+  } finally {
+    loading.value = false;
+  }
+}
+
+watch(() => route.params.environmentId, load, { immediate: true });
 </script>
