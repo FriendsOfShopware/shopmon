@@ -264,7 +264,8 @@ func TestAdminLinkShopmonAdvisoryMergesOfficialRow(t *testing.T) {
 	seedAdvisoryMatch(t, env.Queries, int32(envID), "CVE-2026-4444", "shopware/core", "6.7.8.2")
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
 		EnvironmentID: int32(envID),
-		Column2:       []string{shopmonID},
+		AdvisoryIds:   []string{shopmonID},
+		Kind:          "urgent",
 	}))
 	_, err := env.Queries.CreateAdvisorySuppression(ctx, queries.CreateAdvisorySuppressionParams{
 		OrganizationID: "org-1",
@@ -294,8 +295,7 @@ func TestAdminLinkShopmonAdvisoryMergesOfficialRow(t *testing.T) {
 	require.Len(t, matches, 1)
 	assert.Equal(t, shopmonID, matches[0].AdvisoryID)
 
-	notified, err := env.Queries.ListNotifiedAdvisoryIDsForEnvironment(ctx, int32(envID))
-	require.NoError(t, err)
+	notified := env.NotifiedAdvisories(t, int32(envID))
 	assert.Equal(t, []string{shopmonID}, notified, "already-alerted shops must not be alerted again")
 
 	suppressions, err := env.Queries.ListSuppressionsForOrganizations(ctx, queries.ListSuppressionsForOrganizationsParams{

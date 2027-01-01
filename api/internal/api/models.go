@@ -1624,6 +1624,9 @@ type NotificationEventType struct {
 	// DefaultChannels Channels this event is delivered on by default.
 	DefaultChannels []string `json:"defaultChannels"`
 
+	// OptIn The event is off until somebody switches it on.
+	OptIn bool `json:"optIn"`
+
 	// Type Stable event type identifier (e.g. status_degraded).
 	Type string `json:"type"`
 }

@@ -24,6 +24,8 @@ const (
 	changelogSyncSchedule     = "15 * * * *"
 	// Offset from the hour so we do not pile onto Packagist's :00 peaks.
 	advisorySyncSchedule = "17 * * * *"
+	// Monday morning in Europe, after the 06:17 UTC advisory sync.
+	advisorySummarySchedule = "30 6 * * 1"
 	// Offset from the advisory sync so the backport map is refreshed before the
 	// next advisory pass rather than racing it.
 	securityPluginSyncSchedule = "37 * * * *"
@@ -60,6 +62,7 @@ type ScheduleDispatcher interface {
 	EnqueueOldDataCleanup(ctx context.Context) error
 	EnqueueShopwareChangelogSync(ctx context.Context) error
 	EnqueueComposerAdvisorySync(ctx context.Context) error
+	EnqueueAdvisorySummary(ctx context.Context) error
 	EnqueueSecurityPluginSync(ctx context.Context) error
 }
 
@@ -165,6 +168,14 @@ func (s *Scheduler) register() error {
 			run: func() {
 				ctx := context.Background()
 				s.logDispatchError(ctx, "composer advisory sync", s.dispatcher.EnqueueComposerAdvisorySync(ctx))
+			},
+		},
+		{
+			name:     "advisory summary",
+			schedule: advisorySummarySchedule,
+			run: func() {
+				ctx := context.Background()
+				s.logDispatchError(ctx, "advisory summary", s.dispatcher.EnqueueAdvisorySummary(ctx))
 			},
 		},
 	}

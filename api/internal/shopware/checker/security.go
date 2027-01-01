@@ -64,7 +64,7 @@ func checkSecurity(ctx context.Context, input Input, output *Output) {
 	// advisory whenever the plugin happens to be current — that older rule both
 	// hid advisories the plugin does not fix and showed ones it does.
 	securityPlugin := findExtension(input.Extensions, swagPlatformSecurity)
-	fixIndex := buildPluginFixIndex(input.SecurityPluginFixes)
+	fixes := NewPluginFixes(input.SecurityPluginFixes, input.SecurityPluginCoverage)
 
 	matched := matchAdvisories(shopwareVersion, input.InstalledPackages, input.SecurityAdvisories)
 	for _, adv := range matched {
@@ -76,7 +76,7 @@ func checkSecurity(ctx context.Context, input Input, output *Output) {
 		}
 		// When the hit came from a dependency rather than the core itself, name
 		// the package so the check is actionable.
-		isDependency := adv.PackageName != "" && !strings.HasPrefix(adv.PackageName, shopwarePackagePrefix)
+		isDependency := !IsShopwarePackage(adv.PackageName)
 		if isDependency {
 			params["package"] = adv.PackageName
 			params["installedVersion"] = adv.InstalledVersion
@@ -84,12 +84,7 @@ func checkSecurity(ctx context.Context, input Input, output *Output) {
 		}
 		link := adv.Link
 
-		// The plugin only backports core fixes, so a vulnerable dependency is
-		// never resolved by it.
-		resolution := PluginResolution{State: CoverageUnknown}
-		if !isDependency {
-			resolution = resolveByPlugin(adv.SecurityAdvisory, shopwareVersion, securityPlugin, fixIndex, input.SecurityPluginCoverage)
-		}
+		resolution := fixes.Resolve(adv.GHSA, adv.PackageName, shopwareVersion, securityPlugin)
 
 		switch resolution.State {
 		case CoverageCovered:
@@ -112,13 +107,39 @@ func checkSecurity(ctx context.Context, input Input, output *Output) {
 			messageKey = advisoryMessageKey("check.security.advisoryNotBackported", adv.Origin)
 		}
 
-		switch strings.ToLower(adv.Severity) {
-		case "low", "none":
-			output.Warning(id, messageKey, params, SourceSecurity, link)
-		default:
+		if IsUrgentAdvisory(adv.Severity, adv.PackageName) {
 			output.Error(id, messageKey, params, SourceSecurity, link)
+		} else {
+			output.Warning(id, messageKey, params, SourceSecurity, link)
 		}
 	}
+}
+
+// IsUrgentAdvisory reports whether an advisory can't wait for the next regular
+// update: a critical one in any package, or a high one in Shopware itself.
+// Only these turn a shop red and alert right away; libraries are rated for
+// their worst case and published by the dozen. A Shopware advisory without a
+// rating yet counts as urgent, because waiting for one could hide a bad hole.
+func IsUrgentAdvisory(severity, packageName string) bool {
+	switch strings.ToLower(strings.TrimSpace(severity)) {
+	case "critical":
+		return true
+	case "high", "":
+		return IsShopwarePackage(packageName)
+	default:
+		return false
+	}
+}
+
+// IsShopwarePackage reports whether a Composer package is part of Shopware
+// itself. An empty name stands for the core.
+func IsShopwarePackage(packageName string) bool {
+	return packageName == "" || strings.HasPrefix(packageName, shopwarePackagePrefix)
+}
+
+// IsAdvisoryCheck reports whether a check was created for an advisory.
+func IsAdvisoryCheck(checkID string) bool {
+	return strings.HasPrefix(checkID, prefixSecurity)
 }
 
 // matchedAdvisory pairs an advisory with the specific package that triggered it,

@@ -73,16 +73,47 @@ DELETE FROM environment_advisory_match
 WHERE environment_id = $1
   AND package_name IN ('php', 'mysql', 'mariadb');
 
--- Advisories this environment's subscribers have already been alerted about.
--- The rematch uses this — not the presence of a match row — to decide what is
--- new, so an alert that failed to dispatch is retried on the next pass.
--- name: ListNotifiedAdvisoryIDsForEnvironment :many
-SELECT advisory_id FROM environment_advisory_notified WHERE environment_id = $1;
+-- Open advisories somebody may still have to be told about, with what decides
+-- how: severity, package, security plugin and what was sent before. Reads what
+-- was told, not whether a match row exists, so an alert that failed is retried
+-- on the next pass. Same suppression predicate as in advisory_suppression.sql.
+-- name: ListUntoldEnvironmentAdvisories :many
+SELECT e.organization_id, e.id AS environment_id, e.name AS environment_name,
+       COALESCE(s.name, '')::text AS shop_name,
+       COALESCE(e.shopware_version, '')::text AS shopware_version, e.ignores,
+       m.package_name, m.installed_version, m.affected_versions,
+       a.advisory_id, a.title, a.cve, a.ghsa_id, a.severity, a.severity_override,
+       a.origin, a.recommended_upgrade, a.first_patched_versions,
+       COALESCE(x.version, '')::text AS plugin_version,
+       COALESCE(x.active AND x.installed, false)::bool AS plugin_active,
+       (r.advisory_id IS NOT NULL)::bool AS told_routine,
+       (w.advisory_id IS NOT NULL)::bool AS told_summary
+FROM environment_advisory_match m
+JOIN environment e ON e.id = m.environment_id
+JOIN composer_advisory a ON a.advisory_id = m.advisory_id
+LEFT JOIN shop s ON s.id = e.shop_id
+LEFT JOIN environment_extension x ON x.environment_id = e.id AND x.name = 'SwagPlatformSecurity'
+LEFT JOIN environment_advisory_notified r ON r.environment_id = e.id AND r.advisory_id = a.advisory_id AND r.kind = 'routine'
+LEFT JOIN environment_advisory_notified w ON w.environment_id = e.id AND w.advisory_id = a.advisory_id AND w.kind = 'summary'
+WHERE a.is_visible
+  AND NOT EXISTS (
+    SELECT 1 FROM environment_advisory_notified u
+    WHERE u.environment_id = e.id AND u.advisory_id = a.advisory_id AND u.kind = 'urgent'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM advisory_suppression sup
+    WHERE sup.shop_id = e.shop_id
+      AND sup.advisory_id = a.advisory_id
+      AND (sup.environment_id IS NULL OR sup.environment_id = e.id)
+      AND sup.revoked_at IS NULL
+      AND (sup.expires_at IS NULL OR sup.expires_at > NOW())
+  )
+ORDER BY e.organization_id, e.id, a.advisory_id, m.package_name;
 
 -- name: MarkEnvironmentAdvisoriesNotified :exec
-INSERT INTO environment_advisory_notified (environment_id, advisory_id, notified_at)
-SELECT $1, unnest($2::text[]), NOW()
-ON CONFLICT (environment_id, advisory_id) DO NOTHING;
+INSERT INTO environment_advisory_notified (environment_id, advisory_id, notified_at, kind)
+SELECT sqlc.arg('environment_id'), unnest(sqlc.arg('advisory_ids')::text[]), NOW(), sqlc.arg('kind')
+ON CONFLICT (environment_id, advisory_id, kind) DO NOTHING;
 
 -- Drops markers for advisories the environment no longer matches, so an
 -- advisory that reappears later (package downgraded, range widened) alerts

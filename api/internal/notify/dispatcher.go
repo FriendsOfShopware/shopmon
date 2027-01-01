@@ -181,18 +181,7 @@ func (d *Dispatcher) dispatchRecipients(ctx context.Context, ev Event, meta even
 				channels = nil
 			}
 		}
-		locale := r.Locale
-		if locale == "" {
-			locale = DefaultLocale
-		}
-		deliveries = append(deliveries, recipientDelivery{
-			recipient: r,
-			channels:  channels,
-			msg: RenderedMessage{
-				Title: d.tr.T(locale, ev.TitleKey, ev.Params),
-				Body:  d.tr.T(locale, ev.MessageKey, ev.Params),
-			},
-		})
+		deliveries = append(deliveries, d.render(r, channels, ev))
 		wantsEmail = wantsEmail || slices.Contains(channels, ChannelEmail)
 	}
 

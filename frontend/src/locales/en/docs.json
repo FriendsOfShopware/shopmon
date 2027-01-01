@@ -23,7 +23,7 @@
       },
       "healthChecks": {
         "title": "Health Checks",
-        "content": "<p>After each scrape, Shopmon runs automated health checks and assigns a status (green, yellow, or red) to your shop.</p>\n<h4>Built-in Checks</h4>\n<ul><li><strong>Security</strong> — Cross-references your Shopware version against known CVE advisories</li><li><strong>Environment</strong> — Verifies production/staging mode (not dev)</li><li><strong>Scheduled Tasks</strong> — Flags overdue tasks</li><li><strong>Admin Worker</strong> — Warns if still enabled in production</li><li><strong>Frosh Tools</strong> — Additional checks for PHP, MySQL, opcache, memory limits, queue storage, and mail config</li></ul>\n<div class=\"callout\">You can suppress individual checks per shop using the ignore feature.</div>"
+        "content": "<p>After each scrape, Shopmon runs automated health checks and assigns a status (green, yellow, or red) to your shop.</p>\n<h4>Built-in Checks</h4>\n<ul><li><strong>Security</strong> — Cross-references your Shopware version and packages against known security advisories. Only critical ones, and high ones in Shopware itself, turn the shop red and alert right away. The rest turn it yellow and come in a weekly summary</li><li><strong>Environment</strong> — Verifies production/staging mode (not dev)</li><li><strong>Scheduled Tasks</strong> — Flags overdue tasks</li><li><strong>Admin Worker</strong> — Warns if still enabled in production</li><li><strong>Frosh Tools</strong> — Additional checks for PHP, MySQL, opcache, memory limits, queue storage, and mail config</li></ul>\n<div class=\"callout\">You can suppress individual checks per shop using the ignore feature.</div>"
       },
       "extensions": {
         "title": "Extensions",

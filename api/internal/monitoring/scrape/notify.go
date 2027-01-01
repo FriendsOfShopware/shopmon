@@ -141,6 +141,37 @@ func statusTransitionFor(oldStatus string, oldChecks []queries.EnvironmentCheck,
 	}
 }
 
+// quietAdvisoryChange reports whether a status change only comes from
+// advisories that are not urgent, which the weekly summary covers. Going from
+// red to yellow counts too: the advisory is rated lower now, not fixed.
+func quietAdvisoryChange(oldChecks []queries.EnvironmentCheck, newChecks []checker.Check, ignores []string, degraded bool) bool {
+	oldLevel := make(map[string]string, len(oldChecks))
+	newLevel := make(map[string]string, len(newChecks))
+	ids := make(map[string]bool, len(oldChecks)+len(newChecks))
+	for _, c := range oldChecks {
+		oldLevel[c.CheckID] = c.Level
+		ids[c.CheckID] = true
+	}
+	for _, c := range newChecks {
+		newLevel[c.ID] = string(c.Level)
+		ids[c.ID] = true
+	}
+
+	quiet := false
+	for id := range ids {
+		before, after := checkWeight(oldLevel[id]), checkWeight(newLevel[id])
+		if slices.Contains(ignores, id) || before == after || (after > before) != degraded {
+			continue
+		}
+		routine := newLevel[id] == "yellow" || (!degraded && oldLevel[id] == "yellow")
+		if !checker.IsAdvisoryCheck(id) || !routine {
+			return false
+		}
+		quiet = true
+	}
+	return quiet
+}
+
 // dispatchStatusTransition sends the degraded or recovered notification for
 // a committed transition.
 func (h *Service) dispatchStatusTransition(ctx context.Context, env queries.GetAllEnvironmentsRow, t *statusTransition) {

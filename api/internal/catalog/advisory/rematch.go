@@ -45,6 +45,9 @@ func (s *Service) rematchEnvironments(ctx context.Context) (int, error) {
 		}
 		matched += count
 	}
+	if err := s.notifyNewAdvisories(ctx); err != nil {
+		return matched, err
+	}
 	return matched, nil
 }
 
@@ -76,25 +79,10 @@ func (s *Service) rematchEnvironment(ctx context.Context, environmentID int32, i
 
 	matches := index.Match(installed)
 
-	// "Already known" means "subscribers were already told", not "a match row
-	// exists". The match rows below must commit whether or not the alert
-	// succeeds — they drive the UI and shop status — so keying dedup on them
-	// would make any transient failure in the notify path permanent: the next
-	// pass would see the row and stay silent forever.
-	notified, err := s.queries.ListNotifiedAdvisoryIDsForEnvironment(ctx, environmentID)
-	if err != nil {
-		return 0, fmt.Errorf("list notified advisories: %w", err)
-	}
-	known := make(map[string]bool, len(notified))
-	for _, advisoryID := range notified {
-		known[advisoryID] = true
-	}
-
 	// Replace rather than merge: a package upgraded out of an affected range
 	// must lose its match row. The delete and re-inserts share one transaction
-	// so a crash mid-loop cannot leave the environment with an empty match set
-	// — which would both hide its vulnerabilities and, by emptying the next
-	// pass's known snapshot, re-notify every advisory as if it were new.
+	// so a crash mid-loop cannot leave the environment with an empty match set,
+	// which would hide its vulnerabilities and drop its notification markers.
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("begin rematch transaction: %w", err)
@@ -126,8 +114,6 @@ func (s *Service) rematchEnvironment(ctx context.Context, environmentID int32, i
 		slog.WarnContext(ctx, "failed to prune stale advisory notification markers",
 			"environmentId", environmentID, "error", err)
 	}
-
-	s.notifyNewAdvisories(ctx, environmentID, matches, known)
 
 	return len(matches), nil
 }

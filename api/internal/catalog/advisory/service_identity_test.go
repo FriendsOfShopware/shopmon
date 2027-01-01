@@ -63,7 +63,8 @@ func TestSyncRekeysWhenPackagistIDGainsCanonicalCVE(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
 		EnvironmentID: envID,
-		Column2:       []string{"GHSA-iden-0001"},
+		AdvisoryIds:   []string{"GHSA-iden-0001"},
+		Kind:          "urgent",
 	}))
 	_, err = env.Queries.CreateAdvisorySuppression(ctx, queries.CreateAdvisorySuppressionParams{
 		OrganizationID: "org-1",
@@ -123,8 +124,7 @@ func TestSyncRekeysWhenPackagistIDGainsCanonicalCVE(t *testing.T) {
 	_, err = env.Queries.GetComposerAdvisory(ctx, "CVE-2026-9002")
 	require.NoError(t, err, "a later advisory in the same feed is committed with the rekey")
 
-	notified, err := env.Queries.ListNotifiedAdvisoryIDsForEnvironment(ctx, envID)
-	require.NoError(t, err)
+	notified := env.NotifiedAdvisories(t, envID)
 	assert.Equal(t, []string{"CVE-2026-9001"}, notified)
 
 	var suppressed string
@@ -202,7 +202,8 @@ func TestSyncAbsorbsUpstreamRowIntoLinkedShopmonAdvisory(t *testing.T) {
 	}))
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
 		EnvironmentID: envID,
-		Column2:       []string{"CVE-2026-9020"},
+		AdvisoryIds:   []string{"CVE-2026-9020"},
+		Kind:          "urgent",
 	}))
 
 	require.NoError(t, svc.Sync(ctx))
@@ -222,8 +223,7 @@ func TestSyncAbsorbsUpstreamRowIntoLinkedShopmonAdvisory(t *testing.T) {
 	require.NotNil(t, pkgs[0].PackagistAdvisoryID)
 	assert.Equal(t, "PKSA-link-1", *pkgs[0].PackagistAdvisoryID)
 
-	notified, err := env.Queries.ListNotifiedAdvisoryIDsForEnvironment(ctx, envID)
-	require.NoError(t, err)
+	notified := env.NotifiedAdvisories(t, envID)
 	assert.Equal(t, []string{"SHOPMON-2026-0090"}, notified)
 }
 

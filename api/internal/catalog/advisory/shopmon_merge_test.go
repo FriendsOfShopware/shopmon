@@ -68,7 +68,8 @@ func TestSyncMergesIntoLinkedShopmonAdvisory(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
 		EnvironmentID: envID,
-		Column2:       []string{"SHOPMON-2026-0001"},
+		AdvisoryIds:   []string{"SHOPMON-2026-0001"},
+		Kind:          "urgent",
 	}))
 
 	server := advisorySyncServer(t)
@@ -104,8 +105,7 @@ func TestSyncMergesIntoLinkedShopmonAdvisory(t *testing.T) {
 	require.Len(t, matches, 1)
 	assert.Equal(t, "SHOPMON-2026-0001", matches[0].AdvisoryID)
 
-	notified, err := env.Queries.ListNotifiedAdvisoryIDsForEnvironment(ctx, envID)
-	require.NoError(t, err)
+	notified := env.NotifiedAdvisories(t, envID)
 	assert.Equal(t, []string{"SHOPMON-2026-0001"}, notified)
 }
 
@@ -154,7 +154,8 @@ func TestSyncMergesIntoGitHubImportedAdvisory(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
 		EnvironmentID: envID,
-		Column2:       []string{"GHSA-test-0007"},
+		AdvisoryIds:   []string{"GHSA-test-0007"},
+		Kind:          "urgent",
 	}))
 
 	server := advisorySyncServer(t)
@@ -176,8 +177,7 @@ func TestSyncMergesIntoGitHubImportedAdvisory(t *testing.T) {
 	require.Len(t, matches, 1)
 	assert.Equal(t, "GHSA-test-0007", matches[0].AdvisoryID)
 
-	notified, err := env.Queries.ListNotifiedAdvisoryIDsForEnvironment(ctx, envID)
-	require.NoError(t, err)
+	notified := env.NotifiedAdvisories(t, envID)
 	assert.Equal(t, []string{"GHSA-test-0007"}, notified)
 }
 

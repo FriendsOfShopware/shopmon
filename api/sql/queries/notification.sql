@@ -21,9 +21,9 @@ ON CONFLICT (user_id, key) DO UPDATE SET
 -- Removes a user's inbox notifications tied to environments of an organization.
 DELETE FROM user_notification
 WHERE user_id = $1
-  AND (link->'params'->>'environmentId') IN (
+  AND ((link->'params'->>'environmentId') IN (
     SELECT id::text FROM environment WHERE organization_id = $2
-  );
+  ) OR params->>'organizationId' = $2);
 
 -- name: DeleteEnvironmentNotifications :exec
 -- Removes all users' inbox notifications tied to a single environment.

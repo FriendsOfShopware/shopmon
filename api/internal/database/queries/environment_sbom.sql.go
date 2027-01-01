@@ -737,26 +737,105 @@ func (q *Queries) ListEnvironmentIDsWithSbom(ctx context.Context) ([]int32, erro
 	return items, nil
 }
 
-const listNotifiedAdvisoryIDsForEnvironment = `-- name: ListNotifiedAdvisoryIDsForEnvironment :many
-SELECT advisory_id FROM environment_advisory_notified WHERE environment_id = $1
+const listUntoldEnvironmentAdvisories = `-- name: ListUntoldEnvironmentAdvisories :many
+SELECT e.organization_id, e.id AS environment_id, e.name AS environment_name,
+       COALESCE(s.name, '')::text AS shop_name,
+       COALESCE(e.shopware_version, '')::text AS shopware_version, e.ignores,
+       m.package_name, m.installed_version, m.affected_versions,
+       a.advisory_id, a.title, a.cve, a.ghsa_id, a.severity, a.severity_override,
+       a.origin, a.recommended_upgrade, a.first_patched_versions,
+       COALESCE(x.version, '')::text AS plugin_version,
+       COALESCE(x.active AND x.installed, false)::bool AS plugin_active,
+       (r.advisory_id IS NOT NULL)::bool AS told_routine,
+       (w.advisory_id IS NOT NULL)::bool AS told_summary
+FROM environment_advisory_match m
+JOIN environment e ON e.id = m.environment_id
+JOIN composer_advisory a ON a.advisory_id = m.advisory_id
+LEFT JOIN shop s ON s.id = e.shop_id
+LEFT JOIN environment_extension x ON x.environment_id = e.id AND x.name = 'SwagPlatformSecurity'
+LEFT JOIN environment_advisory_notified r ON r.environment_id = e.id AND r.advisory_id = a.advisory_id AND r.kind = 'routine'
+LEFT JOIN environment_advisory_notified w ON w.environment_id = e.id AND w.advisory_id = a.advisory_id AND w.kind = 'summary'
+WHERE a.is_visible
+  AND NOT EXISTS (
+    SELECT 1 FROM environment_advisory_notified u
+    WHERE u.environment_id = e.id AND u.advisory_id = a.advisory_id AND u.kind = 'urgent'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM advisory_suppression sup
+    WHERE sup.shop_id = e.shop_id
+      AND sup.advisory_id = a.advisory_id
+      AND (sup.environment_id IS NULL OR sup.environment_id = e.id)
+      AND sup.revoked_at IS NULL
+      AND (sup.expires_at IS NULL OR sup.expires_at > NOW())
+  )
+ORDER BY e.organization_id, e.id, a.advisory_id, m.package_name
 `
 
-// Advisories this environment's subscribers have already been alerted about.
-// The rematch uses this — not the presence of a match row — to decide what is
-// new, so an alert that failed to dispatch is retried on the next pass.
-func (q *Queries) ListNotifiedAdvisoryIDsForEnvironment(ctx context.Context, environmentID int32) ([]string, error) {
-	rows, err := q.db.Query(ctx, listNotifiedAdvisoryIDsForEnvironment, environmentID)
+type ListUntoldEnvironmentAdvisoriesRow struct {
+	OrganizationID       string          `json:"organization_id"`
+	EnvironmentID        int32           `json:"environment_id"`
+	EnvironmentName      string          `json:"environment_name"`
+	ShopName             string          `json:"shop_name"`
+	ShopwareVersion      string          `json:"shopware_version"`
+	Ignores              json.RawMessage `json:"ignores"`
+	PackageName          string          `json:"package_name"`
+	InstalledVersion     string          `json:"installed_version"`
+	AffectedVersions     string          `json:"affected_versions"`
+	AdvisoryID           string          `json:"advisory_id"`
+	Title                string          `json:"title"`
+	Cve                  *string         `json:"cve"`
+	GhsaID               *string         `json:"ghsa_id"`
+	Severity             *string         `json:"severity"`
+	SeverityOverride     *string         `json:"severity_override"`
+	Origin               string          `json:"origin"`
+	RecommendedUpgrade   *string         `json:"recommended_upgrade"`
+	FirstPatchedVersions json.RawMessage `json:"first_patched_versions"`
+	PluginVersion        string          `json:"plugin_version"`
+	PluginActive         bool            `json:"plugin_active"`
+	ToldRoutine          bool            `json:"told_routine"`
+	ToldSummary          bool            `json:"told_summary"`
+}
+
+// Open advisories somebody may still have to be told about, with what decides
+// how: severity, package, security plugin and what was sent before. Reads what
+// was told, not whether a match row exists, so an alert that failed is retried
+// on the next pass. Same suppression predicate as in advisory_suppression.sql.
+func (q *Queries) ListUntoldEnvironmentAdvisories(ctx context.Context) ([]ListUntoldEnvironmentAdvisoriesRow, error) {
+	rows, err := q.db.Query(ctx, listUntoldEnvironmentAdvisories)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListUntoldEnvironmentAdvisoriesRow{}
 	for rows.Next() {
-		var advisory_id string
-		if err := rows.Scan(&advisory_id); err != nil {
+		var i ListUntoldEnvironmentAdvisoriesRow
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.EnvironmentID,
+			&i.EnvironmentName,
+			&i.ShopName,
+			&i.ShopwareVersion,
+			&i.Ignores,
+			&i.PackageName,
+			&i.InstalledVersion,
+			&i.AffectedVersions,
+			&i.AdvisoryID,
+			&i.Title,
+			&i.Cve,
+			&i.GhsaID,
+			&i.Severity,
+			&i.SeverityOverride,
+			&i.Origin,
+			&i.RecommendedUpgrade,
+			&i.FirstPatchedVersions,
+			&i.PluginVersion,
+			&i.PluginActive,
+			&i.ToldRoutine,
+			&i.ToldSummary,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, advisory_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -765,18 +844,19 @@ func (q *Queries) ListNotifiedAdvisoryIDsForEnvironment(ctx context.Context, env
 }
 
 const markEnvironmentAdvisoriesNotified = `-- name: MarkEnvironmentAdvisoriesNotified :exec
-INSERT INTO environment_advisory_notified (environment_id, advisory_id, notified_at)
-SELECT $1, unnest($2::text[]), NOW()
-ON CONFLICT (environment_id, advisory_id) DO NOTHING
+INSERT INTO environment_advisory_notified (environment_id, advisory_id, notified_at, kind)
+SELECT $1, unnest($2::text[]), NOW(), $3
+ON CONFLICT (environment_id, advisory_id, kind) DO NOTHING
 `
 
 type MarkEnvironmentAdvisoriesNotifiedParams struct {
 	EnvironmentID int32    `json:"environment_id"`
-	Column2       []string `json:"column_2"`
+	AdvisoryIds   []string `json:"advisory_ids"`
+	Kind          string   `json:"kind"`
 }
 
 func (q *Queries) MarkEnvironmentAdvisoriesNotified(ctx context.Context, arg MarkEnvironmentAdvisoriesNotifiedParams) error {
-	_, err := q.db.Exec(ctx, markEnvironmentAdvisoriesNotified, arg.EnvironmentID, arg.Column2)
+	_, err := q.db.Exec(ctx, markEnvironmentAdvisoriesNotified, arg.EnvironmentID, arg.AdvisoryIds, arg.Kind)
 	return err
 }
 

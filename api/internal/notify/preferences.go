@@ -46,6 +46,9 @@ func (r queryResolver) Channels(ctx context.Context, rec Recipient, ev Event, de
 		// Fail open to the registry defaults so a preferences read error does
 		// not silently drop notifications.
 		slog.Warn("notify: failed to load preferences, using defaults", "userId", rec.ID, "error", err)
+		if metaFor(ev.Type).optIn {
+			return nil
+		}
 		return defaults
 	}
 
@@ -71,7 +74,8 @@ func channelEnabled(rows []queries.NotificationPreference, ch ChannelName, ev Ev
 
 // preferenceEnabled is shared by personal channels and team destinations. The
 // owner is resolved before this function; preferences from different owners
-// must never be combined.
+// must never be combined. An opt-in event needs a row of its own to be on; the
+// rows for a whole channel can still switch it off.
 func preferenceEnabled(prefs []notification.Preference, ch ChannelName, ev Event) bool {
 	type scope struct {
 		scopeType string
@@ -89,16 +93,18 @@ func preferenceEnabled(prefs []notification.Preference, ch ChannelName, ev Event
 		{string(ScopeGlobal), "", ""},
 	}...)
 
+	optIn := metaFor(ev.Type).optIn
 	for _, s := range chain {
 		for i := range prefs {
 			p := prefs[i]
 			if p.Channel == string(ch) &&
 				p.ScopeType == s.scopeType &&
 				p.ScopeID == s.scopeID &&
-				p.EventType == s.eventType {
+				p.EventType == s.eventType &&
+				(!optIn || p.EventType != "" || !p.Enabled) {
 				return p.Enabled
 			}
 		}
 	}
-	return true
+	return !optIn
 }

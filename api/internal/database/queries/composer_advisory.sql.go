@@ -1345,11 +1345,11 @@ func (q *Queries) MergeEnvironmentAdvisoryMatches(ctx context.Context, arg Merge
 }
 
 const mergeEnvironmentAdvisoryNotifications = `-- name: MergeEnvironmentAdvisoryNotifications :exec
-INSERT INTO environment_advisory_notified (environment_id, advisory_id, notified_at)
-SELECT src.environment_id, $1, src.notified_at
+INSERT INTO environment_advisory_notified (environment_id, advisory_id, notified_at, kind)
+SELECT src.environment_id, $1, src.notified_at, src.kind
 FROM environment_advisory_notified src
 WHERE src.advisory_id = $2
-ON CONFLICT (environment_id, advisory_id) DO NOTHING
+ON CONFLICT (environment_id, advisory_id, kind) DO NOTHING
 `
 
 type MergeEnvironmentAdvisoryNotificationsParams struct {

@@ -241,6 +241,7 @@ type EnvironmentAdvisoryNotified struct {
 	EnvironmentID int32            `json:"environment_id"`
 	AdvisoryID    string           `json:"advisory_id"`
 	NotifiedAt    pgtype.Timestamp `json:"notified_at"`
+	Kind          string           `json:"kind"`
 }
 
 type EnvironmentCache struct {

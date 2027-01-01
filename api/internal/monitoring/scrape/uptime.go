@@ -85,6 +85,16 @@ func (h *Service) decideStatus(ctx context.Context, q *queries.Queries, environm
 		statusWeight[res.status] >= statusWeight[statusWithoutUptime(res.decision.oldChecks, res.decision.ignores)] {
 		res.transition.silent = true
 	}
+	if res.transition != nil && !res.transition.silent &&
+		quietAdvisoryChange(res.decision.oldChecks, res.checks, res.decision.ignores, res.transition.degraded) {
+		// The weekly summary needs the package list. Without one the status
+		// message is the only way to hear about these advisories.
+		state, err := q.GetEnvironmentSbomState(ctx, environmentID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("read sbom state: %w", err)
+		}
+		res.transition.silent = state.ComponentCount > 0
+	}
 	res.decision.transition = res.transition
 	return nil
 }
