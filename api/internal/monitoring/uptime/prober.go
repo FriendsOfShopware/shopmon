@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -111,3 +112,23 @@ func classifyError(err error) string {
 
 // ReasonRequestFailed is the reason for a failure no other reason covers.
 const ReasonRequestFailed = "request failed"
+
+var publicReasons = map[string]bool{
+	"timeout": true, "address is not public": true, "redirects to HTTP": true,
+	"too many redirects": true, "DNS lookup failed": true, "connect timeout": true,
+	"connection refused or unreachable": true, "TLS error": true, "invalid URL": true,
+	ReasonRequestFailed: true,
+}
+
+var httpReason = regexp.MustCompile(`^HTTP [1-5][0-9]{2}$`)
+
+// PublicReason returns reason if it is one the prober produces and
+// ReasonRequestFailed otherwise. Stored reasons from before the prober
+// cleaned them can hold URLs, so anything read back for a notification goes
+// through this.
+func PublicReason(reason string) string {
+	if publicReasons[reason] || httpReason.MatchString(reason) {
+		return reason
+	}
+	return ReasonRequestFailed
+}

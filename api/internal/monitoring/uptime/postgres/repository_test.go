@@ -434,3 +434,26 @@ func TestRecordStopsOwingOldAlerts(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, res.Alerts)
 }
+
+func TestRecordDropsStaleAndSupersededAlerts(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	// An incident from before errors were cleaned, resolved, then a new one.
+	_, err := pool.Exec(ctx, `INSERT INTO environment_uptime_incident (environment_id, started_at, resolved_at, error)
+		VALUES ($1, $2, $3, 'Get "https://e.example/?token=secret": EOF')`, env, now.Add(-30*time.Minute), now.Add(-20*time.Minute))
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO environment_uptime_incident (environment_id, started_at, error)
+		VALUES ($1, $2, 'Get "https://e.example/?token=secret": EOF')`, env, now.Add(-10*time.Minute))
+	require.NoError(t, err)
+
+	res, err := repo.Record(ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now,
+		State: uptime.State{Status: uptime.StatusDown, Failures: 5}, Result: uptime.Result{Err: "timeout"},
+	})
+	require.NoError(t, err)
+	require.Len(t, res.Alerts, 1, "the older recovery is superseded by the new incident")
+	assert.Equal(t, uptime.AlertDown, res.Alerts[0].Kind)
+	assert.Equal(t, uptime.ReasonRequestFailed, res.Alerts[0].Reason)
+}

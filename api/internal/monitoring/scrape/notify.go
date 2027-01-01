@@ -143,7 +143,11 @@ func statusTransitionFor(oldStatus string, oldChecks []queries.EnvironmentCheck,
 // a committed transition.
 func (h *Service) dispatchStatusTransition(ctx context.Context, env queries.GetAllEnvironmentsRow, t *statusTransition) {
 	shopName := env.ShopName
-	if envDetail, err := h.queries.GetEnvironmentByID(ctx, env.ID); err == nil && envDetail.ShopName != nil && *envDetail.ShopName != "" {
+	envDetail, err := h.queries.GetEnvironmentByID(ctx, env.ID)
+	switch {
+	case err != nil:
+		slog.WarnContext(ctx, "failed to reload environment for status notification, using the scraped shop name", "environmentId", env.ID, "error", err)
+	case envDetail.ShopName != nil && *envDetail.ShopName != "":
 		shopName = envDetail.ShopName
 	}
 

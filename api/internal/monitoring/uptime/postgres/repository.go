@@ -262,7 +262,13 @@ func owedAlerts(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 		return nil, fmt.Errorf("list uptime incidents for alerts: %w", err)
 	}
 	var alerts []uptime.Alert
-	for _, inc := range incidents {
+	for i, inc := range incidents {
+		// A newer incident supersedes this one's recovery: sending "back up"
+		// late would leave a destination thinking the shop is up while it is
+		// down again.
+		if inc.ResolvedAt.Valid && i < len(incidents)-1 {
+			continue
+		}
 		alert := uptime.Alert{
 			Kind:       uptime.AlertDown,
 			IncidentID: inc.ID,
@@ -287,7 +293,7 @@ func owedAlerts(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 func incidentReason(errText *string, statusCode *int32) string {
 	switch {
 	case errText != nil && *errText != "":
-		return *errText
+		return uptime.PublicReason(*errText)
 	case statusCode != nil:
 		return fmt.Sprintf("HTTP %d", *statusCode)
 	}

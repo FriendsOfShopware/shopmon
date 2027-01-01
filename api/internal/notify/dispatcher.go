@@ -91,6 +91,23 @@ func (d *Dispatcher) Dispatch(ctx context.Context, ev Event, recipients []Recipi
 	return res
 }
 
+// DispatchToRecipients is Dispatch without the notification destinations,
+// for callers that retry and track delivery per recipient themselves.
+func (d *Dispatcher) DispatchToRecipients(ctx context.Context, ev Event, recipients []Recipient) DispatchResult {
+	var res DispatchResult
+	d.dispatchRecipients(ctx, ev, metaFor(ev.Type), recipients, &res)
+	return res
+}
+
+// DispatchToDestinations is Dispatch for the notification destinations
+// only. Each destination keeps its own completed marker, so a retry only
+// posts to the ones that failed.
+func (d *Dispatcher) DispatchToDestinations(ctx context.Context, ev Event) DispatchResult {
+	var res DispatchResult
+	d.dispatchDestinations(ctx, ev, metaFor(ev.Type), &res)
+	return res
+}
+
 const (
 	// emailClaimTTL is how long an in-flight email attempt blocks concurrent
 	// senders. A crashed sender's claim expires after this, allowing a retry.

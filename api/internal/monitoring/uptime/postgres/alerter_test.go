@@ -19,7 +19,12 @@ type recordingDispatcher struct {
 	result notify.DispatchResult
 }
 
-func (d *recordingDispatcher) Dispatch(_ context.Context, ev notify.Event, _ []notify.Recipient) notify.DispatchResult {
+func (d *recordingDispatcher) DispatchToRecipients(_ context.Context, ev notify.Event, _ []notify.Recipient) notify.DispatchResult {
+	d.events = append(d.events, ev)
+	return d.result
+}
+
+func (d *recordingDispatcher) DispatchToDestinations(_ context.Context, ev notify.Event) notify.DispatchResult {
 	d.events = append(d.events, ev)
 	return d.result
 }
@@ -88,8 +93,16 @@ func TestAlerterDeliversInApp(t *testing.T) {
 	assert.True(t, alerter.Send(ctx, env, uptime.Alert{Kind: uptime.AlertDown, IncidentID: 5, StartedAt: now, Reason: "timeout"}))
 	resolved := now.Add(11 * time.Minute)
 	assert.True(t, alerter.Send(ctx, env, uptime.Alert{Kind: uptime.AlertRecovered, IncidentID: 5, StartedAt: now, ResolvedAt: &resolved}))
-	// A retry reaches nobody twice.
-	assert.True(t, alerter.Send(ctx, env, uptime.Alert{Kind: uptime.AlertDown, IncidentID: 5, StartedAt: now, Reason: "timeout"}))
+	var recoveredTitle, recoveredMessage string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT title, message FROM user_notification WHERE level = 'info'`).Scan(&recoveredTitle, &recoveredMessage))
+	assert.Equal(t, "Umgebung: S · E ist wieder erreichbar", recoveredTitle)
+	assert.Contains(t, recoveredMessage, "11 Minuten")
+
+	// A retry (say for a failed webhook) reaches nobody twice, even after
+	// they deleted the alert from their inbox.
+	_, err = pool.Exec(ctx, `DELETE FROM user_notification WHERE level = 'info'`)
+	require.NoError(t, err)
+	assert.True(t, alerter.Send(ctx, env, uptime.Alert{Kind: uptime.AlertRecovered, IncidentID: 5, StartedAt: now, ResolvedAt: &resolved}))
 
 	rows, err := pool.Query(ctx, `SELECT level, title, message FROM user_notification WHERE user_id = 'user-1' ORDER BY id`)
 	require.NoError(t, err)
@@ -101,10 +114,8 @@ func TestAlerterDeliversInApp(t *testing.T) {
 		got = append(got, r)
 	}
 	require.NoError(t, rows.Err())
-	require.Len(t, got, 2)
+	require.Len(t, got, 1, "the deleted recovery did not come back")
 	assert.Equal(t, "error", got[0][0])
 	assert.Equal(t, "Umgebung: S · E ist nicht erreichbar", got[0][1])
 	assert.Contains(t, got[0][2], "(timeout)")
-	assert.Equal(t, "Umgebung: S · E ist wieder erreichbar", got[1][1])
-	assert.Contains(t, got[1][2], "11 Minuten")
 }

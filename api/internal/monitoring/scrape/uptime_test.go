@@ -104,13 +104,14 @@ func TestAIBotsRunOncePerDay(t *testing.T) {
 }
 
 func TestTotalFailureStaysQuietWhileDown(t *testing.T) {
-	h, pool, env := setupPersistTest(t)
+	h, _, env := setupPersistTest(t)
 	ctx := context.Background()
 
 	// The issue is recorded but not marked as sent.
 	h.handleTotalScrapeFailure(ctx, env, datasetAuth, errTimeout{}, map[string]bool{}, true)
 
-	var notified bool
-	require.NoError(t, pool.QueryRow(ctx, `SELECT notified_at IS NOT NULL FROM environment_scrape_issue WHERE environment_id = $1`, env.ID).Scan(&notified))
-	assert.False(t, notified, "the issue is kept for after the outage")
+	issues, err := h.queries.GetEnvironmentScrapeIssues(ctx, env.ID)
+	require.NoError(t, err)
+	require.Len(t, issues, 1)
+	assert.False(t, issues[0].NotifiedAt.Valid, "the issue is kept for after the outage")
 }

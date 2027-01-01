@@ -100,3 +100,10 @@ func TestClassifyErrorKeepsUnknownErrorsGeneric(t *testing.T) {
 	err := errors.New(`Get "https://shop.example/next?token=secret": unexpected EOF`)
 	assert.Equal(t, ReasonRequestFailed, classifyError(err))
 }
+
+func TestPublicReasonDropsUnknownText(t *testing.T) {
+	assert.Equal(t, "timeout", PublicReason("timeout"))
+	assert.Equal(t, "HTTP 503", PublicReason("HTTP 503"))
+	// Stored by the phase-one prober before errors were cleaned.
+	assert.Equal(t, ReasonRequestFailed, PublicReason(`Get "https://shop.example/?token=secret": EOF`))
+}
