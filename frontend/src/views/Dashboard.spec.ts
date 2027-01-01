@@ -374,6 +374,20 @@ describe("Dashboard", () => {
     expect(wrapper.text()).toContain("All clear");
   });
 
+  it("explains the setup instead of widgets while there are no shops", async () => {
+    vi.mocked(getAccountShops).mockResolvedValue({
+      data: [],
+      error: undefined,
+      response: new Response(),
+    } as any);
+    const wrapper = mountComponent();
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Connect your first shop");
+    expect(wrapper.text()).toContain("Start setup");
+    expect(wrapper.text()).not.toContain("Last Changes");
+  });
+
   it("offers a retry when the widgets cannot be loaded", async () => {
     vi.mocked(getAccountDashboard).mockResolvedValueOnce({
       data: undefined,

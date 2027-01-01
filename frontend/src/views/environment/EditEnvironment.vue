@@ -81,7 +81,7 @@
                   <i18n-t keypath="environment.integrationDesc" tag="span" scope="global">
                     <template #pluginLink>
                       <a
-                        href="https://github.com/FriendsOfShopware/FroshShopmon"
+                        href="https://store.shopware.com/en/frosh12599847132f/tools.html"
                         target="_blank"
                         class="text-primary hover:underline"
                         >{{ $t("environment.pluginName") }}</a

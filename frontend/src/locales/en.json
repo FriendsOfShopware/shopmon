@@ -739,7 +739,27 @@
         "cacheWarning": "Move the cache out of the file system"
       }
     },
-    "expires": "Expires on {date}"
+    "expires": "Expires on {date}",
+    "setup": {
+      "title": "Connect your first shop",
+      "text": "Shopmon watches your Shopware shops and tells you what needs attention. It starts with one shop.",
+      "connect": {
+        "title": "Connect",
+        "text": "Install FroshTools in your shop and paste one code here."
+      },
+      "check": {
+        "title": "See what we find",
+        "text": "The first check covers security, extensions, tasks and configuration."
+      },
+      "alerts": {
+        "title": "Get alerts",
+        "text": "Hear about outages and new problems by email."
+      },
+      "start": "Start setup",
+      "unfinished": "{name} is connected. Turn on alerts to hear about problems.",
+      "continue": "Continue setup",
+      "dismiss": "Not now"
+    }
   },
   "settings": {
     "emailConfirmationFailed": "Your email address was updated and you have been signed out. The confirmation email could not be sent. Use “Resend confirmation email” on the sign-in page to try again.",
@@ -846,9 +866,9 @@
     "editEnvironment": "Edit {name}",
     "environmentInfo": "Environment information",
     "integration": "Integration",
-    "integrationDesc": "The easiest way to get started is to install the {pluginLink} or create an integration in your Shopware Administration with the following permissions",
-    "pluginName": "Shopmon Plugin",
-    "connectPlugin": "Connect using Shopmon Plugin",
+    "integrationDesc": "The easiest way is the setup code from {pluginLink}. You can also create an integration in your Shopware Administration and enter its access keys here.",
+    "pluginName": "FroshTools",
+    "connectPlugin": "Use setup code",
     "clientId": "Client-ID",
     "clientSecret": "Client-Secret",
     "healthChecks": "Health checks",
@@ -872,9 +892,9 @@
     "bypassAuthHeader": "Bypass Authentication Header",
     "bypassAuthHeaderDesc": "If your website is protected by authentication, please configure the header shopmon-shop-token with the value below to be excluded, so Shopmon can function normally.",
     "tokenCopied": "Token copied to clipboard",
-    "base64Error": "Please enter a base64 string",
-    "base64InvalidData": "Invalid data: missing required fields (url, clientId, clientSecret)",
-    "base64InvalidFormat": "Invalid base64 string or JSON format",
+    "base64Error": "Paste the setup code first.",
+    "base64InvalidData": "This is not a complete setup code. Copy it again from the Shopmon tab.",
+    "base64InvalidFormat": "This is not a complete setup code. Copy it again from the Shopmon tab.",
     "addEnvironment": "Add Environment",
     "createShopFirst": "Create a shop first",
     "shopsGroupDescription": "Shops group related environments together. For example:",
@@ -1225,14 +1245,14 @@
     "currentPassword": "Current Password"
   },
   "pluginModal": {
-    "title": "Connect using Shopmon Plugin",
-    "subtitle": "Automatically import your shop credentials in three steps.",
-    "step1Title": "Install the plugin",
-    "step1Desc": "Install and activate the {link} plugin in your Shopware Administration.",
-    "step2Title": "Copy the connection string",
-    "step2Desc": "Open the plugin configuration and copy the base64 connection string.",
-    "step3Title": "Paste it below",
-    "importData": "Import Connection"
+    "title": "Connect with FroshTools",
+    "subtitle": "One code fills in the URL and the access keys.",
+    "step1Title": "Install FroshTools in your shop",
+    "step1Desc": "Get {link} from the Shopware Store, then install and activate it. For shops older than Shopware 6.6, use {older} instead.",
+    "step2Title": "Create the setup code",
+    "step2Desc": "In your Administration, open Frosh Tools and its Shopmon tab, and create the integration. The code is shown only once. To get a new one later, remove the integration there and create it again.",
+    "step3Title": "Paste the setup code here",
+    "importData": "Use this code"
   },
   "changelogModal": {
     "title": "Environment changelog - {date}",
@@ -1375,17 +1395,6 @@
   },
   "orgSwitcher": {
     "switchOrganization": "Switch Organization"
-  },
-  "onboarding": {
-    "welcome": "Welcome",
-    "title": "Set up your organization",
-    "description": "Organizations are the home for your Shopware environments, shops, and team members. Create one to get started, or ask a colleague to invite you to theirs.",
-    "createTitle": "Create a new organization",
-    "createDescription": "Start fresh with your own organization. You can invite team members later.",
-    "orgNamePlaceholder": "e.g. My Company",
-    "createButton": "Create Organization",
-    "inviteTitle": "Join an existing organization",
-    "inviteDescription": "If your team is already using Shopmon, ask them to send you an invitation. You'll receive an email with a link to join."
   },
   "command": {
     "title": "Command Palette",

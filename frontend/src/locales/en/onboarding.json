@@ -1,0 +1,125 @@
+{
+  "onboarding": {
+    "title": "Set up Shopmon",
+    "subtitle": "Four short steps, about five minutes. You can stop at any time and continue later.",
+    "later": "Do this later",
+    "progress": "Setup progress",
+    "failed": "That did not work. Check your connection and try again.",
+    "steps": {
+      "organization": "Organization",
+      "shop": "Connect shop",
+      "check": "First check",
+      "alerts": "Alerts"
+    },
+    "organization": {
+      "title": "Create your organization",
+      "intro": "An organization holds your shops and the people who look after them. Most use their company name.",
+      "name": "Organization name",
+      "placeholder": "My Company",
+      "submit": "Create organization",
+      "joinTitle": "Is your team already here?",
+      "joinText": "Ask a colleague to invite you instead. The link in the email adds you to their organization.",
+      "asideTitle": "How Shopmon is organized",
+      "exampleShop": "My Shop",
+      "asideOrganization": "Everyone in the organization sees the same shops.",
+      "asideShop": "A shop is one project, for example one brand or one customer.",
+      "asideEnvironment": "An environment is one installation of that shop, such as production or staging. Each is checked on its own."
+    },
+    "shop": {
+      "title": "Connect your first shop",
+      "intro": "The FroshTools extension creates the access Shopmon needs, so you don't have to set any permissions. You need access to the Shopware Administration.",
+      "introManual": "Without FroshTools, you create the access yourself. You need access to the Shopware Administration.",
+      "installTitle": "Install FroshTools in your shop",
+      "installText": "Get {link} from the Shopware Store, then install and activate it. It is free. For shops older than Shopware 6.6, use {older} instead.",
+      "createTitle": "Create the setup code",
+      "createText": "In your Administration, open Frosh Tools and its Shopmon tab, and create the integration. Copy the code right away, because it is shown only once.",
+      "pasteTitle": "Paste the setup code here",
+      "codeInvalid": "This is not a complete setup code. Copy it again from the Shopmon tab.",
+      "codeFound": "Code for {url}",
+      "permissions": "these permissions",
+      "manualText": "Create an integration in your Administration under Settings → System → Integrations, give it a role with {permissions}, then enter its access keys here.",
+      "url": "Shop URL",
+      "clientId": "Access key ID",
+      "clientSecret": "Secret access key",
+      "name": "Shop name",
+      "nameHint": "How the shop appears in Shopmon.",
+      "environmentHint": "Which installation this is. You can add staging later.",
+      "failedTitle": "Shopmon could not connect",
+      "failedHint": "Nothing was saved. Correct it and try again.",
+      "connecting": "Connecting…",
+      "submit": "Connect shop",
+      "useKeys": "Enter access keys instead",
+      "useCode": "Use a setup code instead",
+      "asideTitle": "What Shopmon can do in your shop",
+      "reads": "Reads versions, extensions, scheduled tasks, the queue, logs and administrator accounts.",
+      "acts": "Clears the cache or restarts a scheduled task, only when you click it.",
+      "never": "Does not read orders or customers.",
+      "encrypted": "The secret key is stored encrypted.",
+      "unclearHint": "Shopmon did not get a clear answer, so the shop may have been saved. Look under My Shops before you try again."
+    },
+    "check": {
+      "title": "Checking your shop for the first time",
+      "intro": "The connection works. Shopmon is now looking at:",
+      "areas": {
+        "security": "Shopware version and known security issues",
+        "extensions": "Installed extensions and their updates",
+        "tasks": "Scheduled tasks and the message queue",
+        "configuration": "Server and shop configuration"
+      },
+      "running": "This usually takes less than a minute.",
+      "slow": "This takes longer than usual. You can carry on, the result will be on your dashboard.",
+      "failedTitle": "The first check did not finish",
+      "retry": "Try again",
+      "editConnection": "Edit connection",
+      "foundTitle": "Your shop has {count} thing to look at | Your shop has {count} things to look at",
+      "foundIntro": "That is common for a first check. Nothing has to be fixed right now, and you will find this list on the shop's page.",
+      "urgentIntro": "Start with the red ones. You will find the whole list on the shop's page.",
+      "healthyTitle": "Your shop looks healthy",
+      "healthyIntro": "Shopmon found no problems and keeps checking from here.",
+      "shopware": "Shopware",
+      "extensions": "Extensions",
+      "passed": "Checks passed",
+      "more": "and {count} more on the shop's page | and {count} more on the shop's page",
+      "next": "Continue",
+      "nextWithoutWaiting": "Continue without waiting",
+      "asideTitle": "What the colors mean",
+      "legend": {
+        "green": "Green: everything is fine.",
+        "yellow": "Yellow: worth a look soon, the shop still works.",
+        "red": "Red: needs you now, for example a security issue or an outage."
+      },
+      "ignore": "A finding doesn't apply to you? Ignore it under Checks and it no longer counts.",
+      "schedule": "Shopmon repeats this check every hour.",
+      "goneTitle": "This shop is not available",
+      "gone": "It was deleted, or you no longer have access to it.",
+      "toDashboard": "Go to the dashboard"
+    },
+    "alerts": {
+      "title": "Hear about problems first",
+      "intro": "Shopmon only notifies people who watch a shop. Turn alerts on, and you hear about things like these:",
+      "on": "Alerts are on. You get them by email at {email} and in Shopmon, unless you turned one of them off in your settings.",
+      "turnOn": "Turn on alerts",
+      "finish": "Open my shop",
+      "finishWithout": "Finish without alerts",
+      "nextTitle": "When you have time",
+      "more": {
+        "team": {
+          "title": "Team and webhooks",
+          "text": "Invite colleagues, or send alerts to a team channel."
+        },
+        "speed": {
+          "title": "Page speed",
+          "text": "Measure your most important pages every day."
+        },
+        "deployments": {
+          "title": "Deployments",
+          "text": "See which release caused a change."
+        }
+      },
+      "asideTitle": "How alerts work",
+      "asideChannels": "You choose in your settings which alerts arrive by email and which only in Shopmon.",
+      "asideWatch": "Each person decides for themselves which shops to watch. The setting is in the menu on the shop's page.",
+      "asideUptime": "Shopmon checks every few minutes whether the shop answers."
+    }
+  }
+}

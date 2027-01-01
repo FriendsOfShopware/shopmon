@@ -45,22 +45,13 @@
       </button>
     </nav>
 
-    <!-- Empty state -->
-    <EmptyState
-      v-if="shops.length === 0"
-      :icon="IconFolder"
-      :title="$t('shop.noShops')"
-      :description="$t('shop.getStarted')"
-    >
-      <Button as-child>
-        <RouterLink :to="{ name: 'account.shops.new' }">
-          <icon-fa6-solid:plus class="mr-1.5 size-3" />
-          {{ $t("shop.addShop") }}
-        </RouterLink>
-      </Button>
-    </EmptyState>
+    <DashboardSetup :empty="shops.length === 0" />
 
-    <div v-else class="grid items-start gap-4" :class="{ 'xl:grid-cols-[1fr_22rem]': draft }">
+    <div
+      v-if="shops.length > 0"
+      class="grid items-start gap-4"
+      :class="{ 'xl:grid-cols-[1fr_22rem]': draft }"
+    >
       <DashboardEditor
         v-if="draft"
         v-model:draft="draft"
@@ -216,6 +207,7 @@ import {
 import EmptyState from "@/components/EmptyState.vue";
 import DashboardChanges from "@/components/dashboard/DashboardChanges.vue";
 import DashboardEditor from "@/components/dashboard/DashboardEditor.vue";
+import DashboardSetup from "@/components/dashboard/DashboardSetup.vue";
 import DashboardShops from "@/components/dashboard/DashboardShops.vue";
 import DashboardStatusCounts from "@/components/dashboard/DashboardStatusCounts.vue";
 import DashboardTasks from "@/components/dashboard/DashboardTasks.vue";
