@@ -200,7 +200,7 @@ import {
   defaultDashboard,
   type StatusFilter,
 } from "@/helpers/dashboard";
-import { cachedLoad, orgCacheKey, writeCache } from "@/helpers/swrCache";
+import { cachedLoad, orgCacheKey, removeCache, writeCache } from "@/helpers/swrCache";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -456,6 +456,9 @@ async function change(run: (organizationId: string) => Promise<DashboardChange>)
     listGeneration++;
     dashboardList.value = { ...dashboardList.value, dashboards: apply(dashboards.value) };
     writeCache(orgCacheKey("dashboards"), dashboardList.value);
+    // Cached widgets may be about shops that were just taken out.
+    removeCache(orgCacheKey(`dashboard:${id}`));
+    removeCache(orgCacheKey(`dashboard-changelogs:${id}`));
     // Don't pull people back who went elsewhere in the meantime.
     if ([route.name, requestedId.value].join() !== visit) return;
     draft.value = null;

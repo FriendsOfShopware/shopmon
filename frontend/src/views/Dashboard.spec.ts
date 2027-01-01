@@ -565,6 +565,24 @@ describe("Dashboard", () => {
     expect(vi.mocked(deleteDashboard)).not.toHaveBeenCalled();
   });
 
+  it("does not keep the widgets of the old shops when reloading them fails", async () => {
+    mockActiveOrganizationId.value = "org-1";
+    mockDashboards(true, { ...customer, widgets: [{ type: "tasks", width: "full" }] });
+    mockRoute.query = { dashboard: "customer" };
+    const wrapper = mountComponent();
+    await flushPromises();
+    expect(wrapper.text()).toContain("Custom check failed");
+
+    await button(wrapper, "Customize")!.trigger("click");
+    await wrapper.findAll("form input[type=radio]")[0].setValue();
+    vi.mocked(updateDashboard).mockResolvedValue(answer());
+    vi.mocked(getAccountDashboard).mockResolvedValue(answer(undefined, { message: "Down" }));
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("Custom check failed");
+    expect(button(wrapper, "Try again")).toBeDefined();
+  });
+
   it("does not pull people back who left while a save was running", async () => {
     mockActiveOrganizationId.value = "org-1";
     mockDashboards(true, customer);
