@@ -85,9 +85,10 @@ func recipientSentKey(alert uptime.Alert, userID string, channel notify.ChannelN
 // other, and inbox delivery runs first, outside both. Whatever is not sent in
 // time stays unmarked and is retried on the next check.
 const (
-	localBudget       = 10 * time.Second
-	emailBudget       = 20 * time.Second
-	destinationBudget = 20 * time.Second
+	localBudget          = 10 * time.Second
+	incidentLookupBudget = 5 * time.Second
+	emailBudget          = 20 * time.Second
+	destinationBudget    = 20 * time.Second
 )
 
 func (a *Alerter) dispatch(ctx context.Context, environmentID int32, alert uptime.Alert, build func(name string) notify.Event) bool {
@@ -140,7 +141,9 @@ func (a *Alerter) dispatch(ctx context.Context, environmentID int32, alert uptim
 
 	// A down alert that waited behind a slow relay must not reach anyone
 	// after the shop is back: check again before each network pass.
-	if !a.stillOwed(ctx, alert) {
+	if owed, err := a.stillOwed(ctx, alert); err != nil {
+		return false
+	} else if !owed {
 		return true
 	}
 	emailCtx, cancelEmail := context.WithTimeout(ctx, emailBudget)
@@ -149,7 +152,9 @@ func (a *Alerter) dispatch(ctx context.Context, environmentID int32, alert uptim
 	}
 	cancelEmail()
 
-	if !a.stillOwed(ctx, alert) {
+	if owed, err := a.stillOwed(ctx, alert); err != nil {
+		return false
+	} else if !owed {
 		return true
 	}
 	// Destinations keep a completed marker per target, so on a retry only
@@ -164,17 +169,21 @@ func (a *Alerter) dispatch(ctx context.Context, environmentID int32, alert uptim
 }
 
 // stillOwed reports whether a down alert's incident is still open. Recovery
-// alerts are always still owed. A failed read counts as owed.
-func (a *Alerter) stillOwed(ctx context.Context, alert uptime.Alert) bool {
+// alerts are always still owed. The read has its own short deadline; when it
+// fails the caller stops and leaves the alert to the next check, because a
+// timeout says nothing about whether the incident closed.
+func (a *Alerter) stillOwed(ctx context.Context, alert uptime.Alert) (bool, error) {
 	if alert.Kind != uptime.AlertDown {
-		return true
+		return true, nil
 	}
-	open, err := a.queries.IsUptimeIncidentOpen(ctx, alert.IncidentID)
+	lookupCtx, cancel := context.WithTimeout(ctx, incidentLookupBudget)
+	defer cancel()
+	open, err := a.queries.IsUptimeIncidentOpen(lookupCtx, alert.IncidentID)
 	if err != nil {
 		slog.WarnContext(ctx, "uptime: failed to check incident before alerting", "incidentId", alert.IncidentID, "error", err)
-		return true
+		return false, err
 	}
-	return open
+	return open, nil
 }
 
 // sendToRecipients delivers one channel to each recipient separately, each

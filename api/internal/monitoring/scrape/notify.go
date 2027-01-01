@@ -178,8 +178,9 @@ func (h *Service) dispatchStatusTransition(ctx context.Context, env queries.GetA
 		ev.MessageKey = "notification.statusRecovered.message"
 	}
 
-	recipients, _ := h.environmentRecipients(ctx, env)
-	h.notifier.Dispatch(ctx, ev, recipients)
+	// environmentRecipients logs a failed lookup. The destinations still get
+	// the event, so a broken subscriber query does not silence webhooks.
+	h.notifier.Dispatch(ctx, ev, recipientsOrNone(h.environmentRecipients(ctx, env)))
 }
 
 // carryOverChecks returns the previously persisted checks that belong to a
