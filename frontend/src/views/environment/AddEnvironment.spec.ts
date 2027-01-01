@@ -166,9 +166,7 @@ describe("AddEnvironment", () => {
     });
 
     it("has connect using plugin button", () => {
-      const button = wrapper
-        .findAll("button")
-        .find((b) => b.text().includes("Connect using Shopmon Plugin"));
+      const button = wrapper.findAll("button").find((b) => b.text().includes("Use setup code"));
       expect(button).toBeTruthy();
     });
 
@@ -181,8 +179,8 @@ describe("AddEnvironment", () => {
     });
 
     it("displays plugin information in integration section", () => {
-      expect(wrapper.text()).toContain("Shopmon Plugin");
-      expect(wrapper.text()).toContain("permissions");
+      expect(wrapper.text()).toContain("FroshTools");
+      expect(wrapper.text()).toContain("access keys");
     });
 
     it("has shop area with select trigger", () => {
