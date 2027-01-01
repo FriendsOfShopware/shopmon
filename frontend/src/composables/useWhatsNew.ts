@@ -38,7 +38,13 @@ function load(): Promise<void> {
 }
 
 async function open() {
-  await load();
+  try {
+    // The footer shows the panel. Loading it here first keeps the dot, and lets
+    // the next click try again, when the download fails.
+    await Promise.all([load(), import("@/components/layout/WhatsNewPanel.vue")]);
+  } catch {
+    return;
+  }
   newIds.value = unseenIds.value;
   if (entries.value[0]) markAsSeen(entries.value[0].id);
   isOpen.value = true;

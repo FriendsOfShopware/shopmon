@@ -65,6 +65,23 @@ describe("useWhatsNew", () => {
     expect(store.get(KEY)).toBe(latest);
   });
 
+  it("keeps the entries new when the panel fails to load", async () => {
+    store.set(KEY, whatsNewEntries[2].id);
+    vi.doMock("@/components/layout/WhatsNewPanel.vue", () => {
+      throw new Error("offline");
+    });
+    const { isOpen, hasUnseen, open } = await setup();
+    await open();
+
+    expect(isOpen.value).toBe(false);
+    expect(hasUnseen.value).toBe(true);
+    expect(store.get(KEY)).toBe(whatsNewEntries[2].id);
+
+    vi.doUnmock("@/components/layout/WhatsNewPanel.vue");
+    await open();
+    expect(isOpen.value).toBe(true);
+  });
+
   it("works without storage", async () => {
     vi.stubGlobal("localStorage", {
       getItem: () => {
