@@ -10,6 +10,7 @@ import (
 
 	"github.com/friendsofshopware/shopmon/api/internal/config"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
+	"github.com/jackc/pgx/v5"
 	goqueue "github.com/shyim/go-queue"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,6 +20,7 @@ type repositoryStub struct {
 	environments []queries.GetEnvironmentsWithSitespeedEnabledRow
 	err          error
 	inserted     int
+	uptime       string
 }
 
 func (r *repositoryStub) GetEnvironmentsWithSitespeedEnabled(context.Context) ([]queries.GetEnvironmentsWithSitespeedEnabledRow, error) {
@@ -30,6 +32,39 @@ func (r *repositoryStub) InsertEnvironmentSitespeed(context.Context, queries.Ins
 }
 func (r *repositoryStub) UpdateEnvironmentImage(context.Context, queries.UpdateEnvironmentImageParams) error {
 	return nil
+}
+func (r *repositoryStub) GetEnvironmentUptime(_ context.Context, id int32) (queries.EnvironmentUptime, error) {
+	if r.uptime == "" {
+		return queries.EnvironmentUptime{}, pgx.ErrNoRows
+	}
+	return queries.EnvironmentUptime{EnvironmentID: id, Status: r.uptime}, nil
+}
+
+func TestSitespeedSkipsShopsThatAreDown(t *testing.T) {
+	calls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(`{"ttfb":123}`))
+	}))
+	defer upstream.Close()
+	cfg := &config.Config{SitespeedEndpoint: upstream.URL, SitespeedAPIKey: "secret", UptimeEnabled: true}
+	envs := []queries.GetEnvironmentsWithSitespeedEnabledRow{{ID: 1, Url: "https://example.com"}}
+
+	repo := &repositoryStub{environments: envs, uptime: "down"}
+	require.NoError(t, NewService(repo, cfg).Scrape(context.Background(), 1))
+	assert.Zero(t, calls)
+	assert.Zero(t, repo.inserted)
+
+	repo = &repositoryStub{environments: envs, uptime: "up"}
+	require.NoError(t, NewService(repo, cfg).Scrape(context.Background(), 1))
+	assert.Equal(t, 1, calls)
+	assert.Equal(t, 1, repo.inserted)
+
+	// With the uptime loop off, a row left at "down" no longer counts.
+	cfg.UptimeEnabled = false
+	repo = &repositoryStub{environments: envs, uptime: "down"}
+	require.NoError(t, NewService(repo, cfg).Scrape(context.Background(), 1))
+	assert.Equal(t, 2, calls)
 }
 
 func TestNormalizeURLs(t *testing.T) {

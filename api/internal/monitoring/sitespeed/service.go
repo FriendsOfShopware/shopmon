@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	goqueue "github.com/shyim/go-queue"
 
 	"github.com/friendsofshopware/shopmon/api/internal/config"
@@ -25,6 +27,7 @@ type Repository interface {
 	GetEnvironmentsWithSitespeedEnabled(context.Context) ([]queries.GetEnvironmentsWithSitespeedEnabledRow, error)
 	InsertEnvironmentSitespeed(context.Context, queries.InsertEnvironmentSitespeedParams) error
 	UpdateEnvironmentImage(context.Context, queries.UpdateEnvironmentImageParams) error
+	GetEnvironmentUptime(context.Context, int32) (queries.EnvironmentUptime, error)
 }
 
 type Service struct {
@@ -59,6 +62,14 @@ func (s *Service) scrapeEnvironment(ctx context.Context, env queries.GetEnvironm
 
 	if s.cfg.SitespeedEndpoint == "" || s.cfg.SitespeedAPIKey == "" {
 		log.Info("sitespeed not configured, skipping")
+		metrics.RecordSitespeedOutcome(ctx, metrics.OutcomeSkipped)
+		return nil
+	}
+
+	// A shop that is down would only produce a failed measurement and a
+	// gap in the chart. The next scheduled run measures it again.
+	if s.uptimeDown(ctx, env.ID) {
+		log.Info("shop is down, skipping sitespeed")
 		metrics.RecordSitespeedOutcome(ctx, metrics.OutcomeSkipped)
 		return nil
 	}
@@ -192,4 +203,21 @@ func (s *Service) scrapeEnvironment(ctx context.Context, env queries.GetEnvironm
 
 	log.Info("sitespeed scrape completed")
 	return nil
+}
+
+// uptimeDown reports whether the uptime check holds the shop as down. A
+// failed read counts as up, so it never costs a measurement.
+func (s *Service) uptimeDown(ctx context.Context, environmentID int32) bool {
+	// With the uptime loop off a "down" row would never change again.
+	if !s.cfg.UptimeEnabled {
+		return false
+	}
+	row, err := s.queries.GetEnvironmentUptime(ctx, environmentID)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			slog.WarnContext(ctx, "failed to read uptime state", "environmentId", environmentID, "error", err)
+		}
+		return false
+	}
+	return row.Status == "down"
 }

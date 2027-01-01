@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
@@ -91,6 +92,56 @@ func (d *Dispatcher) Dispatch(ctx context.Context, ev Event, recipients []Recipi
 	return res
 }
 
+// DispatchToRecipients is Dispatch without the notification destinations,
+// for callers that retry and track delivery per recipient themselves.
+func (d *Dispatcher) DispatchToRecipients(ctx context.Context, ev Event, recipients []Recipient) DispatchResult {
+	var res DispatchResult
+	d.dispatchRecipients(ctx, ev, metaFor(ev.Type), recipients, &res)
+	return res
+}
+
+// DispatchToDestinations is Dispatch for the notification destinations
+// only. Each destination keeps its own completed marker, so a retry only
+// posts to the ones that failed. Destinations are posted to in parallel, so
+// under a deadline a broken endpoint cannot keep the others from their turn.
+func (d *Dispatcher) DispatchToDestinations(ctx context.Context, ev Event) DispatchResult {
+	var res DispatchResult
+	if d.destinations == nil {
+		return res
+	}
+	meta := metaFor(ev.Type)
+	targets, err := d.destinations.targets(ctx, ev)
+	if err != nil {
+		slog.Warn("notify: failed to load notification destinations", "event", ev.Type, "organizationId", ev.OrgID, "error", err)
+		metrics.RecordNotifyDelivery(ctx, metrics.OutcomeError, string(ChannelDestination))
+		res.Failed++
+	}
+
+	var (
+		mu sync.Mutex
+		wg sync.WaitGroup
+	)
+	for _, target := range targets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var one DispatchResult
+			if err := d.deliverDestination(ctx, target, ev, meta, &one); err != nil {
+				slog.Warn("notify: destination delivery failed", "event", ev.Type, "organizationId", ev.OrgID, "error", err)
+				metrics.RecordNotifyDelivery(ctx, metrics.OutcomeError, string(ChannelDestination))
+				one.Failed++
+			}
+			mu.Lock()
+			res.Delivered += one.Delivered
+			res.Failed += one.Failed
+			res.Skipped += one.Skipped
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return res
+}
+
 const (
 	// emailClaimTTL is how long an in-flight email attempt blocks concurrent
 	// senders. A crashed sender's claim expires after this, allowing a retry.
@@ -123,6 +174,13 @@ func (d *Dispatcher) dispatchRecipients(ctx context.Context, ev Event, meta even
 	wantsEmail := false
 	for _, r := range recipients {
 		channels := d.prefs.Channels(ctx, r, ev, meta.defaultChannels)
+		if ev.OnlyChannel != "" {
+			if slices.Contains(channels, ev.OnlyChannel) {
+				channels = []ChannelName{ev.OnlyChannel}
+			} else {
+				channels = nil
+			}
+		}
 		locale := r.Locale
 		if locale == "" {
 			locale = DefaultLocale

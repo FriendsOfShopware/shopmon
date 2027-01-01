@@ -43,6 +43,14 @@
       "titleOne": "Umgebung: {name} hat eine sicherheitsrelevante Kontoänderung",
       "message": "{count} Kontoänderungen warten auf Ihre Prüfung",
       "messageOne": "1 Kontoänderung wartet auf Ihre Prüfung"
+    },
+    "uptimeDown": {
+      "title": "Umgebung: {name} ist nicht erreichbar",
+      "message": "Der Health-Check der Shop-API ist dreimal in Folge fehlgeschlagen ({reason}). Shopmon prüft alle paar Minuten erneut und meldet sich, sobald der Shop wieder erreichbar ist."
+    },
+    "uptimeRecovered": {
+      "title": "Umgebung: {name} ist wieder erreichbar",
+      "message": "Die Shop-API antwortet nach etwa {minutes} Minuten Ausfall wieder."
     }
   },
   "scrapeIssue": {
@@ -188,6 +196,10 @@
       "passwordChanged": "{label} hat das Passwort geändert",
       "passwordRecoveryClosed": "Die offene Passwortzurücksetzung für {label} wurde erledigt",
       "rolePrivilegesChanged": "Rechterolle {label} gewährt jetzt andere Berechtigungen ({to} insgesamt), betrifft {holders} Konto/Konten"
+    },
+    "uptime": {
+      "down": "Der Health-Check der Shop-API schlägt fehl ({reason}). Prüfe, ob der Shop läuft und erreichbar ist.",
+      "up": "Der Health-Check der Shop-API antwortet wieder."
     }
   },
   "common": {
@@ -686,6 +698,8 @@
     "eventType": {
       "status_degraded": "Status verschlechtert",
       "status_recovered": "Status wiederhergestellt",
+      "uptime_down": "Shop ist nicht erreichbar",
+      "uptime_recovered": "Shop ist wieder erreichbar",
       "certificate_expiring": "HTTPS-Zertifikat läuft bald ab",
       "auth_error": "Verbindungs-/Authentifizierungsfehler",
       "data_fetch_error": "Fehler beim Datenabruf",

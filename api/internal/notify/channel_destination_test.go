@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/crypto"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
@@ -47,9 +48,15 @@ type recordingPoster struct {
 	err   error
 	// failURL, when set, fails only posts to that webhook.
 	failURL string
+	// hangURL, when set, blocks posts to that webhook until the deadline.
+	hangURL string
 }
 
-func (p *recordingPoster) Post(_ context.Context, webhookURL, text string) error {
+func (p *recordingPoster) Post(ctx context.Context, webhookURL, text string) error {
+	if p.hangURL != "" && p.hangURL == webhookURL {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.err != nil || (p.failURL != "" && p.failURL == webhookURL) {
@@ -192,6 +199,21 @@ func TestDestinationPostsToOrganizationAndShopChannels(t *testing.T) {
 	assert.Equal(t, orgWebhook, poster.posts[0].url)
 	assert.Equal(t, shopWebhook, poster.posts[1].url)
 	assert.Equal(t, 2, res.Delivered)
+}
+
+func TestDispatchToDestinationsDoesNotLetAHangingWebhookStarveTheOthers(t *testing.T) {
+	poster := &recordingPoster{hangURL: orgWebhook}
+	d, store := newDestinationTestDispatcher(t, poster, map[string]string{"org-1": orgWebhook})
+	store.shopWebhooks[7] = encryptWebhook(t, shopWebhook)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	res := d.DispatchToDestinations(ctx, orgDegradeEvent())
+
+	require.Len(t, poster.posts, 1)
+	assert.Equal(t, shopWebhook, poster.posts[0].url)
+	assert.Equal(t, 1, res.Delivered)
+	assert.Equal(t, 1, res.Failed)
 }
 
 func TestDestinationPostsToShopChannelAlone(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -115,6 +116,15 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 
 	log := slog.With("environmentId", env.ID, "name", env.Name)
 
+	// While the uptime check says the shop is down, the owner already got
+	// that alert: refresh problems are the same outage said twice. With
+	// uptime alerts off nobody got it, so the notices still go out.
+	shopDown := h.uptimeDown(ctx, env.ID)
+	quietWhileDown := shopDown && h.cfg.UptimeAlertsEnabled
+	if shopDown {
+		span.SetAttributes(attribute.Bool("environment.uptime_down", true))
+	}
+
 	log.Info("decrypting client secret")
 	client, err := environment.NewClientFromEncrypted(env.Url, env.ClientID, env.ClientSecret, env.EnvironmentToken, h.cfg.AppSecret)
 	if err != nil {
@@ -139,7 +149,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 			}); err != nil {
 				slog.Error("failed to update environment scrape error", "environmentId", env.ID, "error", err)
 			}
-			h.handleTotalScrapeFailure(ctx, env, datasetAuth, err, map[string]bool{})
+			h.handleTotalScrapeFailure(ctx, env, datasetAuth, err, map[string]bool{}, quietWhileDown)
 			outcome = metrics.OutcomeAuthError
 			return nil
 		}
@@ -230,7 +240,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		// Authentication succeeded to get here, so a stored auth issue may
 		// resolve; the other datasets were fetched in parallel but their
 		// results are discarded with the scrape, so their issues must not.
-		h.handleTotalScrapeFailure(ctx, env, datasetConfig, fr.configErr, map[string]bool{datasetAuth: true})
+		h.handleTotalScrapeFailure(ctx, env, datasetConfig, fr.configErr, map[string]bool{datasetAuth: true}, quietWhileDown)
 		outcome = metrics.OutcomeDataFetchError
 		return nil
 	}
@@ -426,8 +436,10 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	// SBOM: FroshTools-only endpoint, every failure non-fatal.
 	accountRes := h.fetchAccounts(ctx, env, client, extensions)
 
+	skipAIBots := shopDown || h.aiBotsCheckedRecently(ctx, env.ID)
 	checkerInput := checker.Input{
 		URL:        env.Url,
+		SkipAIBots: skipAIBots,
 		Extensions: checkerExtensions,
 		Config: checker.ShopConfig{
 			Version: shopConfig.Version,
@@ -501,7 +513,12 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	if len(checkerResult.Unavailable) > 0 {
 		carried := carryOverChecks(oldChecks, checkerResult.Checks, checkerResult.Unavailable)
 		if len(carried) > 0 {
-			log.Warn("check sources unavailable, keeping last known checks",
+			// A skipped AI bot check is routine, not worth a warning.
+			level := slog.LevelWarn
+			if skipAIBots && len(checkerResult.Unavailable) == 1 && checkerResult.Unavailable[0] == checker.AIBotChecks {
+				level = slog.LevelDebug
+			}
+			log.Log(ctx, level, "check sources unavailable, keeping last known checks",
 				"sources", unavailableNames, "checks", len(carried))
 			finalChecks = append(finalChecks, carried...)
 		}
@@ -529,8 +546,11 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		}
 	}
 
-	newStatus := string(checker.AggregateStatus(finalChecks, ignores))
-	transition := h.handleStatusTransition(ctx, env, oldChecks, finalChecks, newStatus)
+	// The status itself is decided inside the persist transaction, with the
+	// environment row locked and the uptime loop's checks read there: the
+	// loop writes both under the same lock, so a scrape can neither miss a
+	// shop going down nor send a recovery for it.
+	decision := &statusDecision{ignores: ignores, oldChecks: oldChecks}
 
 	// Fetch the favicon before opening the persist transaction: it is an HTTP
 	// call with its own timeout and must not run while holding row locks.
@@ -548,7 +568,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	runtimeAdvisories := h.matchRuntimeAdvisories(ctx, env.ID, phpVersion, databaseVersion)
 
 	if err := h.persistScrapeResult(ctx, env, scrapeResult{
-		status:            newStatus,
+		decision:          decision,
 		shopwareVersion:   shopConfig.Version,
 		phpVersion:        phpVersion,
 		databaseVersion:   databaseVersion,
@@ -560,12 +580,23 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		checks:            finalChecks,
 		extensionsDiff:    extensionsDiff,
 		favicon:           favicon,
-		transition:        transition,
 		sbom:              sbomRes,
 		accounts:          accountRes,
 		runtimeAdvisories: runtimeAdvisories,
 	}); err != nil {
 		return err
+	}
+
+	// Notify only after the commit, so nobody hears of a status that was
+	// rolled back.
+	if decision.transition != nil {
+		h.dispatchStatusTransition(ctx, env, decision.transition)
+	}
+
+	// Only after the result is saved: a marker written earlier would make a
+	// retry skip the probe and lose this run's result for a day.
+	if !skipAIBots && !slices.Contains(checkerResult.Unavailable, checker.AIBotChecks) {
+		h.markAIBotsChecked(ctx, env.ID)
 	}
 
 	// Record this scrape's refresh problems for the owner (banner +
@@ -613,7 +644,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		outcome = metrics.OutcomePartialError
 		span.SetAttributes(attribute.Int("scrape.issue_count", len(currentIssues)))
 	}
-	if len(recorded.toNotify) > 0 {
+	if len(recorded.toNotify) > 0 && !quietWhileDown {
 		h.dispatchScrapeIssues(ctx, env, recorded.toNotify)
 	}
 	if recorded.recoveredNotified && len(currentIssues) == 0 {
@@ -720,7 +751,20 @@ func loadSecurityAdvisories(ctx context.Context, q *queries.Queries) ([]checker.
 // scrapeResult bundles everything a scrape produced for one environment, ready
 // to be written to the database. Extensions must already be classified and
 // resolved against the store catalog (isStore, LatestVersion).
+// statusDecision lets persistScrapeResult decide the status under the
+// environment row lock. The scrape passes its inputs in; persist fills in
+// the outcome for the notification sent after commit.
+type statusDecision struct {
+	ignores   []string
+	oldChecks []queries.EnvironmentCheck
+
+	transition *statusTransition
+}
+
 type scrapeResult struct {
+	// decision, when set, makes persist compute status, checks and
+	// transition itself instead of taking them as given.
+	decision          *statusDecision
 	status            string
 	shopwareVersion   string
 	phpVersion        *string
@@ -746,9 +790,7 @@ type scrapeResult struct {
 func (h *Service) persistScrapeResult(ctx context.Context, env queries.GetAllEnvironmentsRow, res scrapeResult) (err error) {
 	ctx, span := tracer.Start(ctx, "environment.scrape.persist",
 		trace.WithAttributes(
-			attribute.String("environment.status", res.status),
 			attribute.Int("extension.count", len(res.extensions)),
-			attribute.Int("check.count", len(res.checks)),
 		),
 	)
 	defer func() {
@@ -766,6 +808,12 @@ func (h *Service) persistScrapeResult(ctx context.Context, env queries.GetAllEnv
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	txQueries := h.queries.WithTx(tx)
+
+	if res.decision != nil {
+		if err := h.decideStatus(ctx, txQueries, env.ID, &res); err != nil {
+			return err
+		}
+	}
 
 	// Split extensions into store-known (linked to the shared catalog) and
 	// unknown (environment_extension), then prune rows no longer present. Skipped
@@ -1015,6 +1063,7 @@ func (h *Service) persistScrapeResult(ctx context.Context, env queries.GetAllEnv
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
 	}
+	span.SetAttributes(attribute.String("environment.status", res.status), attribute.Int("check.count", len(res.checks)))
 
 	return nil
 }

@@ -2,6 +2,7 @@ package uptime
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -91,4 +92,18 @@ func TestCanaryURLs(t *testing.T) {
 	assert.Equal(t, []string{"https://a", "https://b"}, CanaryURLs([]string{" https://a", "", "https://b "}))
 	assert.Nil(t, CanaryURLs([]string{"off"}))
 	assert.Empty(t, CanaryURLs(nil))
+}
+
+func TestClassifyErrorKeepsUnknownErrorsGeneric(t *testing.T) {
+	// The raw text can hold the URL or a redirect target with secrets in it,
+	// and the reason is sent out in notifications.
+	err := errors.New(`Get "https://shop.example/next?token=secret": unexpected EOF`)
+	assert.Equal(t, ReasonRequestFailed, classifyError(err))
+}
+
+func TestPublicReasonDropsUnknownText(t *testing.T) {
+	assert.Equal(t, "timeout", PublicReason("timeout"))
+	assert.Equal(t, "HTTP 503", PublicReason("HTTP 503"))
+	// Stored by the phase-one prober before errors were cleaned.
+	assert.Equal(t, ReasonRequestFailed, PublicReason(`Get "https://shop.example/?token=secret": EOF`))
 }

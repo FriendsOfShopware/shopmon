@@ -355,7 +355,13 @@ func emptyToNil(s string) *string {
 // failing the scrape: showing an acknowledged advisory is noisy, but hiding a
 // real one because a query failed would be unsafe.
 func (h *Service) suppressedCheckIDs(ctx context.Context, environmentID int32) []string {
-	rows, err := h.queries.ListSuppressedAdvisoriesForEnvironment(ctx, environmentID)
+	return SuppressedCheckIDs(ctx, h.queries, environmentID)
+}
+
+// SuppressedCheckIDs is suppressedCheckIDs for other writers of the
+// environment status, so they count the same checks as the scrape.
+func SuppressedCheckIDs(ctx context.Context, q *queries.Queries, environmentID int32) []string {
+	rows, err := q.ListSuppressedAdvisoriesForEnvironment(ctx, environmentID)
 	if err != nil {
 		slog.WarnContext(ctx, "failed to load advisory suppressions",
 			"environmentId", environmentID, "error", err)

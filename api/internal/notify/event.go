@@ -70,6 +70,11 @@ const (
 	// EventScrapePaused fires when repeated total refresh failures demote an
 	// environment from hourly to daily retries.
 	EventScrapePaused EventType = "scrape_paused"
+	// EventUptimeDown fires when an environment's API health check failed
+	// several times in a row. One per incident.
+	EventUptimeDown EventType = "uptime_down"
+	// EventUptimeRecovered fires when that incident ends.
+	EventUptimeRecovered EventType = "uptime_recovered"
 )
 
 // Link is a frontend route reference attached to a notification.
@@ -109,6 +114,11 @@ type Event struct {
 
 	// DestinationDedupKey identifies a delivery batch without changing the in-app upsert key.
 	DestinationDedupKey string
+
+	// OnlyChannel, when set, limits recipient delivery to that one channel
+	// (still subject to the recipient's preferences). Callers that retry
+	// and track delivery per channel use it.
+	OnlyChannel ChannelName
 
 	// TitleKey and MessageKey are catalog keys rendered with Params.
 	TitleKey   string

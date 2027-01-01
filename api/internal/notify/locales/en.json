@@ -146,5 +146,14 @@
   "notification.accountChanged.messageOne": "1 account change needs your review",
   "email.accountChanged.subject": "{count} account changes on {name} need review",
   "email.accountChanged.subjectOne": "An account change on {name} needs review",
-  "check.account.rolePrivilegesChanged": "Permission role {label} now grants different privileges ({to} total), affecting {holders} account(s)"
+  "check.account.rolePrivilegesChanged": "Permission role {label} now grants different privileges ({to} total), affecting {holders} account(s)",
+
+  "notification.uptimeDown.title": "Environment: {name} is down",
+  "notification.uptimeDown.message": "The shop API health check failed three times in a row ({reason}). Shopmon checks again every few minutes and tells you when it is back.",
+  "notification.uptimeRecovered.title": "Environment: {name} is back up",
+  "notification.uptimeRecovered.message": "The shop API answers again after about {minutes} minutes of downtime.",
+  "email.uptimeDown.subject": "{name} is down",
+  "email.uptimeRecovered.subject": "{name} is back up",
+  "check.uptime.down": "The shop API health check fails ({reason}). Check that the shop is running and reachable.",
+  "check.uptime.up": "The shop API health check answers again."
 }

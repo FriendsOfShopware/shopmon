@@ -43,6 +43,14 @@
       "titleOne": "Environment: {name} has a security-relevant account change",
       "message": "{count} account changes need your review",
       "messageOne": "1 account change needs your review"
+    },
+    "uptimeDown": {
+      "title": "Environment: {name} is down",
+      "message": "The shop API health check failed three times in a row ({reason}). Shopmon checks again every few minutes and tells you when it is back."
+    },
+    "uptimeRecovered": {
+      "title": "Environment: {name} is back up",
+      "message": "The shop API answers again after about {minutes} minutes of downtime."
     }
   },
   "scrapeIssue": {
@@ -188,6 +196,10 @@
       "passwordChanged": "{label} changed their password",
       "passwordRecoveryClosed": "The pending password reset for {label} was resolved",
       "rolePrivilegesChanged": "Permission role {label} now grants different privileges ({to} total), affecting {holders} account(s)"
+    },
+    "uptime": {
+      "down": "The shop API health check fails ({reason}). Check that the shop is running and reachable.",
+      "up": "The shop API health check answers again."
     }
   },
   "common": {
@@ -686,6 +698,8 @@
     "eventType": {
       "status_degraded": "Status degraded",
       "status_recovered": "Status recovered",
+      "uptime_down": "Shop is down",
+      "uptime_recovered": "Shop is back up",
       "certificate_expiring": "HTTPS certificate expires soon",
       "auth_error": "Connection / authentication errors",
       "data_fetch_error": "Data fetch errors",
