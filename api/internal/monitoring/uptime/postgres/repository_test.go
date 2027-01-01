@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"math/bits"
 	"testing"
 	"time"
 
@@ -218,15 +219,16 @@ func TestRecordAddsEachCheckToItsHourAndDay(t *testing.T) {
 
 	days, err := q.ListUptimeDaily(ctx, queries.ListUptimeDailyParams{EnvironmentID: env, Since: pgtype.Date{Time: hour.AddDate(0, 0, -1), Valid: true}})
 	require.NoError(t, err)
-	var ok, failed, skipped, monitored int32
+	var ok, failed, skipped int32
+	var monitored int
 	for _, d := range days {
 		ok += d.ChecksOk
 		failed += d.ChecksFailed
 		skipped += d.ChecksSkipped
-		monitored += d.MonitoredHours
+		monitored += bits.OnesCount32(uint32(d.MonitoredHoursMask))
 	}
 	assert.Equal(t, [3]int32{3, 2, 1}, [3]int32{ok, failed, skipped})
-	assert.Equal(t, int32(2), monitored, "each hour with a conclusive check counts once")
+	assert.Equal(t, 2, monitored, "each hour with a conclusive check counts once")
 }
 
 func TestEnvironmentDeleteCascades(t *testing.T) {

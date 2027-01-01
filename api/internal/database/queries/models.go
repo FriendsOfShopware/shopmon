@@ -369,15 +369,15 @@ type EnvironmentUptime struct {
 }
 
 type EnvironmentUptimeDaily struct {
-	EnvironmentID  int32       `json:"environment_id"`
-	Day            pgtype.Date `json:"day"`
-	ChecksOk       int32       `json:"checks_ok"`
-	ChecksFailed   int32       `json:"checks_failed"`
-	ChecksSkipped  int32       `json:"checks_skipped"`
-	ChecksAnswered int32       `json:"checks_answered"`
-	LatencySumMs   int64       `json:"latency_sum_ms"`
-	LatencyMaxMs   int32       `json:"latency_max_ms"`
-	MonitoredHours int32       `json:"monitored_hours"`
+	EnvironmentID      int32       `json:"environment_id"`
+	Day                pgtype.Date `json:"day"`
+	ChecksOk           int32       `json:"checks_ok"`
+	ChecksFailed       int32       `json:"checks_failed"`
+	ChecksSkipped      int32       `json:"checks_skipped"`
+	ChecksAnswered     int32       `json:"checks_answered"`
+	LatencySumMs       int64       `json:"latency_sum_ms"`
+	LatencyMaxMs       int32       `json:"latency_max_ms"`
+	MonitoredHoursMask int32       `json:"monitored_hours_mask"`
 }
 
 type EnvironmentUptimeHourly struct {

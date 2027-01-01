@@ -63,15 +63,28 @@ func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentI
 	if err != nil {
 		return nil, fmt.Errorf("list uptime incidents: %w", err)
 	}
-	history := buildUptimeHistory(now, days, hours, incidents)
+	// While checks are switched off nothing closes an open outage, so it
+	// ends at the last check instead of growing until now.
+	openUntil := now
+	if !s.config.UptimeEnabled {
+		state, err := s.queries.GetEnvironmentUptime(ctx, environmentID)
+		switch {
+		case err == nil && state.LastCheckedAt.Valid:
+			openUntil = minTime(state.LastCheckedAt.Time.UTC(), now)
+		case err != nil && !errors.Is(err, pgx.ErrNoRows):
+			return nil, fmt.Errorf("get environment uptime: %w", err)
+		}
+	}
+	history := buildUptimeHistory(now, openUntil, days, hours, incidents)
 	history.Enabled = s.config.UptimeEnabled
 	return history, nil
 }
 
 // buildUptimeHistory turns the stored rows into the response. Downtime comes
 // from incidents, not from failed checks: a failure only counts once three in
-// a row agree, and rechecks would skew a plain ratio of checks.
-func buildUptimeHistory(now time.Time, dayRows []queries.ListUptimeDailyRow, hourRows []queries.ListUptimeHourlyRow, incidentRows []queries.ListUptimeIncidentsRow) *api.EnvironmentUptimeHistory {
+// a row agree, and rechecks would skew a plain ratio of checks. Open
+// incidents run until openUntil.
+func buildUptimeHistory(now, openUntil time.Time, dayRows []queries.ListUptimeDailyRow, hourRows []queries.ListUptimeHourlyRow, incidentRows []queries.ListUptimeIncidentsRow) *api.EnvironmentUptimeHistory {
 	now = now.UTC()
 	today := startOfDay(now)
 	firstDay := today.AddDate(0, 0, -(uptimeHistoryDays - 1))
@@ -84,12 +97,11 @@ func buildUptimeHistory(now time.Time, dayRows []queries.ListUptimeDailyRow, hou
 		byDay[startOfDay(row.Day.Time)] = row
 	}
 
-	type span struct{ from, to time.Time }
 	spans := make([]span, 0, len(incidentRows))
 	incidents := make([]api.UptimeIncident, 0, min(len(incidentRows), uptimeIncidentsMax))
 	for i, row := range incidentRows {
 		started := row.StartedAt.Time.UTC()
-		end := now
+		end := maxTime(openUntil.UTC(), started)
 		resolved := database.TimePtr(row.ResolvedAt)
 		if resolved != nil {
 			end = resolved.UTC()
@@ -137,11 +149,7 @@ func buildUptimeHistory(now time.Time, dayRows []queries.ListUptimeDailyRow, hou
 			Checks:          checks,
 			DowntimeSeconds: int(downtime / time.Second),
 		}
-		// Only the hours with a conclusive check count as monitored, so the
-		// time before monitoring began is not counted as up. An outage always
-		// counts in full: checks keep running while a shop is down.
-		length := min(time.Duration(row.MonitoredHours)*time.Hour, dayEnd.Sub(d))
-		length = max(length, downtime)
+		length := monitoredTime(d, dayEnd, row.MonitoredHoursMask, spans)
 		if length > 0 {
 			downtime = min(downtime, length)
 			availability := 1 - downtime.Seconds()/length.Seconds()
@@ -189,6 +197,34 @@ func publicReason(reason *string) *string {
 	}
 	v := uptime.PublicReason(*reason)
 	return &v
+}
+
+type span struct{ from, to time.Time }
+
+// monitoredTime is the part of [from, to) that was watched: the hours with a
+// conclusive check, plus outage time in hours without one (an outage from
+// before the rollups existed, or while every check was skipped). Healthy
+// checked hours always count, so an older outage never hides them.
+func monitoredTime(from, to time.Time, mask int32, spans []span) time.Duration {
+	var total time.Duration
+	for h := range 24 {
+		hourStart := from.Add(time.Duration(h) * time.Hour)
+		hourEnd := minTime(hourStart.Add(time.Hour), to)
+		if !hourEnd.After(hourStart) {
+			break
+		}
+		if mask&(1<<h) != 0 {
+			total += hourEnd.Sub(hourStart)
+			continue
+		}
+		for _, sp := range spans {
+			a, b := maxTime(sp.from, hourStart), minTime(sp.to, hourEnd)
+			if b.After(a) {
+				total += b.Sub(a)
+			}
+		}
+	}
+	return total
 }
 
 func ratioUp(monitored, down time.Duration) *float64 {
