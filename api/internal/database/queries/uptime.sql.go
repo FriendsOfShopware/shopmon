@@ -182,8 +182,8 @@ func (q *Queries) DeleteUptimeDownCheck(ctx context.Context, environmentID int32
 }
 
 const ensureUptimeMonitors = `-- name: EnsureUptimeMonitors :exec
-INSERT INTO environment_uptime (environment_id, next_check_at)
-SELECT e.id, $1::timestamp + make_interval(secs => random() * $2::double precision)
+INSERT INTO environment_uptime (environment_id, next_check_at, history_since)
+SELECT e.id, $1::timestamp + make_interval(secs => random() * $2::double precision), $1::timestamp
 FROM environment e
 ON CONFLICT (environment_id) DO NOTHING
 `
@@ -219,7 +219,7 @@ func (q *Queries) GetEnvironmentStatusInputs(ctx context.Context, id int32) (Get
 }
 
 const getEnvironmentUptime = `-- name: GetEnvironmentUptime :one
-SELECT environment_id, status, consecutive_failures, consecutive_successes, next_check_at, last_checked_at, last_status_code, last_latency_ms, last_error, status_changed_at FROM environment_uptime WHERE environment_id = $1
+SELECT environment_id, status, consecutive_failures, consecutive_successes, next_check_at, last_checked_at, last_status_code, last_latency_ms, last_error, status_changed_at, history_since FROM environment_uptime WHERE environment_id = $1
 `
 
 func (q *Queries) GetEnvironmentUptime(ctx context.Context, environmentID int32) (EnvironmentUptime, error) {
@@ -236,6 +236,7 @@ func (q *Queries) GetEnvironmentUptime(ctx context.Context, environmentID int32)
 		&i.LastLatencyMs,
 		&i.LastError,
 		&i.StatusChangedAt,
+		&i.HistorySince,
 	)
 	return i, err
 }
