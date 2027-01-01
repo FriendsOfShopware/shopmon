@@ -207,6 +207,17 @@ func (q *Queries) InsertUptimeDownCheck(ctx context.Context, arg InsertUptimeDow
 	return items, nil
 }
 
+const isUptimeIncidentOpen = `-- name: IsUptimeIncidentOpen :one
+SELECT EXISTS (SELECT 1 FROM environment_uptime_incident WHERE id = $1 AND resolved_at IS NULL)
+`
+
+func (q *Queries) IsUptimeIncidentOpen(ctx context.Context, id int32) (bool, error) {
+	row := q.db.QueryRow(ctx, isUptimeIncidentOpen, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listUptimeIncidentsForAlerts = `-- name: ListUptimeIncidentsForAlerts :many
 SELECT id, started_at, resolved_at, status_code, error
 FROM environment_uptime_incident

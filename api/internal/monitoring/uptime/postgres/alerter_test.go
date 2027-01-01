@@ -41,6 +41,7 @@ func (d *recordingDispatcher) DispatchToDestinations(_ context.Context, ev notif
 func TestAlerterSendsOneEventPerTransition(t *testing.T) {
 	_, pool, ids := setup(t, 1)
 	env := ids[0]
+	openIncident(t, pool, ids[0])
 	dispatcher := &recordingDispatcher{}
 	alerter := NewAlerter(queries.New(pool), dispatcher)
 	ctx := context.Background()
@@ -67,6 +68,7 @@ func TestAlerterSendsOneEventPerTransition(t *testing.T) {
 
 func TestAlerterReportsFailedDelivery(t *testing.T) {
 	_, pool, ids := setup(t, 1)
+	openIncident(t, pool, ids[0])
 	dispatcher := &recordingDispatcher{result: notify.DispatchResult{Delivered: 1, Failed: 1}}
 	ok := NewAlerter(queries.New(pool), dispatcher).Send(context.Background(), ids[0],
 		uptime.Alert{Kind: uptime.AlertDown, IncidentID: 5, StartedAt: now, Reason: "timeout"})
@@ -76,6 +78,7 @@ func TestAlerterReportsFailedDelivery(t *testing.T) {
 func TestAlerterRetriesOnlyTheFailedChannel(t *testing.T) {
 	_, pool, ids := setup(t, 1)
 	env := ids[0]
+	openIncident(t, pool, ids[0])
 	ctx := context.Background()
 	subscribe(t, pool, env)
 	dispatcher := &recordingDispatcher{failEmail: true}
@@ -99,6 +102,7 @@ func TestAlerterRetriesOnlyTheFailedChannel(t *testing.T) {
 func TestAlerterSendsInboxBeforeFailingDestinations(t *testing.T) {
 	_, pool, ids := setup(t, 1)
 	env := ids[0]
+	openIncident(t, pool, ids[0])
 	ctx := context.Background()
 	subscribe(t, pool, env)
 	dispatcher := &recordingDispatcher{failDest: true}
@@ -109,6 +113,28 @@ func TestAlerterSendsInboxBeforeFailingDestinations(t *testing.T) {
 	assert.Equal(t, notify.ChannelInApp, dispatcher.events[0].OnlyChannel)
 	assert.Equal(t, notify.ChannelEmail, dispatcher.events[1].OnlyChannel)
 	assert.Empty(t, dispatcher.events[2].OnlyChannel, "destinations last")
+}
+
+// openIncident adds the open incident 5 that the alerts in these tests name.
+func openIncident(t *testing.T, pool *pgxpool.Pool, env int32) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(), `INSERT INTO environment_uptime_incident (id, environment_id, started_at) VALUES (5, $1, $2)`, env, now)
+	require.NoError(t, err)
+}
+
+func TestAlerterDropsADownAlertOnceTheShopIsBack(t *testing.T) {
+	_, pool, ids := setup(t, 1)
+	env := ids[0]
+	ctx := context.Background()
+	subscribe(t, pool, env)
+	_, err := pool.Exec(ctx, `INSERT INTO environment_uptime_incident (id, environment_id, started_at, resolved_at) VALUES (5, $1, $2, $3)`, env, now, now.Add(time.Minute))
+	require.NoError(t, err)
+	dispatcher := &recordingDispatcher{}
+
+	ok := NewAlerter(queries.New(pool), dispatcher).Send(ctx, env, uptime.Alert{Kind: uptime.AlertDown, IncidentID: 5, StartedAt: now, Reason: "timeout"})
+	assert.True(t, ok)
+	require.Len(t, dispatcher.events, 1, "only the inbox; no late email or webhook")
+	assert.Equal(t, notify.ChannelInApp, dispatcher.events[0].OnlyChannel)
 }
 
 func subscribe(t *testing.T, pool *pgxpool.Pool, env int32) {

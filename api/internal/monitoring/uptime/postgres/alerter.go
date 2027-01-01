@@ -85,12 +85,18 @@ func recipientSentKey(alert uptime.Alert, userID string, channel notify.ChannelN
 // other, and inbox delivery runs first, outside both. Whatever is not sent in
 // time stays unmarked and is retried on the next check.
 const (
+	localBudget       = 10 * time.Second
 	emailBudget       = 20 * time.Second
 	destinationBudget = 20 * time.Second
 )
 
 func (a *Alerter) dispatch(ctx context.Context, environmentID int32, alert uptime.Alert, build func(name string) notify.Event) bool {
-	env, err := a.queries.GetEnvironmentByID(ctx, environmentID)
+	// The lookups and the inbox pass are local, but a blocked row lock must
+	// still not hold the check slot: they get their own short budget.
+	localCtx, cancelLocal := context.WithTimeout(ctx, localBudget)
+	defer cancelLocal()
+
+	env, err := a.queries.GetEnvironmentByID(localCtx, environmentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return true // deleted meanwhile: nobody to tell
 	}
@@ -113,7 +119,7 @@ func (a *Alerter) dispatch(ctx context.Context, environmentID int32, alert uptim
 	}
 
 	delivered := true
-	subscribers, err := a.queries.GetEnvironmentNotificationSubscribers(ctx, queries.GetEnvironmentNotificationSubscribersParams{
+	subscribers, err := a.queries.GetEnvironmentNotificationSubscribers(localCtx, queries.GetEnvironmentNotificationSubscribersParams{
 		OrganizationID: env.OrganizationID,
 		EnvironmentID:  strconv.Itoa(int(environmentID)),
 	})
@@ -128,16 +134,24 @@ func (a *Alerter) dispatch(ctx context.Context, environmentID int32, alert uptim
 
 	// Inbox first, for everyone: it is a local write and must never wait
 	// behind a slow mail relay or webhook.
-	if !a.sendToRecipients(ctx, environmentID, alert, ev, recipients, notify.ChannelInApp) {
+	if !a.sendToRecipients(localCtx, environmentID, alert, ev, recipients, notify.ChannelInApp) {
 		delivered = false
 	}
 
+	// A down alert that waited behind a slow relay must not reach anyone
+	// after the shop is back: check again before each network pass.
+	if !a.stillOwed(ctx, alert) {
+		return true
+	}
 	emailCtx, cancelEmail := context.WithTimeout(ctx, emailBudget)
 	if !a.sendToRecipients(emailCtx, environmentID, alert, ev, recipients, notify.ChannelEmail) {
 		delivered = false
 	}
 	cancelEmail()
 
+	if !a.stillOwed(ctx, alert) {
+		return true
+	}
 	// Destinations keep a completed marker per target, so on a retry only
 	// the ones that failed are posted to.
 	destCtx, cancelDest := context.WithTimeout(ctx, destinationBudget)
@@ -147,6 +161,20 @@ func (a *Alerter) dispatch(ctx context.Context, environmentID int32, alert uptim
 	cancelDest()
 
 	return delivered
+}
+
+// stillOwed reports whether a down alert's incident is still open. Recovery
+// alerts are always still owed. A failed read counts as owed.
+func (a *Alerter) stillOwed(ctx context.Context, alert uptime.Alert) bool {
+	if alert.Kind != uptime.AlertDown {
+		return true
+	}
+	open, err := a.queries.IsUptimeIncidentOpen(ctx, alert.IncidentID)
+	if err != nil {
+		slog.WarnContext(ctx, "uptime: failed to check incident before alerting", "incidentId", alert.IncidentID, "error", err)
+		return true
+	}
+	return open
 }
 
 // sendToRecipients delivers one channel to each recipient separately, each

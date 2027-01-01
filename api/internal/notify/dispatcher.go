@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
@@ -101,10 +102,43 @@ func (d *Dispatcher) DispatchToRecipients(ctx context.Context, ev Event, recipie
 
 // DispatchToDestinations is Dispatch for the notification destinations
 // only. Each destination keeps its own completed marker, so a retry only
-// posts to the ones that failed.
+// posts to the ones that failed. Destinations are posted to in parallel, so
+// under a deadline a broken endpoint cannot keep the others from their turn.
 func (d *Dispatcher) DispatchToDestinations(ctx context.Context, ev Event) DispatchResult {
 	var res DispatchResult
-	d.dispatchDestinations(ctx, ev, metaFor(ev.Type), &res)
+	if d.destinations == nil {
+		return res
+	}
+	meta := metaFor(ev.Type)
+	targets, err := d.destinations.targets(ctx, ev)
+	if err != nil {
+		slog.Warn("notify: failed to load notification destinations", "event", ev.Type, "organizationId", ev.OrgID, "error", err)
+		metrics.RecordNotifyDelivery(ctx, metrics.OutcomeError, string(ChannelDestination))
+		res.Failed++
+	}
+
+	var (
+		mu sync.Mutex
+		wg sync.WaitGroup
+	)
+	for _, target := range targets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var one DispatchResult
+			if err := d.deliverDestination(ctx, target, ev, meta, &one); err != nil {
+				slog.Warn("notify: destination delivery failed", "event", ev.Type, "organizationId", ev.OrgID, "error", err)
+				metrics.RecordNotifyDelivery(ctx, metrics.OutcomeError, string(ChannelDestination))
+				one.Failed++
+			}
+			mu.Lock()
+			res.Delivered += one.Delivered
+			res.Failed += one.Failed
+			res.Skipped += one.Skipped
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
 	return res
 }
 

@@ -69,6 +69,9 @@ WHERE environment_id = sqlc.arg(environment_id)
        OR resolved_at > sqlc.arg(resolved_since)::timestamp)
 ORDER BY started_at;
 
+-- name: IsUptimeIncidentOpen :one
+SELECT EXISTS (SELECT 1 FROM environment_uptime_incident WHERE id = $1 AND resolved_at IS NULL);
+
 -- name: InsertUptimeDownCheck :many
 -- Adds the red uptime check while an environment is down. Returns a row only
 -- when the check was missing, so the caller knows the status needs a recount.
