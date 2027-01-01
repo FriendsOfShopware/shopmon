@@ -180,7 +180,9 @@ func buildUptimeHistory(now, openUntil time.Time, dayRows []queries.ListUptimeDa
 			Checks:          checks,
 			DowntimeSeconds: int(downtime / time.Second),
 		}
-		length := monitoredTime(d, dayEnd, row.MonitoredHoursMask, spans)
+		// Time after the last check (checks switched off) was never
+		// observed, so it is neither uptime nor downtime.
+		length := monitoredTime(d, minTime(dayEnd, openUntil.UTC()), row.MonitoredHoursMask, spans)
 		if length > 0 {
 			downtime = min(downtime, length)
 			availability := 1 - downtime.Seconds()/length.Seconds()

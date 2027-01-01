@@ -1554,6 +1554,6 @@
     "paused": "Checks paused",
     "pausedHint": "Uptime checks are switched off on this instance. The history ends at the last check.",
     "incidentsShown": "Showing the newest {shown} of {total} outages.",
-    "openUptime": "Uptime checks already run while the first refresh is pending."
+    "openUptime": "The uptime history is available before the first refresh."
   }
 }
