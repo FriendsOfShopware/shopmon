@@ -15,6 +15,7 @@ func Register(api huma.API, h *Handler) {
 	registerDeployments(api, h)
 	registerSSO(api, h)
 	registerDestinations(api, h)
+	registerDashboards(api, h)
 	registerAdvisories(api, h)
 	registerAdmin(api, h)
 }

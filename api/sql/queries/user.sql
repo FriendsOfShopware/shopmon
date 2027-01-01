@@ -85,6 +85,9 @@ JOIN shop s ON s.id = e.shop_id
 JOIN organization o ON o.id = e.organization_id
 JOIN member m ON m.organization_id = e.organization_id
 WHERE m.user_id = $1 AND e.organization_id = $2
+  AND (sqlc.narg('dashboard_id')::text IS NULL OR EXISTS (
+    SELECT 1 FROM dashboard d WHERE d.id = sqlc.narg('dashboard_id') AND d.organization_id = e.organization_id
+      AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = e.shop_id))))
 ORDER BY ec.date DESC
 LIMIT 10;
 

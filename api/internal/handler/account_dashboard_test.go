@@ -60,8 +60,8 @@ func TestGetAccountDashboard(t *testing.T) {
 	}
 
 	// Same problem with a different current value: one group.
-	check(envA, "frosh.php", "yellow", "check.frosh.phpOutdated", `{"current":"8.1","recommended":"8.4"}`)
-	check(envB, "frosh.php", "yellow", "check.frosh.phpOutdated", `{"current":"8.2","recommended":"8.4"}`)
+	check(envA, "frosh.phpOutdated", "yellow", "check.frosh.phpOutdated", `{"current":"8.1","recommended":"8.4"}`)
+	check(envB, "frosh.phpOutdated", "yellow", "check.frosh.phpOutdated", `{"current":"8.2","recommended":"8.4"}`)
 	// Overdue tasks are one group, whatever their names.
 	check(envA, "task.one", "yellow", "check.task.overdue", `{"name":"one"}`)
 	check(envA, "task.two", "yellow", "check.task.overdue", `{"name":"two"}`)
@@ -73,8 +73,8 @@ func TestGetAccountDashboard(t *testing.T) {
 	check(stagingA, "shopware.env", "yellow", "check.env.invalid", `{}`)
 	check(foreignEnv, "shopware.env", "red", "check.env.invalid", `{}`)
 
-	exec(`INSERT INTO composer_advisory (advisory_id, title, severity) VALUES
-		('CVE-1', 'Medium one', 'medium'), ('CVE-2', 'Critical one', 'critical'), ('CVE-3', 'Accepted one', 'high')`)
+	exec(`INSERT INTO composer_advisory (advisory_id, title, severity, first_patched_versions) VALUES
+		('CVE-1', 'Medium one', 'medium', '{"6.6":"6.6.10.18"}'), ('CVE-2', 'Critical one', 'critical', '{"6.6":"6.6.10.2"}'), ('CVE-3', 'Accepted one', 'high', '{}')`)
 	check(envA, "security.CVE-1", "red", "check.security.advisoryCve", `{"id":"CVE-1","title":"Medium one"}`)
 	check(envB, "security.CVE-1", "red", "check.security.advisoryCve", `{"id":"CVE-1","title":"Medium one"}`)
 	check(envA, "security.CVE-2", "red", "check.security.advisoryCve", `{"id":"CVE-2","title":"Critical one"}`)
@@ -92,37 +92,40 @@ func TestGetAccountDashboard(t *testing.T) {
 	extension(envA, "Ahead", "2.0.0", "1.0.0")
 	extension(foreignEnv, "Foreign", "1.0.0", "2.0.0")
 
-	exec(`UPDATE environment SET status = 'red' WHERE id = $1`, envB)
-	exec(`INSERT INTO environment_status_event (environment_id, old_status, new_status, created_at)
-		VALUES ($1, 'green', 'red', (NOW() AT TIME ZONE 'UTC'))`, envB)
-	exec(`UPDATE environment SET created_at = NOW() - interval '90 days'`)
+	// envA cannot be read any more; envB is down, which covers that as well.
+	exec(`UPDATE environment SET shopware_version = '6.6.1.0'`)
+	exec(`UPDATE environment SET connection_issue_count = 3 WHERE id = ANY($1)`, []int{envA, envB, foreignEnv, stagingA})
+	exec(`INSERT INTO environment_check (environment_id, check_id, level, message, source) VALUES
+		($1, 'uptime.down', 'red', 'Down', 'Uptime'), ($2, 'uptime.down', 'red', 'Down', 'Uptime')`, envB, stagingA)
+	exec(`INSERT INTO environment_uptime_incident (environment_id, started_at, resolved_at) VALUES
+		($1, '2026-01-01', '2026-01-02'), ($1, '2026-02-01', NULL)`, envB)
 
+	type summary struct {
+		urgency, kind, subject string
+		environments           []int
+	}
 	dashboard := getDashboard(t, env, token)
+	got := make([]summary, len(dashboard.Tasks))
+	for i, task := range dashboard.Tasks {
+		got[i] = summary{task.Urgency, task.Kind, task.Subject + task.CheckId, task.EnvironmentIds}
+	}
+	assert.Equal(t, []summary{
+		{"today", "outage", "", []int{envB}},
+		{"today", "connection", "", []int{envA}},
+		{"today", "shopwareUpdate", "6.6", []int{envA, envB}},
+		{"today", "check", "installer.web", []int{envB}},
+		{"soon", "check", "frosh.phpOutdated", []int{envA, envB}},
+		{"soon", "tasks", "", []int{envA}},
+		{"later", "extensionUpdates", "", []int{envA, envB}},
+	}, got)
 
-	require.Len(t, dashboard.Attention, 3)
-	assert.Equal(t, 3, dashboard.AttentionTotal)
-	assert.Equal(t, "installer.web", dashboard.Attention[0].CheckId)
-	assert.Equal(t, "red", dashboard.Attention[0].Level)
-	assert.Equal(t, "frosh.php", dashboard.Attention[1].CheckId)
-	assert.Equal(t, []int{envA, envB}, dashboard.Attention[1].EnvironmentIds)
-	assert.Empty(t, dashboard.Attention[1].Params)
-	assert.Equal(t, "tasks", dashboard.Attention[2].Kind)
-	assert.Equal(t, []int{envA}, dashboard.Attention[2].EnvironmentIds)
-
-	require.Len(t, dashboard.Advisories, 2)
-	assert.Equal(t, 2, dashboard.AdvisoriesTotal)
-	assert.Equal(t, "CVE-2", dashboard.Advisories[0].Id)
-	assert.Equal(t, []int{envA}, dashboard.Advisories[0].EnvironmentIds)
-	assert.Equal(t, "CVE-1", dashboard.Advisories[1].Id)
-	assert.Equal(t, []int{envA, envB}, dashboard.Advisories[1].EnvironmentIds)
-
-	assert.Equal(t, 1, dashboard.ExtensionUpdates)
-
-	require.Len(t, dashboard.StatusHistory, 30)
-	assert.Equal(t, 2, dashboard.StatusHistory[0].Green)
-	today := dashboard.StatusHistory[29]
-	assert.Equal(t, 1, today.Red)
-	assert.Equal(t, 1, today.Green)
+	assert.Equal(t, "2026-02-01", dashboard.Tasks[0].Since.Format("2006-01-02"))
+	update := dashboard.Tasks[2]
+	assert.Equal(t, "6.6.10.18", *update.TargetVersion)
+	require.Len(t, update.Advisories, 2)
+	assert.Equal(t, "CVE-2", update.Advisories[0].Id, "worst first")
+	assert.Empty(t, dashboard.Tasks[4].Params)
+	assert.Equal(t, []string{"Outdated"}, dashboard.Tasks[6].Extensions)
 }
 
 func TestGetAccountDashboard_Empty(t *testing.T) {
@@ -131,8 +134,6 @@ func TestGetAccountDashboard_Empty(t *testing.T) {
 	env.SeedOrganization(t, "org-1", "Test Org", "test-org", "user-1")
 
 	dashboard := getDashboard(t, env, token)
-	assert.Empty(t, dashboard.Attention)
-	assert.NotNil(t, dashboard.Attention)
-	assert.Empty(t, dashboard.Advisories)
-	assert.Len(t, dashboard.StatusHistory, 30)
+	assert.Empty(t, dashboard.Tasks)
+	assert.NotNil(t, dashboard.Tasks)
 }

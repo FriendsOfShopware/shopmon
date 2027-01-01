@@ -107,6 +107,22 @@ type ComposerAdvisorySyncState struct {
 	UpdatedAt             pgtype.Timestamp `json:"updated_at"`
 }
 
+type Dashboard struct {
+	ID             string           `json:"id"`
+	OrganizationID string           `json:"organization_id"`
+	Name           string           `json:"name"`
+	IsDefault      bool             `json:"is_default"`
+	AllShops       bool             `json:"all_shops"`
+	Widgets        json.RawMessage  `json:"widgets"`
+	CreatedAt      pgtype.Timestamp `json:"created_at"`
+	UpdatedAt      pgtype.Timestamp `json:"updated_at"`
+}
+
+type DashboardShop struct {
+	DashboardID string `json:"dashboard_id"`
+	ShopID      int32  `json:"shop_id"`
+}
+
 type Deployment struct {
 	ID            int32            `json:"id"`
 	EnvironmentID int32            `json:"environment_id"`
