@@ -193,7 +193,7 @@
       <RouterView />
     </div>
     <div
-      v-else-if="environment.uptime"
+      v-else
       class="flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm"
       data-test="uptime-before-scrape"
     >
