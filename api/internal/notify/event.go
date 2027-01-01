@@ -115,6 +115,11 @@ type Event struct {
 	// DestinationDedupKey identifies a delivery batch without changing the in-app upsert key.
 	DestinationDedupKey string
 
+	// OnlyChannel, when set, limits recipient delivery to that one channel
+	// (still subject to the recipient's preferences). Callers that retry
+	// and track delivery per channel use it.
+	OnlyChannel ChannelName
+
 	// TitleKey and MessageKey are catalog keys rendered with Params.
 	TitleKey   string
 	MessageKey string

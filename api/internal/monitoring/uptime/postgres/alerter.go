@@ -72,14 +72,22 @@ func (a *Alerter) Send(ctx context.Context, environmentID int32, alert uptime.Al
 	return true
 }
 
-// recipientSentKey marks that one recipient got one incident alert, so a
-// retry for a failed webhook or mailbox does not put it in their inbox or
-// mailbox again.
-func recipientSentKey(alert uptime.Alert, userID string) string {
-	return fmt.Sprintf("uptime.alert-sent.%d.%s.%s", alert.IncidentID, alert.Kind, userID)
+// recipientSentKey marks that one recipient got one incident alert on one
+// channel, so a retry for a failed webhook or mailbox does not put it in
+// their inbox or mailbox again.
+func recipientSentKey(alert uptime.Alert, userID string, channel notify.ChannelName) string {
+	return fmt.Sprintf("uptime.alert-sent.%d.%s.%s.%s", alert.IncidentID, alert.Kind, userID, channel)
 }
 
+// sendBudget bounds one Send across all recipients and destinations, so a
+// stalled mail relay cannot hold an uptime check slot for long. Whatever is
+// not sent in time stays unmarked and is retried on the next check.
+const sendBudget = 30 * time.Second
+
 func (a *Alerter) dispatch(ctx context.Context, environmentID int32, alert uptime.Alert, build func(name string) notify.Event) bool {
+	ctx, cancel := context.WithTimeout(ctx, sendBudget)
+	defer cancel()
+
 	env, err := a.queries.GetEnvironmentByID(ctx, environmentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return true // deleted meanwhile: nobody to tell
@@ -114,32 +122,38 @@ func (a *Alerter) dispatch(ctx context.Context, environmentID int32, alert uptim
 		slog.WarnContext(ctx, "uptime: failed to load alert subscribers", "environmentId", environmentID, "error", err)
 		return false
 	}
-	// One dispatch per recipient with a dedup key of their own, marked
-	// sent per recipient: a rejected address then costs a retry for that
-	// address only.
+	// One dispatch per recipient and channel, each with its own dedup key
+	// and sent marker: a rejected address then costs a retry of that email
+	// only, and never reopens the inbox alert.
 	for _, u := range subscribers {
-		key := recipientSentKey(alert, u.ID)
-		sent, err := a.queries.IsLocked(ctx, key)
-		if err != nil {
-			slog.WarnContext(ctx, "uptime: failed to read alert marker", "environmentId", environmentID, "error", err)
-			delivered = false
-			continue
-		}
-		if sent {
-			continue
-		}
-		perRecipient := ev
-		perRecipient.DedupKey = ev.DedupKey + "." + u.ID
-		res := a.dispatcher.DispatchToRecipients(ctx, perRecipient, []notify.Recipient{{ID: u.ID, Name: u.Name, Email: u.Email, Locale: u.Locale}})
-		if res.Failed > 0 {
-			delivered = false
-			continue
-		}
-		if err := a.queries.AcquireLock(ctx, queries.AcquireLockParams{
-			Key:     key,
-			Expires: pgtype.Timestamp{Time: time.Now().UTC().Add(alertSentTTL), Valid: true},
-		}); err != nil {
-			slog.WarnContext(ctx, "uptime: failed to mark alert sent", "environmentId", environmentID, "error", err)
+		recipient := notify.Recipient{ID: u.ID, Name: u.Name, Email: u.Email, Locale: u.Locale}
+		for _, channel := range []notify.ChannelName{notify.ChannelInApp, notify.ChannelEmail} {
+			if ctx.Err() != nil {
+				return false // out of budget: the rest waits for the next check
+			}
+			key := recipientSentKey(alert, u.ID, channel)
+			sent, err := a.queries.IsLocked(ctx, key)
+			if err != nil {
+				slog.WarnContext(ctx, "uptime: failed to read alert marker", "environmentId", environmentID, "error", err)
+				delivered = false
+				continue
+			}
+			if sent {
+				continue
+			}
+			one := ev
+			one.DedupKey = ev.DedupKey + "." + u.ID
+			one.OnlyChannel = channel
+			if res := a.dispatcher.DispatchToRecipients(ctx, one, []notify.Recipient{recipient}); res.Failed > 0 {
+				delivered = false
+				continue
+			}
+			if err := a.queries.AcquireLock(ctx, queries.AcquireLockParams{
+				Key:     key,
+				Expires: pgtype.Timestamp{Time: time.Now().UTC().Add(alertSentTTL), Valid: true},
+			}); err != nil {
+				slog.WarnContext(ctx, "uptime: failed to mark alert sent", "environmentId", environmentID, "error", err)
+			}
 		}
 	}
 	return delivered

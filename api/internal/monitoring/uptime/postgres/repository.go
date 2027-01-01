@@ -158,7 +158,10 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 
 	var changed []string
 	if record.State.Status == uptime.StatusDown {
-		params, _ := json.Marshal(map[string]any{"reason": record.Result.Err})
+		params, merr := json.Marshal(map[string]any{"reason": record.Result.Err})
+		if merr != nil {
+			return fmt.Errorf("encode uptime check params: %w", merr)
+		}
 		changed, err = q.InsertUptimeDownCheck(ctx, queries.InsertUptimeDownCheckParams{
 			EnvironmentID: record.EnvironmentID,
 			Params:        params,
@@ -201,12 +204,15 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 	if err := q.SetEnvironmentStatus(ctx, queries.SetEnvironmentStatusParams{Status: newStatus, ID: record.EnvironmentID}); err != nil {
 		return fmt.Errorf("set environment status: %w", err)
 	}
-	reasons, _ := json.Marshal([]notify.StatusReason{{
+	reasons, err := json.Marshal([]notify.StatusReason{{
 		Level:  uptimeReasonLevel(record.State.Status),
 		Key:    uptimeReasonKey(record.State.Status),
 		Params: map[string]any{"reason": record.Result.Err},
 		Source: checker.SourceUptime,
 	}})
+	if err != nil {
+		return fmt.Errorf("encode status reasons: %w", err)
+	}
 	if err := q.InsertEnvironmentStatusEvent(ctx, queries.InsertEnvironmentStatusEventParams{
 		EnvironmentID: record.EnvironmentID,
 		OldStatus:     env.Status,

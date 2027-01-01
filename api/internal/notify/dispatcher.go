@@ -140,6 +140,13 @@ func (d *Dispatcher) dispatchRecipients(ctx context.Context, ev Event, meta even
 	wantsEmail := false
 	for _, r := range recipients {
 		channels := d.prefs.Channels(ctx, r, ev, meta.defaultChannels)
+		if ev.OnlyChannel != "" {
+			if slices.Contains(channels, ev.OnlyChannel) {
+				channels = []ChannelName{ev.OnlyChannel}
+			} else {
+				channels = nil
+			}
+		}
 		locale := r.Locale
 		if locale == "" {
 			locale = DefaultLocale
