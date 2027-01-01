@@ -3,7 +3,9 @@ package scrape
 import (
 	"context"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -57,8 +59,13 @@ func TestPersistCountsUptimeChecksUnderTheLock(t *testing.T) {
 	require.NoError(t, err)
 	_, err = h.queries.InsertUptimeBlockedCheck(ctx, queries.InsertUptimeBlockedCheckParams{EnvironmentID: env.ID, Params: []byte(`{}`)})
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO environment_uptime (environment_id, next_check_at, consecutive_blocked) VALUES ($1, NOW(), 3)`, env.ID)
-	require.NoError(t, err)
+	require.NoError(t, h.queries.EnsureUptimeMonitors(ctx, queries.EnsureUptimeMonitorsParams{Now: pgtype.Timestamp{Time: time.Now(), Valid: true}}))
+	for range 3 {
+		_, err = h.queries.RecordUptimeCheck(ctx, queries.RecordUptimeCheckParams{
+			Status: "unknown", CheckedAt: pgtype.Timestamp{Time: time.Now(), Valid: true}, Blocked: true, Answered: true, EnvironmentID: env.ID,
+		})
+		require.NoError(t, err)
+	}
 
 	res := baseScrapeResult()
 	res.decision = &statusDecision{}

@@ -155,9 +155,17 @@ RETURNING check_id;
 
 -- name: ResetUptimeBlockedStreak :exec
 -- Forgets the refusal streak when the blocked check is dropped with the loop
--- off, so a resumed loop does not report blocked without the warning.
-UPDATE environment_uptime SET consecutive_blocked = 0
-WHERE environment_id = $1 AND consecutive_blocked <> 0;
+-- off, so a resumed loop does not report blocked without the warning. The
+-- scrape holds the environment lock while the uptime writer locks the uptime
+-- row first, so a row that is locked is skipped instead of waited on: a
+-- worker that still records checks keeps its streak current anyway.
+UPDATE environment_uptime u SET consecutive_blocked = 0
+FROM (
+  SELECT b.environment_id FROM environment_uptime b
+  WHERE b.environment_id = sqlc.arg(environment_id) AND b.consecutive_blocked <> 0
+  FOR UPDATE SKIP LOCKED
+) locked
+WHERE u.environment_id = locked.environment_id;
 
 -- name: GetEnvironmentStatusInputs :one
 -- What a status recount needs: the current status and the ignored check IDs.

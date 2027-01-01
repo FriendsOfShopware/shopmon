@@ -883,12 +883,20 @@ func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckPa
 }
 
 const resetUptimeBlockedStreak = `-- name: ResetUptimeBlockedStreak :exec
-UPDATE environment_uptime SET consecutive_blocked = 0
-WHERE environment_id = $1 AND consecutive_blocked <> 0
+UPDATE environment_uptime u SET consecutive_blocked = 0
+FROM (
+  SELECT b.environment_id FROM environment_uptime b
+  WHERE b.environment_id = $1 AND b.consecutive_blocked <> 0
+  FOR UPDATE SKIP LOCKED
+) locked
+WHERE u.environment_id = locked.environment_id
 `
 
 // Forgets the refusal streak when the blocked check is dropped with the loop
-// off, so a resumed loop does not report blocked without the warning.
+// off, so a resumed loop does not report blocked without the warning. The
+// scrape holds the environment lock while the uptime writer locks the uptime
+// row first, so a row that is locked is skipped instead of waited on: a
+// worker that still records checks keeps its streak current anyway.
 func (q *Queries) ResetUptimeBlockedStreak(ctx context.Context, environmentID int32) error {
 	_, err := q.db.Exec(ctx, resetUptimeBlockedStreak, environmentID)
 	return err
