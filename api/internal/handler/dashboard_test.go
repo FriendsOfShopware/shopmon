@@ -101,7 +101,7 @@ func TestDashboards(t *testing.T) {
 		if len(data.Tasks) == 0 {
 			return nil
 		}
-		return data.Tasks[0].EnvironmentIds
+		return environmentsOf(data.Tasks[0])
 	}
 	assert.Equal(t, []int{envA, envB}, environments(member, ""))
 	assert.Equal(t, []int{envA, envB}, environments(member, "default"), "the id the list gives to all shops")

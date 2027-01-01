@@ -679,9 +679,9 @@
       "later": "Wenn Zeit ist"
     },
     "urgencyHint": {
-      "today": "Ausfälle, schwere Sicherheitslücken und Fehler",
-      "soon": "Warnungen und kleinere Sicherheitslücken",
-      "later": "Routine-Updates und Optimierung"
+      "today": "Shop nicht erreichbar, Besucher oder Daten in Gefahr",
+      "soon": "Veraltete Versionen und Dinge, die nicht richtig laufen",
+      "later": "Verbesserungen, nichts ist kaputt"
     },
     "showMore": "{count} weitere anzeigen",
     "moreAdvisories": "und {count} weitere",
@@ -695,10 +695,13 @@
       "shopwareUpgrade": "Von Shopware {line} auf eine neuere Version wechseln",
       "securityPluginInstall": "Shopware Security Plugin {version} oder neuer für Shopware {subject} installieren und aktivieren",
       "securityPluginUpdate": "Shopware Security Plugin für Shopware {subject} auf {version} oder neuer aktualisieren",
-      "packageUpdate": "{subject} aktualisieren",
+      "packageUpdate": "Bibliothek {subject} aktualisieren",
       "tasks": "Überfällige geplante Aufgaben wieder zum Laufen bringen",
       "accounts": "Kontoänderungen prüfen",
-      "extensionUpdates": "{count} Erweiterung aktualisieren | {count} Erweiterungen aktualisieren"
+      "extensionUpdates": "{count} Erweiterung aktualisieren | {count} Erweiterungen aktualisieren",
+      "packageUpdateTo": "Bibliothek {subject} auf {version} oder neuer aktualisieren",
+      "runtimeUpdateTo": "{subject} auf {version} oder neuer aktualisieren",
+      "runtimeUpdate": "{subject} aktualisieren"
     },
     "taskHelp": {
       "outage": "Die Erreichbarkeitsprüfung des Shops schlägt mehrmals hintereinander fehl.",
@@ -706,42 +709,10 @@
       "shopwareUpgrade": "Shopmon kennt keine {line}-Version, die diese Lücken schließt. In den Meldungen steht, welche Versionen betroffen sind.",
       "securityPluginInstall": "Das Plugin schließt diese Lücken ohne Shopware-Update.",
       "securityPluginUpdate": "Das Plugin schließt diese Lücken ohne Shopware-Update.",
-      "packageUpdate": "Dieses Composer-Paket ist in einer verwundbaren Version installiert. Die korrigierten Versionen stehen in der Meldung.",
-      "tasks": "Prüfe, ob der Runner für geplante Aufgaben und die Queue-Worker auf dem Server laufen.",
-      "accounts": "Bestätige, dass neue Konten und geänderte Rechte gewollt sind."
-    },
-    "checkAction": {
-      "env": {
-        "invalid": "Umgebung auf production stellen"
-      },
-      "worker": {
-        "enabled": "Admin-Worker abschalten und CLI-Worker nutzen"
-      },
-      "https": {
-        "certificateExpiring": "HTTPS-Zertifikat erneuern",
-        "postQuantumUnsupported": "Post-Quantum-HTTPS aktivieren"
-      },
-      "installer": {
-        "exposed": "Shopware-Web-Installer löschen"
-      },
-      "aibots": {
-        "blocked": "KI-Crawler zum Shop durchlassen"
-      },
-      "frosh": {
-        "phpOutdated": "PHP aktualisieren",
-        "mysqlOutdated": "Datenbankserver aktualisieren",
-        "opcacheDisabled": "OPcache aktivieren",
-        "opcacheNoJit": "OPcache-JIT aktivieren",
-        "publicFilesystemWarning": "Öffentliche Dateien von der lokalen Platte auslagern",
-        "privateFilesystemWarning": "Private Dateien von der lokalen Platte auslagern",
-        "queueConnectionWarning": "Echte Message Queue verwenden",
-        "sessionConnectionWarning": "Sessions aus dem Dateisystem auslagern",
-        "mailerWarning": "Mailer einrichten",
-        "incrementWarning": "Increment-Speicher umstellen",
-        "numberRangeWarning": "Nummernkreis-Speicher umstellen",
-        "lockWarning": "Lock-Speicher umstellen",
-        "cacheWarning": "Cache aus dem Dateisystem auslagern"
-      }
+      "packageUpdate": "Shopware oder eine Erweiterung nutzt diese Bibliothek. Führe diesen Befehl im Projektordner des Shops aus. Lehnt Composer ab, aktualisiere Shopware oder die Erweiterung, die die alte Version braucht.",
+      "tasks": "Diese Aufgaben liefen nicht, als sie sollten, zum Beispiel Aufräumen, Produktexporte oder Suchindexierung. Prüfe, ob der Runner für geplante Aufgaben und die Queue-Worker auf dem Server laufen.",
+      "accounts": "Konten wurden angelegt oder ihre Rechte geändert. Bestätige, dass das du oder dein Team warst.",
+      "runtimeUpdate": "Die Version auf dem Server hat bekannte Sicherheitslücken. Aktualisiere sie auf dem Server oder beim Hoster. Bleibst du bei derselben Versionsreihe, zum Beispiel 8.3, vermeidest du Überraschungen. Linux-Distributionen schließen Lücken manchmal, ohne die Versionsnummer zu erhöhen."
     },
     "expires": "Läuft ab am {date}",
     "setup": {
@@ -763,7 +734,158 @@
       "unfinished": "{name} ist verbunden. Schalten Sie Meldungen ein, um von Problemen zu erfahren.",
       "continue": "Einrichtung fortsetzen",
       "dismiss": "Nicht jetzt"
-    }
+    },
+    "action": {
+      "productionMode": {
+        "title": "Shop in den Produktionsmodus schalten",
+        "help": "APP_ENV steht nicht auf „prod“. Der Shop läuft dann langsamer und kann Besuchern interne Fehler zeigen. Setze APP_ENV=prod in der Datei .env.local und leere den Cache."
+      },
+      "adminWorker": {
+        "title": "Admin-Worker durch einen Kommandozeilen-Worker ersetzen",
+        "help": "Hintergrundaufgaben laufen nur, solange jemand die Administration geöffnet hat. Starte „bin/console messenger:consume“ auf dem Server und schalte den Admin-Worker in der Shopware-Konfiguration ab."
+      },
+      "webInstaller": {
+        "title": "Shopware-Web-Installer löschen",
+        "help": "Die Installer-Datei liegt noch im public-Verzeichnis. Wer sie öffnet, kann eine Installation oder ein Update starten. Lösche dort shopware-installer.phar.php."
+      },
+      "certificate": {
+        "title": "HTTPS-Zertifikat erneuern",
+        "help": "Nach dem Ablauf zeigen Browser eine Warnung statt des Shops. Erneuere es auf dem Webserver oder CDN und prüfe, warum die automatische Erneuerung nicht lief."
+      },
+      "postQuantum": {
+        "title": "Post-Quanten-HTTPS aktivieren",
+        "help": "Aufgezeichneter Datenverkehr könnte von künftigen Quantencomputern entschlüsselt werden. Aktiviere TLS 1.3 mit einer ML-KEM-Gruppe auf dem Webserver oder CDN."
+      },
+      "aiBots": {
+        "title": "KI-Assistenten zum Shop durchlassen",
+        "help": "Der Hoster oder eine Firewall blockiert KI-Crawler, also kann der Shop nicht in KI-Suchen oder Einkaufsantworten erscheinen. Bitte den Hoster, sie zuzulassen, oder ignoriere die Prüfung, wenn die Sperre gewollt ist."
+      },
+      "phpVersion": {
+        "title": "PHP aktualisieren",
+        "help": "Der Shop läuft mit einer älteren PHP-Version, als FroshTools verlangt. Prüfe vor dem Umstellen beim Hoster, ob alle Erweiterungen die neue Version unterstützen."
+      },
+      "databaseVersion": {
+        "title": "Datenbankserver aktualisieren",
+        "help": "Die MySQL- oder MariaDB-Version ist älter, als FroshTools verlangt. Lege zuerst ein Backup an und aktualisiere sie dann auf dem Server oder beim Hoster."
+      },
+      "webProfiler": {
+        "title": "Symfony-Profiler abschalten",
+        "help": "Der Profiler ist in diesem Shop aktiv und zeigt interne Daten wie Konfiguration und Datenbankabfragen. Entferne das WebProfilerBundle oder setze APP_ENV=prod."
+      },
+      "kernelDebug": {
+        "title": "Debug-Modus abschalten",
+        "help": "Der Debug-Modus zeigt interne Details auf Fehlerseiten und bremst den Shop. Setze APP_DEBUG=0 in der Datei .env.local und leere den Cache."
+      },
+      "htmlSanitizer": {
+        "title": "HTML-Sanitizer wieder einschalten",
+        "help": "Ohne ihn gelangt schädlicher Code aus Texten wie Produktbeschreibungen zu den Besuchern. Entferne die Einstellung, die ihn abschaltet, aus der Shopware-Konfiguration."
+      },
+      "shopwareSupport": {
+        "title": "Umstieg auf eine neuere Shopware-Version planen",
+        "help": "Für diese Shopware-Version gibt es keine Sicherheitsupdates mehr oder bald nicht mehr."
+      },
+      "phpSettings": {
+        "title": "PHP-Einstellungen anpassen",
+        "help": "Zu niedrige Limits lassen große Aufgaben wie Importe scheitern, die übrigen Werte machen jeden Aufruf etwas langsamer. Ändere sie in der php.ini oder in den PHP-Einstellungen beim Hoster."
+      },
+      "databaseSettings": {
+        "title": "Datenbank-Einstellungen anpassen",
+        "help": "Shopware erwartet diese MySQL- oder MariaDB-Werte. Ändere sie in der Konfiguration des Datenbankservers."
+      },
+      "opcache": {
+        "title": "OPcache aktivieren",
+        "help": "Ohne OPcache übersetzt PHP bei jedem Aufruf alle Dateien neu, das macht den Shop deutlich langsamer. Aktiviere ihn in der php.ini oder beim Hoster."
+      },
+      "queueBacklog": {
+        "title": "Message Queue wieder in Gang bringen",
+        "help": "Aufgaben wie E-Mails, Indexierung und Importe warten zu lange. Prüfe, ob die Worker laufen, und starte mehr davon, wenn sie nicht hinterherkommen."
+      },
+      "symfonyScheduler": {
+        "title": "Symfony-Scheduler wieder zum Laufen bringen",
+        "help": "Über den Symfony-Scheduler geplante Aufgaben werden nicht abgeholt. Starte auf dem Server einen Worker für seine Transporte."
+      },
+      "systemTime": {
+        "title": "Uhr des Servers richtig stellen",
+        "help": "Die Uhr geht falsch, das kann Anmeldungen und Zahlungsanfragen stören. Aktiviere die Zeitsynchronisierung (NTP) auf dem Server."
+      },
+      "autoloaders": {
+        "title": "Doppelte Composer-Bibliotheken entfernen",
+        "help": "Eine Erweiterung bringt ein eigenes vendor-Verzeichnis mit, dadurch kann eine Bibliothek in zwei Versionen geladen werden. Wende dich an den Hersteller der Erweiterung."
+      },
+      "composerConflicts": {
+        "title": "Shopwares Konfliktliste in die composer.json aufnehmen",
+        "help": "Sie verhindert, dass Composer Bibliotheksversionen installiert, die Shopware bekanntermaßen stören."
+      },
+      "databaseTimeZones": {
+        "title": "Zeitzonen in die Datenbank laden",
+        "help": "Ohne sie kann die Datenbank Zeiten nicht zwischen Zeitzonen umrechnen. Lade sie einmalig mit mysql_tzinfo_to_sql."
+      },
+      "httpCache": {
+        "title": "HTTP-Cache aktivieren",
+        "help": "Ohne ihn baut Shopware jede Seite für jeden Besucher neu auf. Setze SHOPWARE_HTTP_CACHE_ENABLED=1 in der Datei .env.local."
+      },
+      "syncQueue": {
+        "title": "Echte Message Queue einrichten",
+        "help": "Hintergrundaufgaben laufen, während der Besucher auf die Seite wartet. Setze MESSENGER_TRANSPORT_DSN auf Redis oder RabbitMQ."
+      },
+      "databaseQueue": {
+        "title": "Message Queue aus der Datenbank auslagern",
+        "help": "Mehrere Worker bremsen sich gegenseitig, wenn die Queue in der Datenbank liegt. Redis oder RabbitMQ können das besser. Bei einem Worker und wenigen Aufgaben hat das Zeit."
+      },
+      "incrementStorage": {
+        "title": "Zähler aus der Datenbank auslagern",
+        "help": "Shopware schreibt interne Zähler in die Datenbank, das kostet in stark besuchten Shops Zeit. Nutze Redis als Increment-Speicher."
+      },
+      "lockStore": {
+        "title": "Sperren nach Redis auslagern",
+        "help": "Sperren gelten nur auf einem Server. Bei mehreren Servern kann dieselbe Aufgabe dann doppelt laufen. Bei einem einzelnen Server hat das Zeit."
+      },
+      "redisTagAware": {
+        "title": "Tag-fähigen Redis-Adapter für den HTTP-Cache nutzen",
+        "help": "Er leert zwischengespeicherte Seiten effizienter. Stelle den Adapter von cache.http auf cache.adapter.redis_tag_aware."
+      },
+      "cacheId": {
+        "title": "Feste Cache-ID setzen",
+        "help": "Der Ort des Caches kann sich bei Erweiterungs-Updates ändern, und der Shop startet dann mit leerem Cache. Setze SHOPWARE_CACHE_ID in der Datei .env.local."
+      },
+      "appUrlCheck": {
+        "title": "Prüfung der eigenen Shop-Adresse abschalten",
+        "help": "Die Administration ruft zum Test die eigene Adresse des Shops auf. Stimmt die Adresse, sparst du die Anfrage mit APP_URL_CHECK_DISABLED=1."
+      },
+      "mailVariables": {
+        "title": "Mail-Variablen nicht bei jeder E-Mail aktualisieren",
+        "help": "Shopware schreibt bei jeder gesendeten E-Mail in die Datenbank. Setze shopware.mail.update_mail_variables_on_send auf false."
+      },
+      "mailQueue": {
+        "title": "E-Mails über die Message Queue versenden",
+        "help": "Kunden warten beim Bestellen, bis der Mailserver antwortet. Lass Shopware E-Mails stattdessen an die Queue übergeben."
+      },
+      "businessLog": {
+        "title": "Weniger Geschäftsereignisse protokollieren",
+        "help": "Shopware protokolliert jedes Ereignis wie Bestellungen und Anmeldungen in der Datenbank. Setze die Stufe von business_event_handler_buffer auf warning."
+      },
+      "ionCube": {
+        "title": "ionCube Loader abschalten",
+        "help": "Er bremst PHP. Behalte ihn nur, wenn eine Erweiterung mit ionCube verschlüsselt ist."
+      },
+      "sessionVariables": {
+        "title": "Datenbank-Variablen nicht bei jeder Verbindung setzen",
+        "help": "Das kostet pro Aufruf eine zusätzliche Abfrage. Setze die Werte auf dem Datenbankserver und danach SQL_SET_DEFAULT_SESSION_VARIABLES=0."
+      },
+      "uptimeBlocked": {
+        "title": "Erreichbarkeitsprüfungen von Shopmon durchlassen",
+        "help": "Eine Firewall, ein Bot-Schutz oder ein Passwortschutz weist sie ab, daher erkennt Shopmon keine Ausfälle. In den Prüfungen des Shops steht, welche Anfragen du erlauben musst."
+      }
+    },
+    "valueNow": "{current}, sollte {recommended} sein",
+    "valueCurrent": "{current}",
+    "valueNotSet": "nicht gesetzt",
+    "atLeast": "mindestens {value}",
+    "atMost": "höchstens {value}",
+    "installed": "{version} installiert",
+    "updatesEnd": "Sicherheitsupdates enden am {date}",
+    "affectedShops": "Betroffene Shops",
+    "advisories": "Sicherheitslücken"
   },
   "settings": {
     "emailConfirmationFailed": "Ihre E-Mail-Adresse wurde aktualisiert und Sie wurden abgemeldet. Die Bestätigungs-E-Mail konnte nicht gesendet werden. Versuchen Sie es auf der Anmeldeseite über „Bestätigungs-E-Mail erneut senden“ erneut.",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/friendsofshopware/shopmon/api/internal/api"
@@ -60,12 +61,12 @@ func TestGetAccountDashboard(t *testing.T) {
 	}
 
 	// Same problem with a different current value: one group.
-	check(envA, "frosh.phpOutdated", "yellow", "check.frosh.phpOutdated", `{"current":"8.1","recommended":"8.4"}`)
-	check(envB, "frosh.phpOutdated", "yellow", "check.frosh.phpOutdated", `{"current":"8.2","recommended":"8.4"}`)
+	check(envA, "frosh.PHP Version", "yellow", "check.frosh.PHP Version", `{"current":"8.1","recommended":"8.4"}`)
+	check(envB, "frosh.PHP Version", "yellow", "check.frosh.PHP Version", `{"current":"8.2","recommended":"8.4"}`)
 	// Overdue tasks are one group, whatever their names.
 	check(envA, "task.one", "yellow", "check.task.overdue", `{"name":"one"}`)
 	check(envA, "task.two", "yellow", "check.task.overdue", `{"name":"two"}`)
-	check(envB, "installer.web", "red", "check.installer.exposed", `{"file":"x"}`)
+	check(envB, "installer.web_installer", "red", "check.installer.exposed", `{"file":"x"}`)
 	// Not shown: ignored, passing, staging, another organization.
 	check(envB, "admin.worker", "yellow", "check.worker.enabled", `{}`)
 	exec(`UPDATE environment SET ignores = '["admin.worker"]' WHERE id = $1`, envB)
@@ -107,14 +108,14 @@ func TestGetAccountDashboard(t *testing.T) {
 	dashboard := getDashboard(t, env, token)
 	got := make([]summary, len(dashboard.Tasks))
 	for i, task := range dashboard.Tasks {
-		got[i] = summary{task.Urgency, task.Kind, task.Subject + task.CheckId, task.EnvironmentIds}
+		got[i] = summary{task.Urgency, task.Kind, task.Subject + task.Action, environmentsOf(task)}
 	}
 	assert.Equal(t, []summary{
 		{"today", "outage", "", []int{envB}},
 		{"today", "connection", "", []int{envA}},
 		{"today", "shopwareUpdate", "6.6", []int{envA, envB}},
-		{"today", "check", "installer.web", []int{envB}},
-		{"soon", "check", "frosh.phpOutdated", []int{envA, envB}},
+		{"today", "check", "webInstaller", []int{envB}},
+		{"soon", "check", "phpVersion", []int{envA, envB}},
 		{"soon", "tasks", "", []int{envA}},
 		{"later", "extensionUpdates", "", []int{envA, envB}},
 	}, got)
@@ -124,8 +125,8 @@ func TestGetAccountDashboard(t *testing.T) {
 	assert.Equal(t, "6.6.10.18", *update.TargetVersion)
 	require.Len(t, update.Advisories, 2)
 	assert.Equal(t, "CVE-2", update.Advisories[0].Id, "worst first")
-	assert.Empty(t, dashboard.Tasks[4].Params)
-	assert.Equal(t, []string{"Outdated"}, dashboard.Tasks[6].Extensions)
+	assert.Equal(t, api.DashboardTaskDetail{EnvironmentId: envA, Current: "8.1", Recommended: "8.4"}, dashboard.Tasks[4].Details[0])
+	assert.Equal(t, api.DashboardTaskDetail{EnvironmentId: envA, Name: "Outdated", Current: "1.9.0", Recommended: "1.10.0"}, dashboard.Tasks[6].Details[0])
 }
 
 func TestGetAccountDashboard_Empty(t *testing.T) {
@@ -136,4 +137,14 @@ func TestGetAccountDashboard_Empty(t *testing.T) {
 	dashboard := getDashboard(t, env, token)
 	assert.Empty(t, dashboard.Tasks)
 	assert.NotNil(t, dashboard.Tasks)
+}
+
+func environmentsOf(task api.DashboardTask) []int {
+	var ids []int
+	for _, detail := range task.Details {
+		if !slices.Contains(ids, detail.EnvironmentId) {
+			ids = append(ids, detail.EnvironmentId)
+		}
+	}
+	return ids
 }

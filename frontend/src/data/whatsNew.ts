@@ -69,11 +69,11 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
     content: {
       en: {
         title: "See what to fix today",
-        text: "The dashboard now lists what to do across all your shops, most urgent first. Owners and admins can also add dashboards of their own, for example one per customer.",
+        text: "The dashboard now lists what to do across all your shops, most urgent first. Open an item to see why it matters and how to fix it. Owners and admins can also add dashboards of their own, for example one per customer.",
       },
       de: {
         title: "Sehen, was heute zu tun ist",
-        text: "Das Dashboard listet jetzt auf, was in allen Shops zu tun ist, das Dringendste zuerst. Inhaber und Admins können außerdem eigene Dashboards anlegen, zum Beispiel eins pro Kunde.",
+        text: "Das Dashboard listet jetzt auf, was in allen Shops zu tun ist, das Dringendste zuerst. Öffnen Sie einen Eintrag, um zu sehen, warum er wichtig ist und wie Sie ihn beheben. Inhaber und Admins können außerdem eigene Dashboards anlegen, zum Beispiel eins pro Kunde.",
       },
     },
   },

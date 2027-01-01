@@ -21,12 +21,16 @@ SELECT e.id AS environment_id,
        COALESCE(c.params->>'package', '')::text AS package_name,
        COALESCE(c.params->>'securityPluginFixVersion', '')::text AS plugin_fix_version,
        e.shopware_version,
+       COALESCE(c.params->>'installedVersion', '')::text AS installed_version,
+       COALESCE(c.params->>'securityPluginVersion', '')::text AS plugin_version,
+       COALESCE(p.affected_versions, '')::text AS affected_versions,
        COALESCE(a.first_patched_versions, '{}')::jsonb AS first_patched_versions
 FROM shop s
 JOIN member m ON m.organization_id = s.organization_id
 JOIN environment e ON e.id = s.default_environment_id
 JOIN environment_check c ON c.environment_id = e.id
 LEFT JOIN composer_advisory a ON a.advisory_id = c.params->>'id'
+LEFT JOIN composer_advisory_package p ON p.advisory_id = a.advisory_id AND p.package_name = c.params->>'package'
 WHERE m.user_id = $1 AND s.organization_id = $2
   AND ($3::text IS NULL OR EXISTS (
     SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = s.organization_id
@@ -62,6 +66,9 @@ type ListDashboardAdvisoriesRow struct {
 	PackageName          string          `json:"package_name"`
 	PluginFixVersion     string          `json:"plugin_fix_version"`
 	ShopwareVersion      string          `json:"shopware_version"`
+	InstalledVersion     string          `json:"installed_version"`
+	PluginVersion        string          `json:"plugin_version"`
+	AffectedVersions     string          `json:"affected_versions"`
 	FirstPatchedVersions json.RawMessage `json:"first_patched_versions"`
 }
 
@@ -87,6 +94,9 @@ func (q *Queries) ListDashboardAdvisories(ctx context.Context, arg ListDashboard
 			&i.PackageName,
 			&i.PluginFixVersion,
 			&i.ShopwareVersion,
+			&i.InstalledVersion,
+			&i.PluginVersion,
+			&i.AffectedVersions,
 			&i.FirstPatchedVersions,
 		); err != nil {
 			return nil, err
@@ -101,41 +111,21 @@ func (q *Queries) ListDashboardAdvisories(ctx context.Context, arg ListDashboard
 
 const listDashboardChecks = `-- name: ListDashboardChecks :many
 
-WITH open_check AS (
-  SELECT c.environment_id, c.level, c.message, c.message_key,
-         (CASE WHEN c.check_id LIKE 'task.%' THEN 'tasks'
-               WHEN c.check_id LIKE 'account.%' THEN 'accounts'
-               ELSE 'check' END)::text AS kind,
-         c.check_id,
-         c.params - 'current' - 'recommended' AS params
-  FROM shop s
-  JOIN member m ON m.organization_id = s.organization_id
-  JOIN environment e ON e.id = s.default_environment_id
-  JOIN environment_check c ON c.environment_id = e.id
-  WHERE m.user_id = $1 AND s.organization_id = $2
+SELECT c.environment_id, c.check_id, (c.level = 'red')::bool AS is_red, c.message,
+       COALESCE(c.message_key, '')::text AS message_key, c.params
+FROM shop s
+JOIN member m ON m.organization_id = s.organization_id
+JOIN environment e ON e.id = s.default_environment_id
+JOIN environment_check c ON c.environment_id = e.id
+WHERE m.user_id = $1 AND s.organization_id = $2
   AND ($3::text IS NULL OR EXISTS (
     SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = s.organization_id
       AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
-    AND c.level IN ('red', 'yellow')
-    AND c.check_id NOT LIKE 'security.%'
-    AND c.check_id <> 'uptime.down'
-    AND NOT jsonb_exists(e.ignores, c.check_id)
-), grouped AS (
-  SELECT environment_id, level, message, kind,
-         (CASE WHEN kind = 'check' THEN check_id ELSE '' END)::text AS check_id,
-         (CASE WHEN kind = 'check' THEN COALESCE(message_key, '') ELSE '' END)::text AS message_key,
-         (CASE WHEN kind = 'check' THEN params ELSE '{}'::jsonb END)::jsonb AS params,
-         -- Without a key the rendered text is all there is to tell checks apart.
-         CASE WHEN kind = 'check' AND message_key IS NULL THEN message END AS plain_message
-  FROM open_check
-)
-SELECT kind, check_id, message_key, params,
-       MIN(message)::text AS message,
-       BOOL_OR(level = 'red')::bool AS is_red,
-       ARRAY_AGG(DISTINCT environment_id ORDER BY environment_id)::int[] AS environment_ids
-FROM grouped
-GROUP BY kind, check_id, message_key, params, plain_message
-ORDER BY is_red DESC, COUNT(DISTINCT environment_id) DESC, kind, check_id, params::text
+  AND c.level IN ('red', 'yellow')
+  AND c.check_id NOT LIKE 'security.%'
+  AND c.check_id <> 'uptime.down'
+  AND NOT jsonb_exists(e.ignores, c.check_id)
+ORDER BY c.environment_id, c.check_id
 `
 
 type ListDashboardChecksParams struct {
@@ -145,24 +135,20 @@ type ListDashboardChecksParams struct {
 }
 
 type ListDashboardChecksRow struct {
-	Kind           string          `json:"kind"`
-	CheckID        string          `json:"check_id"`
-	MessageKey     string          `json:"message_key"`
-	Params         json.RawMessage `json:"params"`
-	Message        string          `json:"message"`
-	IsRed          bool            `json:"is_red"`
-	EnvironmentIds []int32         `json:"environment_ids"`
+	EnvironmentID int32           `json:"environment_id"`
+	CheckID       string          `json:"check_id"`
+	IsRed         bool            `json:"is_red"`
+	Message       string          `json:"message"`
+	MessageKey    string          `json:"message_key"`
+	Params        json.RawMessage `json:"params"`
 }
 
 // Dashboard widgets. All of them look at each shop's default environment only,
 // so a broken staging environment does not turn the dashboard red. The member
 // join scopes every query to an organization the user belongs to. A dashboard_id
 // narrows them to the shops of that saved dashboard.
-// Open checks grouped across shops, most severe and most common first.
-// Security advisories are left out: ListDashboardAdvisories turns them into updates, and
-// ListDashboardOutages covers downtime. Overdue
-// tasks and account findings carry per-shop ids, so each kind is one group.
-// The current/recommended values differ per shop and would split a group.
+// Open checks per shop. Security advisories are left out: ListDashboardAdvisories
+// turns them into updates, and ListDashboardOutages covers downtime.
 func (q *Queries) ListDashboardChecks(ctx context.Context, arg ListDashboardChecksParams) ([]ListDashboardChecksRow, error) {
 	rows, err := q.db.Query(ctx, listDashboardChecks, arg.UserID, arg.OrganizationID, arg.DashboardID)
 	if err != nil {
@@ -173,13 +159,12 @@ func (q *Queries) ListDashboardChecks(ctx context.Context, arg ListDashboardChec
 	for rows.Next() {
 		var i ListDashboardChecksRow
 		if err := rows.Scan(
-			&i.Kind,
+			&i.EnvironmentID,
 			&i.CheckID,
+			&i.IsRed,
+			&i.Message,
 			&i.MessageKey,
 			&i.Params,
-			&i.Message,
-			&i.IsRed,
-			&i.EnvironmentIds,
 		); err != nil {
 			return nil, err
 		}

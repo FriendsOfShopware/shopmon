@@ -24,6 +24,7 @@ const (
 	taskPluginInstall    = "securityPluginInstall"
 	taskPluginUpdate     = "securityPluginUpdate"
 	taskPackageUpdate    = "packageUpdate"
+	taskRuntimeUpdate    = "runtimeUpdate"
 	taskExtensionUpdates = "extensionUpdates"
 )
 
@@ -74,14 +75,12 @@ func (s *Service) Dashboard(ctx context.Context, userID string, activeOrgID, das
 		return result, err
 	}
 	result.Tasks = append(result.Tasks, updates...)
-	for _, row := range checks {
-		task, err := checkTask(row)
-		if err != nil {
-			return result, err
-		}
-		result.Tasks = append(result.Tasks, task)
+	actions, err := checkTasks(checks)
+	if err != nil {
+		return result, err
 	}
-	if task := extensionTask(extensions); len(task.Extensions) > 0 {
+	result.Tasks = append(result.Tasks, actions...)
+	if task := extensionTask(extensions); len(task.Details) > 0 {
 		result.Tasks = append(result.Tasks, task)
 	}
 	slices.SortStableFunc(result.Tasks, compareTasks)
@@ -91,7 +90,7 @@ func (s *Service) Dashboard(ctx context.Context, userID string, activeOrgID, das
 func newTask(kind, urgency string) api.DashboardTask {
 	return api.DashboardTask{
 		Kind: kind, Urgency: urgency,
-		Advisories: []api.DashboardAdvisory{}, EnvironmentIds: []int{}, Extensions: []string{}, Params: map[string]any{},
+		Advisories: []api.DashboardAdvisory{}, Details: []api.DashboardTaskDetail{}, Params: map[string]any{},
 	}
 }
 
@@ -100,9 +99,17 @@ func compareTasks(a, b api.DashboardTask) int {
 		cmp.Compare(rank(urgencyOrder, a.Urgency), rank(urgencyOrder, b.Urgency)),
 		cmp.Compare(rank(kindOrder, a.Kind), rank(kindOrder, b.Kind)),
 		cmp.Compare(worstSeverity(a.Advisories), worstSeverity(b.Advisories)),
-		cmp.Compare(len(b.EnvironmentIds), len(a.EnvironmentIds)),
-		cmp.Compare(a.Subject, b.Subject),
+		cmp.Compare(shopCount(b), shopCount(a)),
+		cmp.Compare(a.Subject+a.Action, b.Subject+b.Action),
 	)
+}
+
+func shopCount(task api.DashboardTask) int {
+	shops := make(map[int]struct{})
+	for _, detail := range task.Details {
+		shops[detail.EnvironmentId] = struct{}{}
+	}
+	return len(shops)
 }
 
 // rank is the position of value in order, after the end for an unknown one.
@@ -127,17 +134,17 @@ func outageTasks(rows []queries.ListDashboardOutagesRow) []api.DashboardTask {
 	unread := newTask(taskConnection, urgencyToday)
 	for _, row := range rows {
 		if !row.IsDown {
-			unread.EnvironmentIds = append(unread.EnvironmentIds, int(row.EnvironmentID))
+			addDetail(&unread, api.DashboardTaskDetail{EnvironmentId: int(row.EnvironmentID)})
 			continue
 		}
-		down.EnvironmentIds = append(down.EnvironmentIds, int(row.EnvironmentID))
+		addDetail(&down, api.DashboardTaskDetail{EnvironmentId: int(row.EnvironmentID)})
 		if row.StartedAt.Valid && (down.Since == nil || row.StartedAt.Time.Before(*down.Since)) {
 			since := row.StartedAt.Time
 			down.Since = &since
 		}
 	}
 	return slices.DeleteFunc([]api.DashboardTask{down, unread}, func(task api.DashboardTask) bool {
-		return len(task.EnvironmentIds) == 0
+		return len(task.Details) == 0
 	})
 }
 
@@ -146,27 +153,35 @@ func outageTasks(rows []queries.ListDashboardOutagesRow) []api.DashboardTask {
 // release lines need different versions and stay apart.
 func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask, error) {
 	type key struct {
-		kind, subject string
-		known         bool
+		kind, subject, line string
+		known               bool
 	}
 	groups := make(map[key]*api.DashboardTask)
+	packages := make(map[key]packageVersions)
 	var order []key
 	for _, row := range rows {
 		k := key{}
-		target := ""
+		target, installed := "", row.ShopwareVersion
 		switch {
 		case row.PackageName != "":
 			k.kind, k.subject = taskPackageUpdate, row.PackageName
+			// Shops on another major version need another release.
+			installed = row.InstalledVersion
+			k.line, _, _ = strings.Cut(strings.TrimPrefix(installed, "v"), ".")
+			// Advisories also cover what the server runs, which Composer can't update.
+			if name := runtimes[row.PackageName]; name != "" {
+				k.kind, k.subject, k.line = taskRuntimeUpdate, name, releaseLine(installed)
+			}
 		case strings.Contains(row.MessageKey, "advisoryPluginOutdated"), strings.Contains(row.MessageKey, "advisoryInstallPlugin"):
 			k.kind = taskPluginInstall
 			if strings.Contains(row.MessageKey, "advisoryPluginOutdated") {
 				k.kind = taskPluginUpdate
 			}
-			target = row.PluginFixVersion
+			target, installed = row.PluginFixVersion, row.PluginVersion
 			// Each line has its own plugin branch, whose fixes the others lack.
-			k.subject = shopwareLine(row.ShopwareVersion)
+			k.subject = releaseLine(row.ShopwareVersion)
 		default:
-			k.kind, k.subject = taskShopwareUpdate, shopwareLine(row.ShopwareVersion)
+			k.kind, k.subject = taskShopwareUpdate, releaseLine(row.ShopwareVersion)
 			var patched map[string]string
 			if err := json.Unmarshal(row.FirstPatchedVersions, &patched); err != nil {
 				return nil, fmt.Errorf("decode patched versions of %s: %w", row.AdvisoryID, err)
@@ -176,6 +191,16 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 			if target != "" && version.Compare(row.ShopwareVersion, target) >= 0 {
 				target = ""
 			}
+		}
+		// A package has one row, which names a version only if that closes all
+		// of its advisories in every shop.
+		if row.PackageName != "" {
+			versions := packages[k]
+			versions.affected = append(versions.affected, row.AffectedVersions)
+			if versions.installed == "" || version.Compare(installed, versions.installed) > 0 {
+				versions.installed = installed
+			}
+			packages[k] = versions
 		}
 		k.known = target != ""
 
@@ -187,13 +212,10 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 			groups[k] = task
 			order = append(order, k)
 		}
-		if k.known && (task.TargetVersion == nil || version.Compare(target, *task.TargetVersion) > 0) {
+		if target != "" && (task.TargetVersion == nil || version.Compare(target, *task.TargetVersion) > 0) {
 			task.TargetVersion = &target
 		}
-		// Rows arrive ordered by environment.
-		if id := int(row.EnvironmentID); len(task.EnvironmentIds) == 0 || task.EnvironmentIds[len(task.EnvironmentIds)-1] != id {
-			task.EnvironmentIds = append(task.EnvironmentIds, id)
-		}
+		addDetail(task, api.DashboardTaskDetail{EnvironmentId: int(row.EnvironmentID), Current: installed})
 		if !slices.ContainsFunc(task.Advisories, func(a api.DashboardAdvisory) bool { return a.Id == row.AdvisoryID }) {
 			task.Advisories = append(task.Advisories, api.DashboardAdvisory{Id: row.AdvisoryID, Title: row.Title, Severity: row.Severity})
 		}
@@ -205,6 +227,13 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 	tasks := make([]api.DashboardTask, 0, len(order))
 	for _, k := range order {
 		task := groups[k]
+		if versions, ok := packages[k]; ok {
+			// Same lines as the group: 8.3 for PHP, 4 for a library.
+			lineParts := strings.Count(k.line, ".") + 1
+			if target := version.FirstFixed(versions.installed, versions.affected, lineParts); target != "" {
+				task.TargetVersion = &target
+			}
+		}
 		slices.SortStableFunc(task.Advisories, func(a, b api.DashboardAdvisory) int {
 			return cmp.Compare(rank(severities, a.Severity), rank(severities, b.Severity))
 		})
@@ -213,8 +242,17 @@ func updateTasks(rows []queries.ListDashboardAdvisoriesRow) ([]api.DashboardTask
 	return tasks, nil
 }
 
-// shopwareLine returns the release line of a version: "6.7" for "6.7.8.0".
-func shopwareLine(shopwareVersion string) string {
+// runtimes are the advisory packages that are not Composer packages.
+var runtimes = map[string]string{"php": "PHP", "mysql": "MySQL", "mariadb": "MariaDB"}
+
+// packageVersions holds the newest installed version and the ranges to leave.
+type packageVersions struct {
+	installed string
+	affected  []string
+}
+
+// releaseLine returns the release line of a version: "6.7" for "6.7.8.0".
+func releaseLine(shopwareVersion string) string {
 	parts := strings.SplitN(shopwareVersion, ".", 3)
 	if len(parts) < 2 {
 		return shopwareVersion
@@ -222,48 +260,14 @@ func shopwareLine(shopwareVersion string) string {
 	return parts[0] + "." + parts[1]
 }
 
-func checkTask(row queries.ListDashboardChecksRow) (api.DashboardTask, error) {
-	task := newTask(row.Kind, checkUrgency(row.CheckID, row.IsRed))
-	task.CheckId = row.CheckID
-	task.Message = row.Message
-	for _, id := range row.EnvironmentIds {
-		task.EnvironmentIds = append(task.EnvironmentIds, int(id))
-	}
-	if row.MessageKey != "" {
-		task.MessageKey = &row.MessageKey
-	}
-	if err := json.Unmarshal(row.Params, &task.Params); err != nil {
-		return task, fmt.Errorf("decode check %s params: %w", row.CheckID, err)
-	}
-	return task, nil
-}
-
-func checkUrgency(checkID string, isRed bool) string {
-	switch {
-	case isRed, checkID == "https.certificate_expiry":
-		return urgencyToday
-	case checkID == "frosh.phpOutdated", checkID == "frosh.mysqlOutdated", checkID == "frosh.mailerWarning":
-		return urgencySoon
-	case strings.HasPrefix(checkID, "frosh."), strings.HasPrefix(checkID, "aibots."), checkID == "https.post_quantum":
-		// Tuning advice: nothing is broken or about to break.
-		return urgencyLater
-	default:
-		return urgencySoon
-	}
-}
-
-// extensionTask expects the rows ordered by environment.
 func extensionTask(rows []queries.ListDashboardExtensionVersionsRow) api.DashboardTask {
 	task := newTask(taskExtensionUpdates, urgencyLater)
 	for _, row := range rows {
-		if !version.IsNewer(row.Version, row.LatestVersion) {
-			continue
+		if version.IsNewer(row.Version, row.LatestVersion) {
+			addDetail(&task, api.DashboardTaskDetail{
+				EnvironmentId: int(row.EnvironmentID), Name: row.Name, Current: row.Version, Recommended: row.LatestVersion,
+			})
 		}
-		task.Extensions = append(task.Extensions, row.Name)
-		task.EnvironmentIds = append(task.EnvironmentIds, int(row.EnvironmentID))
 	}
-	slices.Sort(task.Extensions)
-	task.Extensions = slices.Compact(task.Extensions)
-	task.EnvironmentIds = slices.Compact(task.EnvironmentIds)
 	return task
 }

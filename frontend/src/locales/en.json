@@ -679,9 +679,9 @@
       "later": "When you have time"
     },
     "urgencyHint": {
-      "today": "Outages, serious security issues and errors",
-      "soon": "Warnings and less severe security issues",
-      "later": "Routine updates and tuning"
+      "today": "Shop down, visitors or data at risk",
+      "soon": "Outdated versions and things that don't run properly",
+      "later": "Improvements, nothing is broken"
     },
     "showMore": "Show {count} more",
     "moreAdvisories": "and {count} more",
@@ -695,10 +695,13 @@
       "shopwareUpgrade": "Upgrade from Shopware {line}",
       "securityPluginInstall": "Install and activate the Shopware Security Plugin {version} or later for Shopware {subject}",
       "securityPluginUpdate": "Update the Shopware Security Plugin for Shopware {subject} to {version} or later",
-      "packageUpdate": "Update {subject}",
+      "packageUpdate": "Update the library {subject}",
       "tasks": "Get overdue scheduled tasks running",
       "accounts": "Review account changes",
-      "extensionUpdates": "Update {count} extension | Update {count} extensions"
+      "extensionUpdates": "Update {count} extension | Update {count} extensions",
+      "packageUpdateTo": "Update the library {subject} to {version} or later",
+      "runtimeUpdateTo": "Update {subject} to {version} or later",
+      "runtimeUpdate": "Update {subject}"
     },
     "taskHelp": {
       "outage": "The shop's health check fails several times in a row.",
@@ -706,42 +709,10 @@
       "shopwareUpgrade": "Shopmon knows no {line} release that fixes these advisories. Open them to see which versions are affected.",
       "securityPluginInstall": "The plugin closes these issues without a Shopware update.",
       "securityPluginUpdate": "The plugin closes these issues without a Shopware update.",
-      "packageUpdate": "This Composer package is installed in a vulnerable version. Open an advisory to see the fixed versions.",
-      "tasks": "Check that the scheduled task runner and the message queue workers are running on the server.",
-      "accounts": "Confirm that new accounts and changed permissions are expected."
-    },
-    "checkAction": {
-      "env": {
-        "invalid": "Set the environment to production"
-      },
-      "worker": {
-        "enabled": "Turn off the admin worker and use the CLI worker"
-      },
-      "https": {
-        "certificateExpiring": "Renew the HTTPS certificate",
-        "postQuantumUnsupported": "Turn on post-quantum HTTPS"
-      },
-      "installer": {
-        "exposed": "Delete the Shopware web installer"
-      },
-      "aibots": {
-        "blocked": "Let AI crawlers reach the shop"
-      },
-      "frosh": {
-        "phpOutdated": "Update PHP",
-        "mysqlOutdated": "Update the database server",
-        "opcacheDisabled": "Turn on OPcache",
-        "opcacheNoJit": "Turn on the OPcache JIT",
-        "publicFilesystemWarning": "Move public files off the local disk",
-        "privateFilesystemWarning": "Move private files off the local disk",
-        "queueConnectionWarning": "Use a real message queue",
-        "sessionConnectionWarning": "Move sessions out of the file system",
-        "mailerWarning": "Set up the mailer",
-        "incrementWarning": "Change the increment storage",
-        "numberRangeWarning": "Change the number range storage",
-        "lockWarning": "Change the lock storage",
-        "cacheWarning": "Move the cache out of the file system"
-      }
+      "packageUpdate": "Shopware or an extension uses this library. Run this command in the shop's project folder. If Composer refuses, update Shopware or the extension that needs the older version.",
+      "tasks": "These jobs did not run when they should have, for example cleanups, product exports or search indexing. Check that the scheduled task runner and the queue workers run on the server.",
+      "accounts": "Accounts were created, or their rights changed. Confirm that this was you or your team.",
+      "runtimeUpdate": "The version on the server has known security holes. Update it on the server or at the hoster. Staying on the same release line, for example 8.3, avoids surprises. Linux distributions sometimes fix holes without raising the version number."
     },
     "expires": "Expires on {date}",
     "setup": {
@@ -763,7 +734,158 @@
       "unfinished": "{name} is connected. Turn on alerts to hear about problems.",
       "continue": "Continue setup",
       "dismiss": "Not now"
-    }
+    },
+    "action": {
+      "productionMode": {
+        "title": "Switch the shop to production mode",
+        "help": "APP_ENV is not “prod”. The shop then runs slower and can show internal errors to visitors. Set APP_ENV=prod in the .env.local file and clear the cache."
+      },
+      "adminWorker": {
+        "title": "Replace the admin worker with a command-line worker",
+        "help": "Background jobs only run while someone has the Administration open. Start “bin/console messenger:consume” on the server and turn off the admin worker in the Shopware configuration."
+      },
+      "webInstaller": {
+        "title": "Delete the Shopware web installer",
+        "help": "The installer file still lies in the public directory. Anyone who opens it can start an installation or update. Delete shopware-installer.phar.php there."
+      },
+      "certificate": {
+        "title": "Renew the HTTPS certificate",
+        "help": "Once it expires, browsers warn visitors instead of showing the shop. Renew it on the web server or CDN, and check why the automatic renewal did not run."
+      },
+      "postQuantum": {
+        "title": "Turn on post-quantum HTTPS",
+        "help": "Recorded traffic could be decrypted by future quantum computers. Turn on TLS 1.3 with an ML-KEM group on the web server or CDN."
+      },
+      "aiBots": {
+        "title": "Let AI assistants reach the shop",
+        "help": "The hoster or a firewall blocks AI crawlers, so the shop can't appear in AI search or shopping answers. Ask the hoster to allow them, or ignore the check if the block is intended."
+      },
+      "phpVersion": {
+        "title": "Update PHP",
+        "help": "The shop runs an older PHP version than FroshTools asks for. Before you switch it at the hoster, check that all extensions support the new version."
+      },
+      "databaseVersion": {
+        "title": "Update the database server",
+        "help": "The MySQL or MariaDB version is older than FroshTools asks for. Make a backup first, then update it on the server or at the hoster."
+      },
+      "webProfiler": {
+        "title": "Turn off the Symfony profiler",
+        "help": "The profiler is active on this shop and shows internal data such as configuration and database queries. Remove WebProfilerBundle or set APP_ENV=prod."
+      },
+      "kernelDebug": {
+        "title": "Turn off debug mode",
+        "help": "Debug mode shows internal details in error pages and slows the shop down. Set APP_DEBUG=0 in the .env.local file and clear the cache."
+      },
+      "htmlSanitizer": {
+        "title": "Turn the HTML sanitizer back on",
+        "help": "Without it, harmful code in texts such as product descriptions reaches visitors. Remove the setting that disables it from the Shopware configuration."
+      },
+      "shopwareSupport": {
+        "title": "Plan the upgrade to a newer Shopware version",
+        "help": "This Shopware version has no security updates any more, or soon won't."
+      },
+      "phpSettings": {
+        "title": "Adjust the PHP settings",
+        "help": "Low limits make large tasks such as imports fail, and the other values make every request a little slower. Change them in php.ini or in the PHP settings at the hoster."
+      },
+      "databaseSettings": {
+        "title": "Adjust the database settings",
+        "help": "Shopware expects these MySQL or MariaDB values. Change them in the configuration of the database server."
+      },
+      "opcache": {
+        "title": "Turn on OPcache",
+        "help": "Without OPcache, PHP compiles every file again on each request, which makes the shop much slower. Turn it on in php.ini or at the hoster."
+      },
+      "queueBacklog": {
+        "title": "Get the message queue moving",
+        "help": "Jobs such as emails, indexing and imports are waiting too long. Check that the workers run, and start more of them if they can't keep up."
+      },
+      "symfonyScheduler": {
+        "title": "Get the Symfony scheduler running",
+        "help": "Tasks planned through the Symfony scheduler are not picked up. Start a worker for its transports on the server."
+      },
+      "systemTime": {
+        "title": "Correct the server's clock",
+        "help": "The clock is off, which can break sign-ins and payment requests. Turn on time synchronisation (NTP) on the server."
+      },
+      "autoloaders": {
+        "title": "Remove duplicate Composer libraries",
+        "help": "An extension brings its own vendor directory, so the same library can load in two versions. Contact the maker of the extension."
+      },
+      "composerConflicts": {
+        "title": "Add Shopware's conflict list to composer.json",
+        "help": "It keeps Composer from installing library versions that are known to break Shopware."
+      },
+      "databaseTimeZones": {
+        "title": "Load the time zones into the database",
+        "help": "Without them, the database can't convert times between time zones. Load them once with mysql_tzinfo_to_sql."
+      },
+      "httpCache": {
+        "title": "Turn on the HTTP cache",
+        "help": "Without it, Shopware builds every page again for every visitor. Set SHOPWARE_HTTP_CACHE_ENABLED=1 in the .env.local file."
+      },
+      "syncQueue": {
+        "title": "Set up a real message queue",
+        "help": "Background jobs run while the visitor waits for the page. Set MESSENGER_TRANSPORT_DSN to Redis or RabbitMQ."
+      },
+      "databaseQueue": {
+        "title": "Move the message queue out of the database",
+        "help": "Several workers slow each other down when the queue is in the database. Redis or RabbitMQ handle that better. With one worker and few jobs this can wait."
+      },
+      "incrementStorage": {
+        "title": "Move counters out of the database",
+        "help": "Shopware writes its internal counters to the database, which costs time in busy shops. Use Redis for the increment storage."
+      },
+      "lockStore": {
+        "title": "Move locks to Redis",
+        "help": "Locks are kept on one server only. With several servers, the same job can then run twice. With a single server this can wait."
+      },
+      "redisTagAware": {
+        "title": "Use the tag-aware Redis adapter for the HTTP cache",
+        "help": "It clears cached pages more efficiently. Set the cache.http adapter to cache.adapter.redis_tag_aware."
+      },
+      "cacheId": {
+        "title": "Set a fixed cache ID",
+        "help": "The cache location can change when extensions are updated, and the shop then starts with an empty cache. Set SHOPWARE_CACHE_ID in the .env.local file."
+      },
+      "appUrlCheck": {
+        "title": "Turn off the check of the shop's own address",
+        "help": "The Administration calls the shop's own address to test it. If the address is right, save that request with APP_URL_CHECK_DISABLED=1."
+      },
+      "mailVariables": {
+        "title": "Stop updating mail variables on every email",
+        "help": "Shopware writes to the database for every email it sends. Set shopware.mail.update_mail_variables_on_send to false."
+      },
+      "mailQueue": {
+        "title": "Send emails through the message queue",
+        "help": "Customers wait at the checkout until the mail server answers. Let Shopware hand emails to the queue instead."
+      },
+      "businessLog": {
+        "title": "Log fewer business events",
+        "help": "Shopware logs every event, such as orders and sign-ins, to the database. Raise the level of business_event_handler_buffer to warning."
+      },
+      "ionCube": {
+        "title": "Turn off the ionCube Loader",
+        "help": "It slows PHP down. Only keep it if an extension is encrypted with ionCube."
+      },
+      "sessionVariables": {
+        "title": "Stop setting database variables on each connection",
+        "help": "This costs an extra query per request. Set the values on the database server, then set SQL_SET_DEFAULT_SESSION_VARIABLES=0."
+      },
+      "uptimeBlocked": {
+        "title": "Let Shopmon's uptime checks through",
+        "help": "A firewall, bot protection or password protection refuses them, so Shopmon can't tell when the shop is down. Open the shop's checks to see which requests to allow."
+      }
+    },
+    "valueNow": "{current}, should be {recommended}",
+    "valueCurrent": "{current}",
+    "valueNotSet": "not set",
+    "atLeast": "at least {value}",
+    "atMost": "at most {value}",
+    "installed": "{version} installed",
+    "updatesEnd": "security updates end on {date}",
+    "affectedShops": "Affected shops",
+    "advisories": "Security advisories"
   },
   "settings": {
     "emailConfirmationFailed": "Your email address was updated and you have been signed out. The confirmation email could not be sent. Use “Resend confirmation email” on the sign-in page to try again.",

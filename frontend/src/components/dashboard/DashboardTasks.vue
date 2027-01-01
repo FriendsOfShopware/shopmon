@@ -23,7 +23,7 @@
           <li v-for="row in group.rows" :key="row.key">
             <button
               type="button"
-              :class="ROW_CLASSES"
+              class="flex w-full items-start gap-3 rounded-md px-2 py-3 text-left text-sm transition-colors hover:bg-accent"
               :aria-expanded="expanded.has(row.key)"
               @click="toggle(row.key)"
             >
@@ -34,72 +34,76 @@
               />
               <span class="min-w-0 flex-1">
                 <span class="block font-medium">{{ row.title }}</span>
-                <span v-if="row.benefit" class="block text-xs text-muted-foreground">{{
-                  row.benefit
-                }}</span>
+                <span class="mt-0.5 block text-xs text-muted-foreground">{{ row.summary }}</span>
               </span>
-              <span class="max-w-40 shrink-0 truncate text-xs leading-5 text-muted-foreground">{{
-                row.where
-              }}</span>
               <icon-fa6-solid:chevron-right
                 class="mt-1 size-2.5 shrink-0 text-muted-foreground transition-transform"
                 :class="{ 'rotate-90': expanded.has(row.key) }"
               />
             </button>
-            <div v-if="expanded.has(row.key)" class="space-y-3 px-2 pb-3 pl-9 text-sm">
-              <p v-if="row.explanation" class="text-muted-foreground">{{ row.explanation }}</p>
-              <ul v-if="row.task.advisories.length > 0" class="space-y-1">
-                <li
-                  v-for="advisory in row.task.advisories.slice(0, MAX_ADVISORIES)"
-                  :key="advisory.id"
-                >
-                  <RouterLink
-                    :to="{ name: 'account.advisories.detail', params: { id: advisory.id } }"
-                    class="flex items-center gap-2 hover:text-primary"
+            <div v-if="expanded.has(row.key)" class="space-y-4 px-2 pt-1 pb-5 pl-9 text-sm">
+              <p v-if="row.explanation" class="max-w-prose">{{ row.explanation }}</p>
+              <code
+                v-if="row.command"
+                class="block w-fit max-w-full overflow-x-auto rounded-md bg-muted px-3 py-2 text-xs whitespace-nowrap"
+                >{{ row.command }}</code
+              >
+              <div v-if="row.task.advisories.length > 0">
+                <h4 class="mb-1.5 text-xs text-muted-foreground">
+                  {{ $t("dashboard.advisories") }}
+                </h4>
+                <ul class="space-y-1">
+                  <li
+                    v-for="advisory in row.task.advisories.slice(0, MAX_ADVISORIES)"
+                    :key="advisory.id"
                   >
-                    <span class="flex w-18 shrink-0"
-                      ><SeverityBadge :severity="advisory.severity"
-                    /></span>
-                    <span class="min-w-0 truncate" :title="advisory.title">{{
-                      advisory.title
+                    <RouterLink
+                      :to="{ name: 'account.advisories.detail', params: { id: advisory.id } }"
+                      class="flex items-center gap-2 hover:text-primary"
+                    >
+                      <span class="flex w-18 shrink-0"
+                        ><SeverityBadge :severity="advisory.severity"
+                      /></span>
+                      <span class="min-w-0 truncate" :title="advisory.title">{{
+                        advisory.title
+                      }}</span>
+                    </RouterLink>
+                  </li>
+                  <li
+                    v-if="row.task.advisories.length > MAX_ADVISORIES"
+                    class="text-xs text-muted-foreground"
+                  >
+                    {{
+                      $t("dashboard.moreAdvisories", {
+                        count: row.task.advisories.length - MAX_ADVISORIES,
+                      })
+                    }}
+                  </li>
+                </ul>
+              </div>
+              <div>
+                <h4 class="mb-1.5 text-xs text-muted-foreground">
+                  {{ $t("dashboard.affectedShops") }}
+                </h4>
+                <ul class="space-y-1">
+                  <li
+                    v-for="shop in row.shops.slice(0, MAX_SHOPS)"
+                    :key="shop.id"
+                    class="flex flex-wrap gap-x-3"
+                  >
+                    <RouterLink
+                      :to="environmentLink(row.task.kind, shop.id)"
+                      class="font-medium text-primary hover:underline"
+                      >{{ shop.label }}</RouterLink
+                    >
+                    <span class="min-w-0 text-muted-foreground">{{
+                      shop.findings.join(" · ")
                     }}</span>
-                  </RouterLink>
-                </li>
-                <li
-                  v-if="row.task.advisories.length > MAX_ADVISORIES"
-                  class="text-xs text-muted-foreground"
-                >
-                  {{
-                    $t("dashboard.moreAdvisories", {
-                      count: row.task.advisories.length - MAX_ADVISORIES,
-                    })
-                  }}
-                </li>
-              </ul>
-              <p v-if="row.task.extensions.length > 0" class="flex flex-wrap gap-x-3 gap-y-1">
-                <RouterLink
-                  v-for="name in row.task.extensions"
-                  :key="name"
-                  :to="{ name: 'account.extension.detail', params: { name } }"
-                  class="hover:text-primary"
-                  >{{ name }}</RouterLink
-                >
-              </p>
-              <div class="flex flex-wrap gap-1.5">
-                <RouterLink
-                  v-for="environment in row.environments.slice(0, MAX_SHOPS)"
-                  :key="environment.id"
-                  :to="environmentLink(row.task.kind, environment.id)"
-                  class="rounded-md border px-2 py-0.5 text-xs transition-colors hover:border-primary/30 hover:text-primary"
-                  >{{ environment.label }}</RouterLink
-                >
-                <span
-                  v-if="row.environments.length > MAX_SHOPS"
-                  class="px-2 py-0.5 text-xs text-muted-foreground"
-                  >{{
-                    $t("dashboard.moreShops", { count: row.environments.length - MAX_SHOPS })
-                  }}</span
-                >
+                  </li>
+                  <li v-if="row.shops.length > MAX_SHOPS" class="text-xs text-muted-foreground">
+                    {{ $t("dashboard.moreShops", { count: row.shops.length - MAX_SHOPS }) }}
+                  </li>
+                </ul>
               </div>
             </div>
           </li>
@@ -121,7 +125,7 @@
 import { computed, reactive, ref, type Component } from "vue";
 import { RouterLink } from "vue-router";
 import { useI18n } from "vue-i18n";
-import type { AccountEnvironment, DashboardTask } from "@/api/generated";
+import type { AccountEnvironment, DashboardTask, DashboardTaskDetail } from "@/api/generated";
 import { formatDateTime } from "@/helpers/formatter";
 import { translateCheckMessage } from "@/helpers/i18n";
 import CardSection from "@/components/CardSection.vue";
@@ -145,8 +149,6 @@ const MAX_ADVISORIES = 8;
 // Tuning advice is long and rarely urgent, so it starts folded.
 const MAX_LATER = 3;
 
-const ROW_CLASSES =
-  "flex w-full items-start gap-3 px-2 py-2.5 text-left text-sm transition-colors hover:bg-accent";
 const URGENCY_CLASSES: Record<Urgency, string> = {
   today: "text-destructive",
   soon: "text-warning",
@@ -159,6 +161,7 @@ const ICONS: Record<DashboardTask["kind"], Component> = {
   securityPluginInstall: IconShield,
   securityPluginUpdate: IconShield,
   packageUpdate: IconShield,
+  runtimeUpdate: IconShield,
   check: IconWrench,
   tasks: IconClock,
   accounts: IconUser,
@@ -189,39 +192,128 @@ const groups = computed(() =>
 );
 
 function toRow(task: DashboardTask) {
-  const count = task.environmentIds.length;
-  // The environment list loads separately, so an id can still be unknown.
-  const environments = task.environmentIds.flatMap((id) => {
+  const shops = new Map<number, { id: number; label: string; findings: string[] }>();
+  for (const detail of task.details) {
+    const id = detail.environmentId;
+    // The environment list loads separately, so an id can still be unknown.
     const environment = props.environmentsById.get(id);
-    return environment ? [{ id, label: environment.shopName ?? environment.name }] : [];
-  });
+    const shop = shops.get(id) ?? {
+      id,
+      label: environment?.shopName ?? environment?.name ?? "…",
+      findings: [],
+    };
+    shops.set(id, shop);
+    const text = finding(task, detail);
+    if (text) shop.findings.push(text);
+  }
+  const rows = [...shops.values()];
+  const update = task.targetVersion ? `${task.subject}:^${task.targetVersion}` : task.subject;
   return {
     key: [
       task.kind,
+      task.action,
       task.subject,
       task.targetVersion,
-      task.checkId,
-      task.messageKey,
-      JSON.stringify(task.params),
-      task.message,
+      // Without a target, two release lines of a library look the same.
+      task.targetVersion ? "" : task.details[0]?.environmentId,
+      task.action ? "" : task.checkId + task.message,
     ].join("|"),
     task,
     icon: ICONS[task.kind],
     title: title(task),
-    benefit: benefit(task),
+    summary: summary(task, rows),
     explanation: explanation(task),
-    environments,
-    where:
-      environments.length === 1 && count === 1
-        ? environments[0].label
-        : t("dashboard.shopCount", { count }, count),
+    command:
+      task.kind === "packageUpdate" ? `composer update "${update}" --with-all-dependencies` : "",
+    shops: rows,
   };
 }
 
-/** The action to take for a check, when there is one better than its message. */
-function checkAction(task: DashboardTask): string | null {
-  const key = `dashboard.checkAction.${task.messageKey?.replace(/^check\./, "")}`;
-  return task.messageKey && te(key, "en") ? t(key) : null;
+/** Which shops, what is wrong there and what the task is good for. */
+function summary(task: DashboardTask, shops: { label: string; findings: string[] }[]): string {
+  const parts = [
+    shops.length === 1
+      ? shops[0].label
+      : t("dashboard.shopCount", { count: shops.length }, shops.length),
+  ];
+  if (task.kind === "outage" && task.since) {
+    parts.push(t("dashboard.downSince", { date: formatDateTime(task.since) }, shops.length));
+  }
+  if (shops.length === 1) {
+    const [first, ...more] = shops[0].findings;
+    if (first) parts.push(more.length > 0 ? `${first} (+${more.length})` : first);
+  }
+  const count = task.advisories.length;
+  if (count > 0) {
+    // Without a known fixed version, don't promise that an update closes them.
+    const known = task.targetVersion !== null;
+    parts.push(
+      t(known ? "dashboard.closesAdvisories" : "dashboard.openAdvisories", { count }, count),
+    );
+  }
+  return parts.join(" · ");
+}
+
+/** What is wrong in one shop, or "" when the title already says it. */
+function finding(task: DashboardTask, { name, current, recommended }: DashboardTaskDetail): string {
+  switch (task.kind) {
+    case "extensionUpdates":
+      return `${name} ${current} → ${recommended}`;
+    case "tasks":
+      return name;
+    case "check":
+      break;
+    default:
+      return current && t("dashboard.installed", { version: current });
+  }
+  if (task.action === "certificate") return t("dashboard.expires", { date: current });
+  if (task.action === "shopwareSupport") {
+    const date = /\d{4}-\d{2}-\d{2}/.exec(current)?.[0];
+    return date ? t("dashboard.updatesEnd", { date }) : "";
+  }
+  // "enabled, should be disabled" only repeats the title of a known action.
+  if (!name && task.action && !/\d/.test(current)) return "";
+  if (!name && !current && !recommended) return "";
+  const now = current || t("dashboard.valueNotSet");
+  const value = recommended
+    ? t("dashboard.valueNow", { current: now, recommended: limit(recommended) })
+    : now;
+  return name ? `${name}: ${value}` : value;
+}
+
+/** FroshTools writes limits as "min 20" and "max 10 mins". */
+function limit(value: string): string {
+  const [, kind, rest] = /^(min|max) (.+)$/.exec(value) ?? [];
+  if (!kind) return value;
+  return t(kind === "min" ? "dashboard.atLeast" : "dashboard.atMost", { value: rest });
+}
+
+function title(task: DashboardTask): string {
+  const version = task.targetVersion;
+  switch (task.kind) {
+    case "check":
+      return task.action ? t(`dashboard.action.${task.action}.title`) : checkMessage(task);
+    case "extensionUpdates": {
+      const count = new Set(task.details.map((detail) => detail.name)).size;
+      return t("dashboard.task.extensionUpdates", { count }, count);
+    }
+    case "shopwareUpdate":
+      return version
+        ? t("dashboard.task.shopwareUpdate", { line: task.subject, version })
+        : t("dashboard.task.shopwareUpgrade", { line: task.subject });
+    case "runtimeUpdate":
+      return t(version ? "dashboard.task.runtimeUpdateTo" : "dashboard.task.runtimeUpdate", {
+        subject: task.subject,
+        version,
+      });
+    case "packageUpdate":
+      return t(version ? "dashboard.task.packageUpdateTo" : "dashboard.task.packageUpdate", {
+        subject: task.subject,
+        version,
+      });
+    default:
+      return t(`dashboard.task.${task.kind}`, { version, subject: task.subject });
+  }
 }
 
 function checkMessage(task: DashboardTask): string {
@@ -234,44 +326,8 @@ function checkMessage(task: DashboardTask): string {
   });
 }
 
-function title(task: DashboardTask): string {
-  const version = task.targetVersion;
-  switch (task.kind) {
-    case "check":
-      return checkAction(task) ?? checkMessage(task);
-    case "extensionUpdates":
-      return t(
-        "dashboard.task.extensionUpdates",
-        { count: task.extensions.length },
-        task.extensions.length,
-      );
-    case "shopwareUpdate":
-      return version
-        ? t("dashboard.task.shopwareUpdate", { line: task.subject, version })
-        : t("dashboard.task.shopwareUpgrade", { line: task.subject });
-    default:
-      return t(`dashboard.task.${task.kind}`, { version, subject: task.subject });
-  }
-}
-
-function benefit(task: DashboardTask): string {
-  if (task.kind === "outage" && task.since) {
-    const date = formatDateTime(task.since);
-    return t("dashboard.downSince", { date }, task.environmentIds.length);
-  }
-  // Certificates of different shops only differ in this date.
-  if (task.messageKey === "check.https.certificateExpiring") {
-    return t("dashboard.expires", { date: task.params.expiresAt });
-  }
-  const count = task.advisories.length;
-  if (count === 0) return "";
-  // Without a known fixed version, don't promise that an update closes them.
-  const known = task.targetVersion !== null;
-  return t(known ? "dashboard.closesAdvisories" : "dashboard.openAdvisories", { count }, count);
-}
-
 function explanation(task: DashboardTask): string {
-  if (task.kind === "check") return checkAction(task) ? checkMessage(task) : "";
+  if (task.kind === "check") return task.action ? t(`dashboard.action.${task.action}.help`) : "";
   if (task.kind === "shopwareUpdate" && !task.targetVersion) {
     return t("dashboard.taskHelp.shopwareUpgrade", { line: task.subject });
   }

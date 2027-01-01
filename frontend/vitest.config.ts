@@ -67,6 +67,10 @@ export default defineConfig({
         resolve: {
           alias: sharedAlias,
         },
+        server: {
+          // Dashboard.spec.ts compares its texts with the actions in the API.
+          fs: { allow: [".."] },
+        },
         test: {
           name: "dom",
           environment: "jsdom",

@@ -6,6 +6,7 @@ package version
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	goversion "github.com/shyim/go-version"
@@ -94,4 +95,60 @@ func IsNewer(installed, available string) bool {
 // Invalid version or constraint strings return false with a non-nil error.
 func Satisfies(version, constraint string) (bool, error) {
 	return goversion.Satisfies(normalizeVersion(version), constraint)
+}
+
+// FirstFixed returns the lowest version from which on none of the affected
+// constraints matches: "4.0.5" for 4.0.3 and "<3.2.6|>=4.0.0,<4.0.5". That holds
+// for the rest of its release line, which the first lineParts parts of a version
+// name. It is empty when only another line has a fix, unless the range installed
+// is in reaches into that line.
+func FirstFixed(installed string, affected []string, lineParts int) string {
+	line := func(version string) string {
+		parts := strings.Split(strings.TrimPrefix(version, "v"), ".")
+		return strings.Join(parts[:min(lineParts, len(parts))], ".")
+	}
+	if safe(installed, affected) {
+		return ""
+	}
+	var starts, candidates []string
+	for _, constraint := range affected {
+		for affectedRange := range strings.SplitSeq(constraint, "|") {
+			inside, err := Satisfies(installed, affectedRange)
+			for limit := range strings.SplitSeq(affectedRange, ",") {
+				limit = strings.TrimSpace(limit)
+				bound := strings.TrimSpace(strings.TrimLeft(limit, "<>="))
+				switch {
+				case strings.HasPrefix(limit, ">"):
+					starts = append(starts, bound)
+				case strings.HasPrefix(limit, "<") && !strings.HasPrefix(limit, "<="):
+					if IsNewer(installed, bound) && (line(bound) == line(installed) || err == nil && inside) {
+						candidates = append(candidates, bound)
+					}
+				}
+			}
+		}
+	}
+	slices.SortFunc(candidates, Compare)
+	for _, candidate := range candidates {
+		affectedLater := slices.ContainsFunc(starts, func(start string) bool {
+			return line(start) == line(candidate) && Compare(start, candidate) >= 0
+		})
+		if !affectedLater && safe(candidate, affected) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// safe reports whether no constraint matches; an unusable one counts as a match.
+func safe(version string, affected []string) bool {
+	for _, constraint := range affected {
+		if constraint == "" {
+			return false
+		}
+		if matches, err := Satisfies(version, constraint); err != nil || matches {
+			return false
+		}
+	}
+	return true
 }

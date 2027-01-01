@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { defineComponent, h, reactive, ref } from "vue";
 import type { DashboardTask } from "@/api/generated";
+import en from "@/locales/en.json";
+import de from "@/locales/de.json";
+import checkActions from "../../../api/internal/readmodel/account/dashboard_checks.go?raw";
 import Dashboard from "./Dashboard.vue";
 
 // Stubs
@@ -96,6 +99,10 @@ const mockChangelogs = [
   },
 ];
 
+function found(environmentId: number, name = "", current = "", recommended = "") {
+  return { environmentId, name, current, recommended };
+}
+
 function task(overrides: Partial<DashboardTask>): DashboardTask {
   return {
     kind: "check",
@@ -103,8 +110,8 @@ function task(overrides: Partial<DashboardTask>): DashboardTask {
     subject: "",
     targetVersion: null,
     advisories: [],
-    environmentIds: [1, 2],
-    extensions: [],
+    details: [found(1), found(2)],
+    action: "",
     since: null,
     checkId: "",
     message: "",
@@ -128,15 +135,46 @@ const mockDashboard = {
     task({ checkId: "custom", message: "Custom check failed" }),
     task({
       urgency: "soon",
-      checkId: "admin.worker",
-      messageKey: "check.worker.enabled",
-      environmentIds: [1],
+      action: "adminWorker",
+      details: [found(1, "", "enabled", "disabled")],
     }),
-    task({ urgency: "soon", kind: "shopwareUpdate", subject: "6.5", environmentIds: [2] }),
-    ...["cacheWarning", "lockWarning", "incrementWarning"].map((key) =>
-      task({ urgency: "later", checkId: `frosh.${key}`, messageKey: `check.frosh.${key}` }),
-    ),
-    task({ urgency: "later", kind: "extensionUpdates", extensions: ["A", "B", "C"] }),
+    task({
+      urgency: "soon",
+      kind: "shopwareUpdate",
+      subject: "6.5",
+      details: [found(2, "", "6.5.1.0")],
+    }),
+    task({
+      urgency: "soon",
+      kind: "packageUpdate",
+      subject: "twig/twig",
+      targetVersion: "3.20.1",
+      details: [found(1, "", "3.1.0")],
+      advisories: [{ id: "CVE-2026-3", title: "Sandbox bypass", severity: "medium" }],
+    }),
+    task({
+      urgency: "soon",
+      kind: "runtimeUpdate",
+      subject: "PHP",
+      targetVersion: "8.3.29",
+      details: [found(1, "", "8.3.20")],
+      advisories: [{ id: "CVE-2026-4", title: "Heap overflow", severity: "high" }],
+    }),
+    task({
+      urgency: "later",
+      action: "phpSettings",
+      details: [
+        found(1, "opcache.enable_file_override", "", "1"),
+        found(1, "memory_limit", "128 MB", "min 512 MB"),
+      ],
+    }),
+    task({ urgency: "later", action: "lockStore" }),
+    task({ urgency: "later", action: "cacheId" }),
+    task({
+      urgency: "later",
+      kind: "extensionUpdates",
+      details: [found(1, "A", "1.0", "1.1"), found(2, "A", "1.0", "1.1"), found(2, "B", "2", "3")],
+    }),
   ],
 };
 
@@ -346,25 +384,55 @@ describe("Dashboard", () => {
     expect(upgrade.text()).not.toContain("Closes");
   });
 
-  it("explains a check, and falls back to its message without a known action", async () => {
+  it("says what to do, why, and what was found in each shop", async () => {
     const wrapper = mountComponent();
     await flushPromises();
-    const worker = wrapper.findAll("button").find((b) => b.text().includes("Turn off the admin"))!;
-    expect(worker.text()).toContain("Test Shop 1");
-    await worker.trigger("click");
-    expect(wrapper.text()).toContain("This can cause performance issues");
+    const row = (text: string) => wrapper.findAll("li").find((li) => li.text().startsWith(text))!;
+
+    const settings = row("Adjust the PHP settings");
+    expect(settings.text()).toContain("opcache.enable_file_override: not set, should be 1 (+1)");
+    await settings.find("button").trigger("click");
+    expect(settings.text()).toContain("php.ini");
+    expect(settings.text()).toContain("memory_limit: 128 MB, should be at least 512 MB");
+
+    // The title already says that it is on.
+    expect(row("Replace the admin worker").text()).not.toContain("enabled");
+
+    const library = row("Update the library twig/twig to 3.20.1 or later");
+    expect(library.text()).toContain("3.1.0 installed · Closes 1 security advisory");
+    await library.find("button").trigger("click");
+    expect(library.find("code").text()).toContain(
+      'composer update "twig/twig:^3.20.1" --with-all-dependencies',
+    );
+
+    // Composer can't update PHP itself.
+    const php = row("Update PHP to 8.3.29 or later");
+    await php.find("button").trigger("click");
+    expect(php.find("code").exists()).toBe(false);
+
+    // Without advice, the message of the check has to do.
     expect(wrapper.text()).toContain("Custom check failed");
+  });
+
+  it("has a title and an explanation for every action in both languages", () => {
+    const names = Object.keys(en.dashboard.action);
+    expect(Object.keys(de.dashboard.action)).toEqual(names);
+
+    const used = [...checkActions.matchAll(/\{"(\w+)", urgency/g)].map((match) => match[1]);
+    expect([...new Set(used)].toSorted((a, b) => a.localeCompare(b))).toEqual(
+      names.toSorted((a, b) => a.localeCompare(b)),
+    );
   });
 
   it("folds long tuning advice", async () => {
     const wrapper = mountComponent();
     await flushPromises();
-    expect(wrapper.text()).not.toContain("Update 3 extensions");
+    expect(wrapper.text()).not.toContain("Update 2 extensions");
     await wrapper
       .findAll("button")
       .find((b) => b.text() === "Show 1 more")!
       .trigger("click");
-    expect(wrapper.text()).toContain("Update 3 extensions");
+    expect(wrapper.text()).toContain("Update 2 extensions");
   });
 
   it("says so when there is nothing to do", async () => {
@@ -403,7 +471,7 @@ describe("Dashboard", () => {
     const retry = wrapper.findAll("button").find((b) => b.text() === "Try again")!;
     await retry.trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("Turn off the admin worker");
+    expect(wrapper.text()).toContain("Replace the admin worker");
   });
 
   it("clears the status filter when the active organization changes", async () => {
@@ -531,9 +599,9 @@ describe("Dashboard", () => {
     expect(wrapper.find("form input").exists()).toBe(false);
 
     await button(wrapper, "Remove To do")!.trigger("click");
-    expect(wrapper.text()).not.toContain("Turn off the admin worker");
+    expect(wrapper.text()).not.toContain("Replace the admin worker");
     await button(wrapper, "Cancel")!.trigger("click");
-    expect(wrapper.text()).toContain("Turn off the admin worker");
+    expect(wrapper.text()).toContain("Replace the admin worker");
 
     await button(wrapper, "Customize")!.trigger("click");
     await button(wrapper, "Move Shop status down")!.trigger("click");
