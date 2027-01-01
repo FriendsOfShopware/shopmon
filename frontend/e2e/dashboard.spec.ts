@@ -13,7 +13,7 @@ test.describe("dashboard", () => {
   });
 
   test("shows the seeded shop and its environment widgets", async ({ page }) => {
-    await expect(page.getByRole("heading", { name: /Shopware Versions/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "To do" })).toBeVisible();
     await expect(page.getByRole("heading", { name: /Last Changes/ })).toBeVisible();
     // The shop appears in the grid as a link to its environment.
     await expect(page.getByRole("link", { name: new RegExp(SHOP.name) }).first()).toBeVisible();
