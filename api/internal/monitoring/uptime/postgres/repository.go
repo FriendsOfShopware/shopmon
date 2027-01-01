@@ -66,7 +66,6 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 				Successes: row.ConsecutiveSuccesses,
 			},
 			LastDeploymentEnd: database.TimePtr(row.LastDeploymentEnd),
-			LastCheckedAt:     database.TimePtr(row.LastCheckedAt),
 		})
 	}
 	return monitors, nil
@@ -94,12 +93,6 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 	var errText *string
 	if res.Err != "" {
 		errText = &res.Err
-	}
-
-	if record.GapSince != nil {
-		if err = splitIncidentAtGap(ctx, q, record); err != nil {
-			return result, err
-		}
 	}
 
 	if err = q.RecordUptimeCheck(ctx, queries.RecordUptimeCheckParams{
@@ -240,51 +233,6 @@ func uptimeReasonLevel(status uptime.Status) string {
 		return string(checker.StatusRed)
 	}
 	return string(checker.StatusGreen)
-}
-
-// splitIncidentAtGap ends the open outage at the last check before a gap in
-// checks and opens a new one at this check, so the unobserved time is not
-// downtime. The shop stays down, so no alert is owed for either part: the
-// back-up alert of the old part and the down alert of the new one are marked
-// as sent.
-func splitIncidentAtGap(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) error {
-	closed, err := q.CloseUptimeIncidentAt(ctx, queries.CloseUptimeIncidentAtParams{
-		ResolvedAt:    timestamp(*record.GapSince),
-		EnvironmentID: record.EnvironmentID,
-	})
-	if err != nil {
-		return fmt.Errorf("close uptime incident: %w", err)
-	}
-	for _, old := range closed {
-		if err := markAlertSent(ctx, q, old.ID, uptime.AlertRecovered); err != nil {
-			return err
-		}
-		opened, err := q.OpenUptimeIncident(ctx, queries.OpenUptimeIncidentParams{
-			EnvironmentID: record.EnvironmentID,
-			StartedAt:     timestamp(record.CheckedAt),
-			StatusCode:    old.StatusCode,
-			Error:         old.Error,
-		})
-		if err != nil {
-			return fmt.Errorf("reopen uptime incident: %w", err)
-		}
-		for _, id := range opened {
-			if err := markAlertSent(ctx, q, id, uptime.AlertDown); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func markAlertSent(ctx context.Context, q *queries.Queries, incidentID int32, kind uptime.AlertKind) error {
-	if err := q.AcquireLock(ctx, queries.AcquireLockParams{
-		Key:     alertSentKey(uptime.Alert{IncidentID: incidentID, Kind: kind}),
-		Expires: timestamp(time.Now().UTC().Add(alertSentTTL)),
-	}); err != nil {
-		return fmt.Errorf("suppress %s alert: %w", kind, err)
-	}
-	return nil
 }
 
 func reasonKey(record uptime.CheckRecord) string {
