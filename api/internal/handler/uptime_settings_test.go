@@ -131,11 +131,19 @@ func TestUptimeMaintenanceLimitHoldsUnderParallelRequests(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			body, _ := json.Marshal(map[string]any{
+			body, err := json.Marshal(map[string]any{
 				"startsAt": start.Add(time.Duration(i) * 2 * time.Hour),
 				"endsAt":   start.Add(time.Duration(i)*2*time.Hour + time.Hour),
 			})
-			req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, url, bytes.NewReader(body))
+			if !assert.NoError(t, err) {
+				codes <- 0
+				return
+			}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, bytes.NewReader(body))
+			if !assert.NoError(t, err) {
+				codes <- 0
+				return
+			}
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("Content-Type", "application/json")
 			resp, err := http.DefaultClient.Do(req)
