@@ -60,6 +60,7 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 		monitors = append(monitors, uptime.Monitor{
 			EnvironmentID: row.EnvironmentID,
 			URL:           row.Url,
+			DueAt:         row.DueAt.Time,
 			State: uptime.State{
 				Status:    uptime.Status(row.Status),
 				Failures:  row.ConsecutiveFailures,
@@ -95,11 +96,16 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 		errText = &res.Err
 	}
 
+	dueAt := record.DueAt
+	if dueAt.IsZero() {
+		dueAt = record.CheckedAt
+	}
 	if err = q.RecordUptimeCheck(ctx, queries.RecordUptimeCheckParams{
 		Status:               string(record.State.Status),
 		ConsecutiveFailures:  record.State.Failures,
 		ConsecutiveSuccesses: record.State.Successes,
 		CheckedAt:            timestamp(record.CheckedAt),
+		DueAt:                timestamp(dueAt),
 		StaleBefore:          timestamp(record.CheckedAt.Add(-uptime.StaleAfter)),
 		LastStatusCode:       statusCode,
 		LastLatencyMs:        &latency,

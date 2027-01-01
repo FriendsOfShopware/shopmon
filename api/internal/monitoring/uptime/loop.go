@@ -15,6 +15,8 @@ type Monitor struct {
 	EnvironmentID int32
 	URL           string
 	State         State
+	// DueAt is when the check was scheduled, before the claim moved it on.
+	DueAt time.Time
 	// LastDeploymentEnd is when the environment's latest recorded deployment
 	// finished, if any.
 	LastDeploymentEnd *time.Time
@@ -24,9 +26,11 @@ type Monitor struct {
 type CheckRecord struct {
 	EnvironmentID int32
 	CheckedAt     time.Time
-	State         State
-	Transition    Transition
-	Result        Result
+	// DueAt is when the check was scheduled; zero means on time.
+	DueAt      time.Time
+	State      State
+	Transition Transition
+	Result     Result
 	// NextCheckAt, when set, pulls the next check forward (a recheck).
 	NextCheckAt *time.Time
 	// Skipped marks a failed check that did not count against the shop,
@@ -283,6 +287,7 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 	record := CheckRecord{
 		EnvironmentID: mon.EnvironmentID,
 		CheckedAt:     checkedAt,
+		DueAt:         mon.DueAt,
 		State:         mon.State,
 		Result:        res,
 	}
