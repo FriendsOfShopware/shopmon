@@ -358,8 +358,12 @@ func (l *Loop) failureCounts(ctx context.Context, mon Monitor, checkedAt time.Ti
 	// that starts or ends during a slow probe is respected.
 	inMaintenance, err := l.repo.InMaintenance(ctx, mon.EnvironmentID, checkedAt)
 	if err != nil {
-		slog.Error("uptime: failed to check maintenance, counting the failure", "environmentId", mon.EnvironmentID, "error", err)
-	} else if inMaintenance {
+		// Unknown is not "no window": counting the failure could open an
+		// outage and alert during planned maintenance. The next check decides.
+		slog.Error("uptime: failed to check maintenance, failure not counted", "environmentId", mon.EnvironmentID, "error", err)
+		return false
+	}
+	if inMaintenance {
 		return false
 	}
 	if mon.LastDeploymentEnd != nil && l.cfg.DeploymentSettle > 0 &&
