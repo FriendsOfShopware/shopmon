@@ -19,6 +19,10 @@ type fakeRepo struct {
 	claimLim int
 
 	incidentStart *time.Time
+	// incidentOpen and noIncident make Record report that another check
+	// already opened or closed the incident.
+	incidentOpen bool
+	noIncident   bool
 }
 
 func (f *fakeRepo) EnsureMonitors(context.Context, time.Time, time.Duration) error {
@@ -43,7 +47,11 @@ func (f *fakeRepo) Record(_ context.Context, r CheckRecord) (RecordResult, error
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.records = append(f.records, r)
-	return RecordResult{IncidentStartedAt: f.incidentStart}, nil
+	return RecordResult{
+		Opened:            r.Transition == TransitionDown && !f.incidentOpen,
+		Resolved:          r.Transition == TransitionUp && !f.noIncident,
+		IncidentStartedAt: f.incidentStart,
+	}, nil
 }
 
 type alert struct {
@@ -230,4 +238,11 @@ func TestTickAlertsOnTransitionsOnly(t *testing.T) {
 	require.Len(t, alerter.alerts, 2)
 	assert.Equal(t, "up", alerter.alerts[1].kind)
 	assert.Equal(t, &started, alerter.alerts[1].downSince)
+
+	// A transition another check already stored alerts nobody.
+	repo = &fakeRepo{incidentOpen: true, due: []Monitor{{EnvironmentID: 9, State: State{Status: StatusUp, Failures: 2}}}}
+	runTickWithAlerter(t, repo, fakeProber{Result{Err: "timeout"}}, &fakeCanaries{healthy: true}, Config{}, alerter)
+	repo = &fakeRepo{noIncident: true, due: []Monitor{{EnvironmentID: 9, State: State{Status: StatusDown, Successes: 1}}}}
+	runTickWithAlerter(t, repo, fakeProber{Result{OK: true, StatusCode: 200}}, nil, Config{}, alerter)
+	assert.Len(t, alerter.alerts, 2)
 }

@@ -45,10 +45,12 @@ SET status = sqlc.arg(status),
     next_check_at = LEAST(next_check_at, COALESCE(sqlc.narg(next_check_at)::timestamp, next_check_at))
 WHERE environment_id = sqlc.arg(environment_id);
 
--- name: OpenUptimeIncident :exec
+-- name: OpenUptimeIncident :many
+-- Returns the new incident's id (none when one was already open).
 INSERT INTO environment_uptime_incident (environment_id, started_at, status_code, error)
 VALUES (sqlc.arg(environment_id), sqlc.arg(started_at)::timestamp, sqlc.narg(status_code), sqlc.narg(error))
-ON CONFLICT (environment_id) WHERE resolved_at IS NULL DO NOTHING;
+ON CONFLICT (environment_id) WHERE resolved_at IS NULL DO NOTHING
+RETURNING id;
 
 -- name: ResolveUptimeIncident :many
 -- Returns the start of the incident it closed (none when nothing was open).

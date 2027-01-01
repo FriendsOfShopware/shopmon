@@ -18,10 +18,7 @@ import (
 // next to nothing, and storefront maintenance mode does not affect it.
 const HealthCheckPath = "/api/_info/health-check"
 
-const (
-	maxBodyRead    = 64 << 10
-	maxErrorLength = 200
-)
+const maxBodyRead = 64 << 10
 
 // Result is one check outcome. Err is empty on success.
 type Result struct {
@@ -59,7 +56,7 @@ func (p *HTTPProber) Probe(ctx context.Context, environmentURL string) Result {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, HealthCheckURL(environmentURL), nil)
 	if err != nil {
-		return Result{Err: truncate(fmt.Sprintf("invalid URL: %v", err))}
+		return Result{Err: "invalid URL"}
 	}
 	req.Header.Set("User-Agent", httputil.UserAgentString())
 
@@ -107,12 +104,10 @@ func classifyError(err error) string {
 	if strings.Contains(msg, "tls:") || strings.Contains(msg, "x509:") || strings.Contains(msg, "certificate") {
 		return "TLS error"
 	}
-	return truncate(msg)
+	// Anything else stays generic: the raw error can carry the request URL or
+	// a redirect target, and the reason goes out in notifications.
+	return ReasonRequestFailed
 }
 
-func truncate(msg string) string {
-	if len(msg) > maxErrorLength {
-		return msg[:maxErrorLength]
-	}
-	return msg
-}
+// ReasonRequestFailed is the reason for a failure no other reason covers.
+const ReasonRequestFailed = "request failed"

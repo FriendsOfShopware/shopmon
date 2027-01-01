@@ -117,8 +117,10 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	log := slog.With("environmentId", env.ID, "name", env.Name)
 
 	// While the uptime check says the shop is down, the owner already got
-	// that alert: refresh problems are the same outage said twice.
+	// that alert: refresh problems are the same outage said twice. With
+	// uptime alerts off nobody got it, so the notices still go out.
 	shopDown := h.uptimeDown(ctx, env.ID)
+	quietWhileDown := shopDown && h.cfg.UptimeAlertsEnabled
 	if shopDown {
 		span.SetAttributes(attribute.Bool("environment.uptime_down", true))
 	}
@@ -147,7 +149,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 			}); err != nil {
 				slog.Error("failed to update environment scrape error", "environmentId", env.ID, "error", err)
 			}
-			h.handleTotalScrapeFailure(ctx, env, datasetAuth, err, map[string]bool{}, shopDown)
+			h.handleTotalScrapeFailure(ctx, env, datasetAuth, err, map[string]bool{}, quietWhileDown)
 			outcome = metrics.OutcomeAuthError
 			return nil
 		}
@@ -238,7 +240,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		// Authentication succeeded to get here, so a stored auth issue may
 		// resolve; the other datasets were fetched in parallel but their
 		// results are discarded with the scrape, so their issues must not.
-		h.handleTotalScrapeFailure(ctx, env, datasetConfig, fr.configErr, map[string]bool{datasetAuth: true}, shopDown)
+		h.handleTotalScrapeFailure(ctx, env, datasetConfig, fr.configErr, map[string]bool{datasetAuth: true}, quietWhileDown)
 		outcome = metrics.OutcomeDataFetchError
 		return nil
 	}
@@ -477,10 +479,6 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	}
 	checkSpan.End()
 
-	if !skipAIBots && !slices.Contains(checkerResult.Unavailable, checker.AIBotChecks) {
-		h.markAIBotsChecked(ctx, env.ID)
-	}
-
 	for _, fe := range checkerResult.FetchErrors {
 		fetchErrByDataset[fe.Dataset] = fe.Err
 	}
@@ -526,10 +524,11 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		}
 	}
 
-	// The uptime loop owns the uptime checks, so a scrape keeps them as they
-	// are. Without this a scrape would drop the red check of a shop that is
-	// down and send a false recovery.
-	finalChecks = append(finalChecks, carryOverChecks(oldChecks, finalChecks, []checker.UnavailableSource{checker.UptimeChecks})...)
+	// The uptime loop owns the uptime checks, so a scrape counts them as they
+	// are now, read again right before the status is compared: the loop may
+	// have changed them since oldChecks was read. Without this a scrape could
+	// drop the red check of a shop that is down and send a false recovery.
+	finalChecks = append(finalChecks, h.currentUptimeChecks(ctx, env.ID, oldChecks)...)
 
 	// Account findings are appended rather than produced by a checker: they
 	// come from stored events, so they survive a run in which the endpoint was
@@ -592,6 +591,12 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		return err
 	}
 
+	// Only after the result is saved: a marker written earlier would make a
+	// retry skip the probe and lose this run's result for a day.
+	if !skipAIBots && !slices.Contains(checkerResult.Unavailable, checker.AIBotChecks) {
+		h.markAIBotsChecked(ctx, env.ID)
+	}
+
 	// Record this scrape's refresh problems for the owner (banner +
 	// notification) now that the result is persisted. Every dataset fetched
 	// above counts as evaluated, so problems that stopped occurring resolve;
@@ -637,7 +642,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		outcome = metrics.OutcomePartialError
 		span.SetAttributes(attribute.Int("scrape.issue_count", len(currentIssues)))
 	}
-	if len(recorded.toNotify) > 0 && !shopDown {
+	if len(recorded.toNotify) > 0 && !quietWhileDown {
 		h.dispatchScrapeIssues(ctx, env, recorded.toNotify)
 	}
 	if recorded.recoveredNotified && len(currentIssues) == 0 {

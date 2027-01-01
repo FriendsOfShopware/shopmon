@@ -47,7 +47,7 @@ func TestSitespeedSkipsShopsThatAreDown(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ttfb":123}`))
 	}))
 	defer upstream.Close()
-	cfg := &config.Config{SitespeedEndpoint: upstream.URL, SitespeedAPIKey: "secret"}
+	cfg := &config.Config{SitespeedEndpoint: upstream.URL, SitespeedAPIKey: "secret", UptimeEnabled: true}
 	envs := []queries.GetEnvironmentsWithSitespeedEnabledRow{{ID: 1, Url: "https://example.com"}}
 
 	repo := &repositoryStub{environments: envs, uptime: "down"}
@@ -59,6 +59,12 @@ func TestSitespeedSkipsShopsThatAreDown(t *testing.T) {
 	require.NoError(t, NewService(repo, cfg).Scrape(context.Background(), 1))
 	assert.Equal(t, 1, calls)
 	assert.Equal(t, 1, repo.inserted)
+
+	// With the uptime loop off, a row left at "down" no longer counts.
+	cfg.UptimeEnabled = false
+	repo = &repositoryStub{environments: envs, uptime: "down"}
+	require.NoError(t, NewService(repo, cfg).Scrape(context.Background(), 1))
+	assert.Equal(t, 2, calls)
 }
 
 func TestNormalizeURLs(t *testing.T) {

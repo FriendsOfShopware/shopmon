@@ -9,6 +9,7 @@ import (
 
 	"github.com/friendsofshopware/shopmon/api/internal/database"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/scrape"
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
 	"github.com/friendsofshopware/shopmon/api/internal/notify"
 	"github.com/friendsofshopware/shopmon/api/internal/shopware/checker"
@@ -110,14 +111,17 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 
 	switch record.Transition {
 	case uptime.TransitionDown:
-		if err = q.OpenUptimeIncident(ctx, queries.OpenUptimeIncidentParams{
+		var opened []int32
+		opened, err = q.OpenUptimeIncident(ctx, queries.OpenUptimeIncidentParams{
 			EnvironmentID: record.EnvironmentID,
 			StartedAt:     timestamp(record.CheckedAt),
 			StatusCode:    statusCode,
 			Error:         errText,
-		}); err != nil {
+		})
+		if err != nil {
 			return result, fmt.Errorf("open uptime incident: %w", err)
 		}
+		result.Opened = len(opened) > 0
 	case uptime.TransitionUp:
 		var started []pgtype.Timestamp
 		started, err = q.ResolveUptimeIncident(ctx, queries.ResolveUptimeIncidentParams{
@@ -128,6 +132,7 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 			return result, fmt.Errorf("resolve uptime incident: %w", err)
 		}
 		if len(started) > 0 {
+			result.Resolved = true
 			result.IncidentStartedAt = database.TimePtr(started[0])
 		}
 	}
@@ -162,7 +167,11 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 	if err != nil {
 		return fmt.Errorf("update uptime check: %w", err)
 	}
-	if len(changed) == 0 {
+	// While down the status is recounted on every check, not only when the
+	// check was added: an ignore toggled during the outage must take effect
+	// without waiting for a scrape. Status events are still only written
+	// when the status changes.
+	if len(changed) == 0 && record.State.Status != uptime.StatusDown {
 		return nil
 	}
 
@@ -176,6 +185,8 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 			return fmt.Errorf("decode environment ignores: %w", err)
 		}
 	}
+	// Count the same checks as the scrape does, suppressed advisories included.
+	ignores = append(ignores, scrape.SuppressedCheckIDs(ctx, q, record.EnvironmentID)...)
 	rows, err := q.GetEnvironmentChecks(ctx, record.EnvironmentID)
 	if err != nil {
 		return fmt.Errorf("load environment checks: %w", err)

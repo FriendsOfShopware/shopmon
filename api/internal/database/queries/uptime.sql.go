@@ -207,10 +207,11 @@ func (q *Queries) InsertUptimeDownCheck(ctx context.Context, arg InsertUptimeDow
 	return items, nil
 }
 
-const openUptimeIncident = `-- name: OpenUptimeIncident :exec
+const openUptimeIncident = `-- name: OpenUptimeIncident :many
 INSERT INTO environment_uptime_incident (environment_id, started_at, status_code, error)
 VALUES ($1, $2::timestamp, $3, $4)
 ON CONFLICT (environment_id) WHERE resolved_at IS NULL DO NOTHING
+RETURNING id
 `
 
 type OpenUptimeIncidentParams struct {
@@ -220,14 +221,30 @@ type OpenUptimeIncidentParams struct {
 	Error         *string          `json:"error"`
 }
 
-func (q *Queries) OpenUptimeIncident(ctx context.Context, arg OpenUptimeIncidentParams) error {
-	_, err := q.db.Exec(ctx, openUptimeIncident,
+// Returns the new incident's id (none when one was already open).
+func (q *Queries) OpenUptimeIncident(ctx context.Context, arg OpenUptimeIncidentParams) ([]int32, error) {
+	rows, err := q.db.Query(ctx, openUptimeIncident,
 		arg.EnvironmentID,
 		arg.StartedAt,
 		arg.StatusCode,
 		arg.Error,
 	)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int32{}
+	for rows.Next() {
+		var id int32
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordUptimeCheck = `-- name: RecordUptimeCheck :exec

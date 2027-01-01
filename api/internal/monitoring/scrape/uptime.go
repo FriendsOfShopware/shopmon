@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
+	"github.com/friendsofshopware/shopmon/api/internal/shopware/checker"
 )
 
 // aiBotsInterval is how often the AI bot check probes a storefront. Hosters
@@ -24,8 +25,13 @@ func aiBotsLockKey(environmentID int32) string {
 }
 
 // uptimeDown reports whether the uptime check currently holds the shop as
-// down. Errors count as up, so a failed read never mutes a notice.
+// down. Errors count as up, so a failed read never mutes a notice. With the
+// uptime loop off, a row left at "down" would never change again, so it is
+// ignored.
 func (h *Service) uptimeDown(ctx context.Context, environmentID int32) bool {
+	if !h.cfg.UptimeEnabled {
+		return false
+	}
 	row, err := h.queries.GetEnvironmentUptime(ctx, environmentID)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
@@ -34,6 +40,21 @@ func (h *Service) uptimeDown(ctx context.Context, environmentID int32) bool {
 		return false
 	}
 	return row.Status == "down"
+}
+
+// currentUptimeChecks returns the uptime loop's checks as stored right now.
+// If that read fails it falls back to the ones in oldChecks. With the uptime
+// loop off there are none, so a check left behind stops counting.
+func (h *Service) currentUptimeChecks(ctx context.Context, environmentID int32, oldChecks []queries.EnvironmentCheck) []checker.Check {
+	if !h.cfg.UptimeEnabled {
+		return nil
+	}
+	rows, err := h.queries.GetEnvironmentChecks(ctx, environmentID)
+	if err != nil {
+		slog.WarnContext(ctx, "failed to reread uptime checks", "environmentId", environmentID, "error", err)
+		rows = oldChecks
+	}
+	return carryOverChecks(rows, nil, []checker.UnavailableSource{checker.UptimeChecks})
 }
 
 func (h *Service) aiBotsCheckedRecently(ctx context.Context, environmentID int32) bool {

@@ -208,6 +208,10 @@ func (s *Service) scrapeEnvironment(ctx context.Context, env queries.GetEnvironm
 // uptimeDown reports whether the uptime check holds the shop as down. A
 // failed read counts as up, so it never costs a measurement.
 func (s *Service) uptimeDown(ctx context.Context, environmentID int32) bool {
+	// With the uptime loop off a "down" row would never change again.
+	if !s.cfg.UptimeEnabled {
+		return false
+	}
 	row, err := s.queries.GetEnvironmentUptime(ctx, environmentID)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {

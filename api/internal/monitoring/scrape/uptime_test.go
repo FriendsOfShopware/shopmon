@@ -27,6 +27,7 @@ func TestCarryOverKeepsTheUptimeCheck(t *testing.T) {
 func TestUptimeDownReadsTheUptimeState(t *testing.T) {
 	h, pool, env := setupPersistTest(t)
 	ctx := context.Background()
+	h.cfg.UptimeEnabled = true
 
 	assert.False(t, h.uptimeDown(ctx, env.ID), "no row yet")
 
@@ -37,6 +38,42 @@ func TestUptimeDownReadsTheUptimeState(t *testing.T) {
 	_, err = pool.Exec(ctx, `UPDATE environment_uptime SET status = 'down' WHERE environment_id = $1`, env.ID)
 	require.NoError(t, err)
 	assert.True(t, h.uptimeDown(ctx, env.ID))
+
+	h.cfg.UptimeEnabled = false
+	assert.False(t, h.uptimeDown(ctx, env.ID), "a stale row counts for nothing once the loop is off")
+}
+
+func TestCurrentUptimeChecksReadsFresh(t *testing.T) {
+	h, pool, env := setupPersistTest(t)
+	ctx := context.Background()
+	h.cfg.UptimeEnabled = true
+
+	// oldChecks was read before the uptime loop added its check.
+	_, err := pool.Exec(ctx, `INSERT INTO environment_check (environment_id, check_id, level, message, source)
+		VALUES ($1, 'uptime.down', 'red', 'x', 'Uptime'), ($1, 'shopware.env', 'green', 'x', 'Shopware')`, env.ID)
+	require.NoError(t, err)
+	got := h.currentUptimeChecks(ctx, env.ID, nil)
+	require.Len(t, got, 1)
+	assert.Equal(t, "uptime.down", got[0].ID)
+
+	h.cfg.UptimeEnabled = false
+	assert.Empty(t, h.currentUptimeChecks(ctx, env.ID, nil))
+}
+
+func TestScrapePruningKeepsUptimeChecks(t *testing.T) {
+	h, pool, env := setupPersistTest(t)
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, `INSERT INTO environment_check (environment_id, check_id, level, message, source)
+		VALUES ($1, 'uptime.down', 'red', 'x', 'Uptime'), ($1, 'shopware.env', 'green', 'x', 'Shopware')`, env.ID)
+	require.NoError(t, err)
+
+	require.NoError(t, h.queries.DeleteEnvironmentChecksNotIn(ctx, queries.DeleteEnvironmentChecksNotInParams{
+		EnvironmentID: env.ID, Column2: []string{},
+	}))
+	rows, err := h.queries.GetEnvironmentChecks(ctx, env.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "uptime.down", rows[0].CheckID)
 }
 
 func TestAIBotsRunOncePerDay(t *testing.T) {

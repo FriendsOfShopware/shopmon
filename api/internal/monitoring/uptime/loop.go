@@ -49,6 +49,11 @@ type Repository interface {
 
 // RecordResult reports what Record changed beyond the state row.
 type RecordResult struct {
+	// Opened and Resolved report that this record really opened or closed
+	// an incident. Two overlapping checks can both decide on the same
+	// transition; only the one that changed the incident alerts.
+	Opened   bool
+	Resolved bool
 	// IncidentStartedAt is the start of the incident a TransitionUp closed.
 	IncidentStartedAt *time.Time
 }
@@ -286,13 +291,13 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 		metrics.RecordUptimeTransition(ctx, metrics.UptimeTransitionDown)
 		slog.Warn("uptime: environment is down",
 			"environmentId", mon.EnvironmentID, "statusCode", res.StatusCode, "error", res.Err)
-		if l.alerter != nil {
+		if l.alerter != nil && result.Opened {
 			l.alerter.Down(ctx, mon.EnvironmentID, res, checkedAt)
 		}
 	case TransitionUp:
 		metrics.RecordUptimeTransition(ctx, metrics.UptimeTransitionUp)
 		slog.Info("uptime: environment is up again", "environmentId", mon.EnvironmentID)
-		if l.alerter != nil {
+		if l.alerter != nil && result.Resolved {
 			l.alerter.Recovered(ctx, mon.EnvironmentID, result.IncidentStartedAt, checkedAt)
 		}
 	}
