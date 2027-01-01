@@ -18,6 +18,8 @@ type Monitor struct {
 	// LastDeploymentEnd is when the environment's latest recorded deployment
 	// finished, if any.
 	LastDeploymentEnd *time.Time
+	// LastCheckedAt is when the previous check finished, if any.
+	LastCheckedAt *time.Time
 }
 
 // CheckRecord is what one check writes back.
@@ -37,6 +39,10 @@ type CheckRecord struct {
 	// were unreachable, or a maintenance window was open. History shows it
 	// as no data, not as downtime.
 	Skipped bool
+	// GapSince is set when checks resume after a gap (see StaleAfter) while
+	// the shop was down: the outage ends at that last check, because nobody
+	// saw what happened in between, and the state starts over.
+	GapSince *time.Time
 }
 
 // Repository is the persistence the loop needs.
@@ -294,9 +300,13 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 		Result:        res,
 		Path:          HealthCheckRequestPath(mon.URL),
 	}
+	if mon.State.Status == StatusDown && mon.LastCheckedAt != nil && Stale(*mon.LastCheckedAt, checkedAt) {
+		record.GapSince = mon.LastCheckedAt
+		record.State = State{Status: StatusUnknown}
+	}
 
 	if res.OK || (!res.Blocked && l.failureCounts(ctx, mon, checkedAt, held)) {
-		decision := l.cfg.Rules.Apply(mon.State, res.OK)
+		decision := l.cfg.Rules.Apply(record.State, res.OK)
 		record.State = decision.State
 		record.Transition = decision.Transition
 		if decision.Recheck {

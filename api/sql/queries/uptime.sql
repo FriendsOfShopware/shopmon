@@ -28,7 +28,7 @@ SET next_check_at = sqlc.arg(now)::timestamp + make_interval(secs => COALESCE(u.
 FROM due, environment e
 LEFT JOIN deployment d ON d.id = e.active_deployment_id
 WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
-RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end;
+RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end, u.last_checked_at;
 
 -- name: RecordUptimeCheck :one
 -- Stores one check result. next_check_at only moves when a recheck is wanted
@@ -87,6 +87,14 @@ UPDATE environment_uptime_incident
 SET resolved_at = GREATEST(started_at, sqlc.arg(resolved_at)::timestamp)
 WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL
   AND status_code IN (401, 403, 429)
+RETURNING id;
+
+-- name: CloseUptimeIncidentAt :many
+-- Closes the open incident at the given time (never before it started).
+-- Returns the closed incident's id.
+UPDATE environment_uptime_incident
+SET resolved_at = GREATEST(started_at, sqlc.arg(resolved_at)::timestamp)
+WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL
 RETURNING id;
 
 -- name: ListUptimeIncidentsForAlerts :many

@@ -204,6 +204,40 @@ func TestRecordOpensAndResolvesOneIncident(t *testing.T) {
 	assert.Nil(t, errNull)
 }
 
+func TestRecordClosesAnOutageAtTheLastCheckBeforeAGap(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	q := queries.New(pool)
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, Transition: uptime.TransitionDown,
+		State:  uptime.State{Status: uptime.StatusDown, Failures: 3},
+		Result: uptime.Result{StatusCode: 503, Err: "HTTP 503"},
+	}))
+
+	// Checks were off over the weekend; the first check after the gap fails.
+	gapSince := now
+	result, err := repo.Record(ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(72 * time.Hour), GapSince: &gapSince,
+		State:  uptime.State{Status: uptime.StatusUnknown, Failures: 1},
+		Result: uptime.Result{StatusCode: 503, Err: "HTTP 503"},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, result.Alerts, "no back-up alert: the shop was not seen recovering")
+
+	incidents, err := q.ListUptimeIncidents(ctx, queries.ListUptimeIncidentsParams{
+		EnvironmentID: env, Since: timestamp(now.Add(-time.Hour)),
+	})
+	require.NoError(t, err)
+	require.Len(t, incidents, 1)
+	require.True(t, incidents[0].ResolvedAt.Valid)
+	assert.True(t, incidents[0].ResolvedAt.Time.Equal(now), "the unobserved weekend is not downtime")
+	state, err := q.GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	assert.Equal(t, string(uptime.StatusUnknown), state.Status)
+}
+
 func TestRecordOnlyPullsNextCheckForward(t *testing.T) {
 	repo, pool, ids := setup(t, 1)
 	ctx := context.Background()
