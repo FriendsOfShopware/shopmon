@@ -2,8 +2,8 @@
 -- Creates the state row for every environment that has none yet. The first
 -- check is spread randomly over one interval so a fresh install or a batch of
 -- new shops does not get checked in the same second.
-INSERT INTO environment_uptime (environment_id, next_check_at, history_since)
-SELECT e.id, sqlc.arg(now)::timestamp + make_interval(secs => random() * sqlc.arg(spread_seconds)::double precision), sqlc.arg(now)::timestamp
+INSERT INTO environment_uptime (environment_id, next_check_at)
+SELECT e.id, sqlc.arg(now)::timestamp + make_interval(secs => random() * sqlc.arg(spread_seconds)::double precision)
 FROM environment e
 ON CONFLICT (environment_id) DO NOTHING;
 
@@ -39,9 +39,11 @@ RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecuti
 -- real failure is the reason. While down, a refused check keeps
 -- the outage's last failure: it is not evidence of the outage. If the last
 -- stored check was a success (one of the two needed to recover), the open
--- incident's failure is used instead.
+-- incident's failure is used instead. The first check also marks when
+-- history starts, in the same transaction as its rollup.
 UPDATE environment_uptime
 SET status = sqlc.arg(status),
+    history_since = COALESCE(history_since, sqlc.arg(checked_at)::timestamp),
     consecutive_blocked = CASE
       WHEN sqlc.arg(blocked)::boolean THEN consecutive_blocked + 1
       WHEN sqlc.arg(answered)::boolean THEN 0

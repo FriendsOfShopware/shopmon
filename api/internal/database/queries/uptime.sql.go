@@ -305,8 +305,8 @@ func (q *Queries) DeleteUptimeMaintenance(ctx context.Context, arg DeleteUptimeM
 }
 
 const ensureUptimeMonitors = `-- name: EnsureUptimeMonitors :exec
-INSERT INTO environment_uptime (environment_id, next_check_at, history_since)
-SELECT e.id, $1::timestamp + make_interval(secs => random() * $2::double precision), $1::timestamp
+INSERT INTO environment_uptime (environment_id, next_check_at)
+SELECT e.id, $1::timestamp + make_interval(secs => random() * $2::double precision)
 FROM environment e
 ON CONFLICT (environment_id) DO NOTHING
 `
@@ -791,31 +791,32 @@ func (q *Queries) OpenUptimeIncident(ctx context.Context, arg OpenUptimeIncident
 const recordUptimeCheck = `-- name: RecordUptimeCheck :one
 UPDATE environment_uptime
 SET status = $1,
+    history_since = COALESCE(history_since, $2::timestamp),
     consecutive_blocked = CASE
-      WHEN $2::boolean THEN consecutive_blocked + 1
-      WHEN $3::boolean THEN 0
+      WHEN $3::boolean THEN consecutive_blocked + 1
+      WHEN $4::boolean THEN 0
       ELSE consecutive_blocked
     END,
-    consecutive_failures = $4,
-    consecutive_successes = $5,
-    last_checked_at = $6::timestamp,
+    consecutive_failures = $5,
+    consecutive_successes = $6,
+    last_checked_at = $2::timestamp,
     last_status_code = CASE
-      WHEN $2::boolean AND $1 = 'down' AND last_error IS NOT NULL THEN last_status_code
-      WHEN $2::boolean AND $1 = 'down' THEN (
+      WHEN $3::boolean AND $1 = 'down' AND last_error IS NOT NULL THEN last_status_code
+      WHEN $3::boolean AND $1 = 'down' THEN (
         SELECT i.status_code FROM environment_uptime_incident i
         WHERE i.environment_id = $7 AND i.resolved_at IS NULL)
-      WHEN NOT $3::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_status_code
+      WHEN NOT $4::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_status_code
       ELSE $8
     END,
     last_latency_ms = $9,
     last_error = CASE
-      WHEN $2::boolean AND $1 = 'down' THEN COALESCE(last_error, (
+      WHEN $3::boolean AND $1 = 'down' THEN COALESCE(last_error, (
         SELECT i.error FROM environment_uptime_incident i
         WHERE i.environment_id = $7 AND i.resolved_at IS NULL))
-      WHEN NOT $3::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_error
+      WHEN NOT $4::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_error
       ELSE $10
     END,
-    status_changed_at = CASE WHEN status <> $1 THEN $6::timestamp ELSE status_changed_at END,
+    status_changed_at = CASE WHEN status <> $1 THEN $2::timestamp ELSE status_changed_at END,
     next_check_at = LEAST(next_check_at, COALESCE($11::timestamp, next_check_at))
 WHERE environment_id = $7
 RETURNING consecutive_blocked
@@ -823,11 +824,11 @@ RETURNING consecutive_blocked
 
 type RecordUptimeCheckParams struct {
 	Status               string           `json:"status"`
+	CheckedAt            pgtype.Timestamp `json:"checked_at"`
 	Blocked              bool             `json:"blocked"`
 	Answered             bool             `json:"answered"`
 	ConsecutiveFailures  int32            `json:"consecutive_failures"`
 	ConsecutiveSuccesses int32            `json:"consecutive_successes"`
-	CheckedAt            pgtype.Timestamp `json:"checked_at"`
 	EnvironmentID        int32            `json:"environment_id"`
 	LastStatusCode       *int32           `json:"last_status_code"`
 	LastLatencyMs        *int32           `json:"last_latency_ms"`
@@ -843,15 +844,16 @@ type RecordUptimeCheckParams struct {
 // real failure is the reason. While down, a refused check keeps
 // the outage's last failure: it is not evidence of the outage. If the last
 // stored check was a success (one of the two needed to recover), the open
-// incident's failure is used instead.
+// incident's failure is used instead. The first check also marks when
+// history starts, in the same transaction as its rollup.
 func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckParams) (int32, error) {
 	row := q.db.QueryRow(ctx, recordUptimeCheck,
 		arg.Status,
+		arg.CheckedAt,
 		arg.Blocked,
 		arg.Answered,
 		arg.ConsecutiveFailures,
 		arg.ConsecutiveSuccesses,
-		arg.CheckedAt,
 		arg.EnvironmentID,
 		arg.LastStatusCode,
 		arg.LastLatencyMs,

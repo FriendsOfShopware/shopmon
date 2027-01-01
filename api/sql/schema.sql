@@ -847,8 +847,8 @@ CREATE TABLE "environment_uptime" (
   "last_latency_ms" integer,
   "last_error" text,
   "status_changed_at" timestamp,
-  -- When history collection started (see migration 40).
-  "history_since" timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'utc'),
+  -- When the first rollup was written (see migration 40).
+  "history_since" timestamp,
   "interval_seconds" integer CHECK ("interval_seconds" IN (60, 120, 300, 600)),
   "consecutive_blocked" integer NOT NULL DEFAULT 0
 );

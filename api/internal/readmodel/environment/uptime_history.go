@@ -78,7 +78,7 @@ func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentI
 	historySince := now
 	enabled := s.config.UptimeEnabled
 	state, err := s.queries.GetEnvironmentUptime(ctx, environmentID)
-	if err == nil {
+	if err == nil && state.HistorySince.Valid {
 		historySince = state.HistorySince.Time.UTC()
 	}
 	switch {
@@ -252,18 +252,23 @@ func observedTime(from, to time.Time, mask int32, spans []span, historySince tim
 			break
 		}
 		checked := mask&(1<<h) != 0
-		legacy := hourStart.Before(historySince)
-		if !checked && !legacy {
-			continue
+		// Without a conclusive check, only the part before history started
+		// counts, and only its outage time.
+		countUntil := hourEnd
+		if !checked {
+			countUntil = minTime(hourEnd, historySince)
+			if !countUntil.After(hourStart) {
+				continue
+			}
 		}
 		var outage time.Duration
 		for _, sp := range spans {
-			a, b := maxTime(sp.from, hourStart), minTime(sp.to, hourEnd)
+			a, b := maxTime(sp.from, hourStart), minTime(sp.to, countUntil)
 			if b.After(a) {
 				outage += b.Sub(a)
 			}
 		}
-		outage = min(outage, hourEnd.Sub(hourStart))
+		outage = min(outage, countUntil.Sub(hourStart))
 		down += outage
 		if checked {
 			watched += hourEnd.Sub(hourStart)

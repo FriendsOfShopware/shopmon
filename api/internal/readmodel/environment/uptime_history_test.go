@@ -207,3 +207,16 @@ func TestUptimeHistoryKeepsAnOutageFromBeforeHistoryWithOnlySkippedChecksSince(t
 	)
 	assert.Equal(t, 2*3600, h.Days[89].DowntimeSeconds)
 }
+
+func TestUptimeHistoryStopsCountingAnUncheckedHourWhenHistoryStarts(t *testing.T) {
+	// Down since 09:00; history starts at 10:05 and every check in the rest
+	// of the 10:00 hour is skipped. Only 09:00-10:05 counts.
+	now := time.Date(2027, 1, 10, 10, 50, 0, 0, time.UTC)
+	since := time.Date(2027, 1, 10, 10, 5, 0, 0, time.UTC)
+	h := buildUptimeHistory(now, now, since,
+		[]queries.ListUptimeDailyRow{{Day: pgtype.Date{Time: startOfDay(now), Valid: true}}},
+		nil,
+		[]queries.ListUptimeIncidentsRow{{ID: 1, StartedAt: ts(time.Date(2027, 1, 10, 9, 0, 0, 0, time.UTC))}},
+	)
+	assert.Equal(t, 65*60, h.Days[89].DowntimeSeconds)
+}
