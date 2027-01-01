@@ -1005,6 +1005,7 @@ export type EnvironmentScrapeIssue = {
 };
 
 export type EnvironmentUptime = {
+    blocked: boolean;
     lastCheckedAt: string | null;
     lastError: string | null;
     lastLatencyMs: number | null;

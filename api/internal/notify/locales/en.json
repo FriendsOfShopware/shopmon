@@ -155,5 +155,6 @@
   "email.uptimeDown.subject": "{name} is down",
   "email.uptimeRecovered.subject": "{name} is back up",
   "check.uptime.down": "The shop API health check fails ({reason}). Check that the shop is running and reachable.",
-  "check.uptime.up": "The shop API health check answers again."
+  "check.uptime.up": "The shop API health check answers again.",
+  "check.uptime.blocked": "Shopmon's uptime checks are refused ({reason}). A firewall, bot protection or password protection blocks them, so outages cannot be detected. Allow requests with the user agent \"{userAgent}\" to {path}."
 }

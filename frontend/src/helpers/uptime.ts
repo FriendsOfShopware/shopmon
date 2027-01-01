@@ -9,11 +9,16 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  */
 export function uptimeSummary(
   uptime:
-    | Pick<EnvironmentUptime, "status" | "lastLatencyMs" | "lastError" | "lastStatusCode">
+    | (Pick<EnvironmentUptime, "status" | "lastLatencyMs" | "lastError" | "lastStatusCode"> &
+        Partial<Pick<EnvironmentUptime, "blocked">>)
     | null
     | undefined,
   t: Translate,
 ): string {
+  if (uptime?.blocked && uptime.status !== "down") {
+    const code = uptime.lastStatusCode ? `HTTP ${uptime.lastStatusCode}` : "-";
+    return t("shopDetail.uptimeBlocked", { reason: uptime.lastError ?? code });
+  }
   if (!uptime || uptime.status === "unknown") return t("shopDetail.uptimePending");
   if (uptime.status === "up") {
     return t("shopDetail.uptimeUp", { latency: uptime.lastLatencyMs ?? 0 });

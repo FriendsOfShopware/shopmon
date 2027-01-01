@@ -847,7 +847,8 @@ CREATE TABLE "environment_uptime" (
   "last_latency_ms" integer,
   "last_error" text,
   "status_changed_at" timestamp,
-  "interval_seconds" integer CHECK ("interval_seconds" IN (60, 120, 300, 600))
+  "interval_seconds" integer CHECK ("interval_seconds" IN (60, 120, 300, 600)),
+  "consecutive_blocked" integer NOT NULL DEFAULT 0
 );
 
 CREATE INDEX "idx_environment_uptime_next_check" ON "environment_uptime" ("next_check_at");

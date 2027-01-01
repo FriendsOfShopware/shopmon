@@ -307,6 +307,51 @@ func statusEvents(t *testing.T, pool *pgxpool.Pool, env int32) []queries.Environ
 	return events
 }
 
+func hasCheck(t *testing.T, pool *pgxpool.Pool, env int32, id string) bool {
+	t.Helper()
+	checks, err := queries.New(pool).GetEnvironmentChecks(context.Background(), env)
+	require.NoError(t, err)
+	for _, c := range checks {
+		if c.CheckID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRecordFlagsAShopThatKeepsRefusingChecks(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	_, err := pool.Exec(ctx, `UPDATE environment SET status = 'green' WHERE id = $1`, env)
+	require.NoError(t, err)
+
+	up := uptime.State{Status: uptime.StatusUp}
+	blocked := uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: up, Skipped: true,
+		Result: uptime.Result{Err: "HTTP 403", StatusCode: 403, Blocked: true},
+	}
+	for range uptime.BlockedThreshold - 1 {
+		require.NoError(t, record(repo, ctx, blocked))
+	}
+	assert.False(t, hasCheck(t, pool, env, "uptime.blocked"), "a few refused checks are not flagged yet")
+	assert.Equal(t, "green", environmentStatus(t, pool, env))
+
+	require.NoError(t, record(repo, ctx, blocked))
+	assert.True(t, hasCheck(t, pool, env, "uptime.blocked"))
+	assert.Equal(t, "yellow", environmentStatus(t, pool, env))
+	var key string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT reasons->0->>'messageKey' FROM environment_status_event WHERE environment_id = $1 ORDER BY id DESC LIMIT 1`, env).Scan(&key))
+	assert.Equal(t, "check.uptime.blocked", key)
+
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: up, Result: uptime.Result{OK: true, StatusCode: 200},
+	}))
+	assert.False(t, hasCheck(t, pool, env, "uptime.blocked"), "a check that gets through clears it")
+	assert.Equal(t, "green", environmentStatus(t, pool, env))
+}
+
 func TestRecordTurnsStatusRedWhileDown(t *testing.T) {
 	repo, pool, ids := setup(t, 1)
 	ctx := context.Background()

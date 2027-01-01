@@ -1037,6 +1037,9 @@ type EnvironmentUptime struct {
 	LastLatencyMs   *int       `json:"lastLatencyMs"`
 	LastError       *string    `json:"lastError"`
 	StatusChangedAt *time.Time `json:"statusChangedAt"`
+	// Blocked is true while a firewall, bot protection or password keeps
+	// refusing the checks, so the status cannot be measured.
+	Blocked bool `json:"blocked"`
 }
 
 // EnvironmentUptimeHistory is an environment's uptime over the last 90 days.

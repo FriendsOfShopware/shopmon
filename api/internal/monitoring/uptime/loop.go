@@ -290,7 +290,7 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 		Result:        res,
 	}
 
-	if res.OK || l.failureCounts(ctx, mon, checkedAt, held) {
+	if res.OK || (!res.Blocked && l.failureCounts(ctx, mon, checkedAt, held)) {
 		decision := l.cfg.Rules.Apply(mon.State, res.OK)
 		record.State = decision.State
 		record.Transition = decision.Transition

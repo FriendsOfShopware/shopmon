@@ -10,6 +10,7 @@ import (
 	"github.com/friendsofshopware/shopmon/api/internal/config"
 	"github.com/friendsofshopware/shopmon/api/internal/database"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
 	"github.com/friendsofshopware/shopmon/api/internal/ptr"
 	"github.com/friendsofshopware/shopmon/api/internal/shopware"
 	"github.com/jackc/pgx/v5"
@@ -356,6 +357,7 @@ func mapEnvironmentUptime(row *queries.EnvironmentUptime) *api.EnvironmentUptime
 		LastLatencyMs:   int32PointerToInt(row.LastLatencyMs),
 		LastError:       row.LastError,
 		StatusChangedAt: database.TimePtr(row.StatusChangedAt),
+		Blocked:         row.ConsecutiveBlocked >= uptime.BlockedThreshold,
 	}
 }
 

@@ -40,6 +40,14 @@ func TestHTTPProber(t *testing.T) {
 	assert.False(t, res.OK)
 	assert.Equal(t, 503, res.StatusCode)
 	assert.Equal(t, "HTTP 503", res.Err)
+	assert.False(t, res.Blocked, "a 503 is an outage, not a block")
+
+	for _, code := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests} {
+		status = code
+		res = p.Probe(context.Background(), srv.URL)
+		assert.False(t, res.OK)
+		assert.True(t, res.Blocked, code)
+	}
 }
 
 func TestHTTPProberTimeout(t *testing.T) {

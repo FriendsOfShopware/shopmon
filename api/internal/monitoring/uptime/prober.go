@@ -27,6 +27,18 @@ type Result struct {
 	StatusCode int
 	Latency    time.Duration
 	Err        string
+	// Blocked is set when the shop refused the request (401, 403 or 429):
+	// a firewall, bot protection or password stands in front of it, so the
+	// check says nothing about whether the shop is up.
+	Blocked bool
+}
+
+// BlockedThreshold is how many blocked checks in a row add the yellow
+// "blocked" check, so one rate-limited request does not.
+const BlockedThreshold = 3
+
+func isBlockedStatus(code int) bool {
+	return code == http.StatusUnauthorized || code == http.StatusForbidden || code == http.StatusTooManyRequests
 }
 
 // Prober checks one environment.
@@ -72,7 +84,12 @@ func (p *HTTPProber) Probe(ctx context.Context, environmentURL string) Result {
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyRead))
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return Result{StatusCode: resp.StatusCode, Latency: latency, Err: fmt.Sprintf("HTTP %d", resp.StatusCode)}
+		return Result{
+			StatusCode: resp.StatusCode,
+			Latency:    latency,
+			Err:        fmt.Sprintf("HTTP %d", resp.StatusCode),
+			Blocked:    isBlockedStatus(resp.StatusCode),
+		}
 	}
 	return Result{OK: true, StatusCode: resp.StatusCode, Latency: latency}
 }

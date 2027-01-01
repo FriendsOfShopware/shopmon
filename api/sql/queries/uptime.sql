@@ -35,11 +35,13 @@ RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecuti
       AND m.starts_at <= sqlc.arg(now)::timestamp AND m.ends_at > sqlc.arg(now)::timestamp
   )::boolean AS in_maintenance;
 
--- name: RecordUptimeCheck :exec
+-- name: RecordUptimeCheck :one
 -- Stores one check result. next_check_at only moves when a recheck is wanted
--- sooner than the claimed schedule.
+-- sooner than the claimed schedule. Returns how many checks in a row were
+-- blocked, this one included.
 UPDATE environment_uptime
 SET status = sqlc.arg(status),
+    consecutive_blocked = CASE WHEN sqlc.arg(blocked)::boolean THEN consecutive_blocked + 1 ELSE 0 END,
     consecutive_failures = sqlc.arg(consecutive_failures),
     consecutive_successes = sqlc.arg(consecutive_successes),
     last_checked_at = sqlc.arg(checked_at)::timestamp,
@@ -48,7 +50,8 @@ SET status = sqlc.arg(status),
     last_error = sqlc.narg(last_error),
     status_changed_at = CASE WHEN status <> sqlc.arg(status) THEN sqlc.arg(checked_at)::timestamp ELSE status_changed_at END,
     next_check_at = LEAST(next_check_at, COALESCE(sqlc.narg(next_check_at)::timestamp, next_check_at))
-WHERE environment_id = sqlc.arg(environment_id);
+WHERE environment_id = sqlc.arg(environment_id)
+RETURNING consecutive_blocked;
 
 -- name: OpenUptimeIncident :many
 -- Returns the new incident's id (none when one was already open).
@@ -90,6 +93,19 @@ RETURNING check_id;
 -- when there was one to remove.
 DELETE FROM environment_check
 WHERE environment_id = $1 AND check_id = 'uptime.down'
+RETURNING check_id;
+
+-- name: InsertUptimeBlockedCheck :many
+-- Adds the yellow check while a firewall or bot protection refuses the
+-- checks. Returns a row only when the check was missing.
+INSERT INTO environment_check (environment_id, check_id, level, message, message_key, params, source)
+VALUES (sqlc.arg(environment_id), 'uptime.blocked', 'yellow', 'The shop refuses Shopmon''s uptime checks.', 'check.uptime.blocked', sqlc.arg(params), 'Uptime')
+ON CONFLICT (environment_id, check_id) DO NOTHING
+RETURNING check_id;
+
+-- name: DeleteUptimeBlockedCheck :many
+DELETE FROM environment_check
+WHERE environment_id = $1 AND check_id = 'uptime.blocked'
 RETURNING check_id;
 
 -- name: GetEnvironmentStatusInputs :one

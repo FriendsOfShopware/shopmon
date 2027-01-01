@@ -155,5 +155,6 @@
   "email.uptimeDown.subject": "{name} ist nicht erreichbar",
   "email.uptimeRecovered.subject": "{name} ist wieder erreichbar",
   "check.uptime.down": "Der Health-Check der Shop-API schlägt fehl ({reason}). Prüfe, ob der Shop läuft und erreichbar ist.",
-  "check.uptime.up": "Der Health-Check der Shop-API antwortet wieder."
+  "check.uptime.up": "Der Health-Check der Shop-API antwortet wieder.",
+  "check.uptime.blocked": "Die Erreichbarkeitsprüfungen von Shopmon werden abgelehnt ({reason}). Eine Firewall, ein Bot-Schutz oder ein Passwortschutz blockiert sie, daher können Ausfälle nicht erkannt werden. Erlaube Anfragen mit dem User-Agent \"{userAgent}\" auf {path}."
 }

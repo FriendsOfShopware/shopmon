@@ -367,6 +367,7 @@ type EnvironmentUptime struct {
 	LastError            *string          `json:"last_error"`
 	StatusChangedAt      pgtype.Timestamp `json:"status_changed_at"`
 	IntervalSeconds      *int32           `json:"interval_seconds"`
+	ConsecutiveBlocked   int32            `json:"consecutive_blocked"`
 }
 
 type EnvironmentUptimeDaily struct {
