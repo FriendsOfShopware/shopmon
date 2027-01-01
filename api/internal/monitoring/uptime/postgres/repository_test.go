@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -181,6 +182,47 @@ func TestRecordOnlyPullsNextCheckForward(t *testing.T) {
 	}))
 	require.NoError(t, pool.QueryRow(ctx, `SELECT next_check_at FROM environment_uptime WHERE environment_id = $1`, env).Scan(&next))
 	assert.True(t, next.Equal(recheck))
+}
+
+func TestRecordAddsEachCheckToItsHourAndDay(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now.Add(-time.Hour), 0))
+
+	hour := now.Truncate(time.Hour)
+	up := uptime.State{Status: uptime.StatusUp}
+	for _, rec := range []uptime.CheckRecord{
+		{CheckedAt: hour.Add(time.Minute), State: up, Result: uptime.Result{OK: true, Latency: 120 * time.Millisecond}},
+		{CheckedAt: hour.Add(6 * time.Minute), State: up, Result: uptime.Result{OK: true, Latency: 300 * time.Millisecond}},
+		{CheckedAt: hour.Add(11 * time.Minute), State: up, Result: uptime.Result{Err: "timeout", Latency: 10 * time.Second}},
+		{CheckedAt: hour.Add(16 * time.Minute), State: up, Result: uptime.Result{Err: "timeout"}, Skipped: true},
+		{CheckedAt: hour.Add(61 * time.Minute), State: up, Result: uptime.Result{OK: true, Latency: 90 * time.Millisecond}},
+	} {
+		rec.EnvironmentID = env
+		require.NoError(t, record(repo, ctx, rec))
+	}
+
+	q := queries.New(pool)
+	hours, err := q.ListUptimeHourly(ctx, queries.ListUptimeHourlyParams{EnvironmentID: env, Since: timestamp(hour)})
+	require.NoError(t, err)
+	require.Len(t, hours, 2)
+	assert.Equal(t, int32(2), hours[0].ChecksOk)
+	assert.Equal(t, int32(1), hours[0].ChecksFailed)
+	assert.Equal(t, int32(1), hours[0].ChecksSkipped)
+	assert.Equal(t, int64(420), hours[0].LatencySumMs, "failed checks do not add latency")
+	assert.Equal(t, int32(300), hours[0].LatencyMaxMs)
+	assert.Equal(t, int32(1), hours[1].ChecksOk)
+
+	days, err := q.ListUptimeDaily(ctx, queries.ListUptimeDailyParams{EnvironmentID: env, Since: pgtype.Date{Time: hour.AddDate(0, 0, -1), Valid: true}})
+	require.NoError(t, err)
+	var ok, failed, skipped int32
+	for _, d := range days {
+		ok += d.ChecksOk
+		failed += d.ChecksFailed
+		skipped += d.ChecksSkipped
+	}
+	assert.Equal(t, [3]int32{3, 1, 1}, [3]int32{ok, failed, skipped})
 }
 
 func TestEnvironmentDeleteCascades(t *testing.T) {

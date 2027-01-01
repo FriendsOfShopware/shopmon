@@ -115,6 +115,15 @@ func registerEnvironments(api huma.API, h *Handler) {
 	}, h.GetEnvironmentStatusEvents)
 
 	huma.Register(api, huma.Operation{
+		OperationID: "getEnvironmentUptimeHistory",
+		Method:      http.MethodGet,
+		Path:        "/environments/{environmentId}/uptime",
+		Summary:     "Get the uptime history for an environment: 90 days, latency of the last 24 hours and incidents",
+		Tags:        []string{"Environments"},
+		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound},
+	}, h.GetEnvironmentUptimeHistory)
+
+	huma.Register(api, huma.Operation{
 		OperationID: "getEnvironmentAccounts",
 		Method:      http.MethodGet,
 		Path:        "/environments/{environmentId}/accounts",

@@ -12,6 +12,75 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addUptimeDaily = `-- name: AddUptimeDaily :exec
+INSERT INTO environment_uptime_daily (environment_id, day, checks_ok, checks_failed, checks_skipped, latency_sum_ms, latency_max_ms)
+VALUES ($1, ($2::timestamp)::date, $3, $4, $5, $6::bigint, $7)
+ON CONFLICT (environment_id, day) DO UPDATE SET
+    checks_ok = environment_uptime_daily.checks_ok + EXCLUDED.checks_ok,
+    checks_failed = environment_uptime_daily.checks_failed + EXCLUDED.checks_failed,
+    checks_skipped = environment_uptime_daily.checks_skipped + EXCLUDED.checks_skipped,
+    latency_sum_ms = environment_uptime_daily.latency_sum_ms + EXCLUDED.latency_sum_ms,
+    latency_max_ms = GREATEST(environment_uptime_daily.latency_max_ms, EXCLUDED.latency_max_ms)
+`
+
+type AddUptimeDailyParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	CheckedAt     pgtype.Timestamp `json:"checked_at"`
+	Ok            int32            `json:"ok"`
+	Failed        int32            `json:"failed"`
+	Skipped       int32            `json:"skipped"`
+	LatencyMs     int64            `json:"latency_ms"`
+	LatencyMaxMs  int32            `json:"latency_max_ms"`
+}
+
+func (q *Queries) AddUptimeDaily(ctx context.Context, arg AddUptimeDailyParams) error {
+	_, err := q.db.Exec(ctx, addUptimeDaily,
+		arg.EnvironmentID,
+		arg.CheckedAt,
+		arg.Ok,
+		arg.Failed,
+		arg.Skipped,
+		arg.LatencyMs,
+		arg.LatencyMaxMs,
+	)
+	return err
+}
+
+const addUptimeHourly = `-- name: AddUptimeHourly :exec
+INSERT INTO environment_uptime_hourly (environment_id, hour, checks_ok, checks_failed, checks_skipped, latency_sum_ms, latency_max_ms)
+VALUES ($1, date_trunc('hour', $2::timestamp), $3, $4, $5, $6::bigint, $7)
+ON CONFLICT (environment_id, hour) DO UPDATE SET
+    checks_ok = environment_uptime_hourly.checks_ok + EXCLUDED.checks_ok,
+    checks_failed = environment_uptime_hourly.checks_failed + EXCLUDED.checks_failed,
+    checks_skipped = environment_uptime_hourly.checks_skipped + EXCLUDED.checks_skipped,
+    latency_sum_ms = environment_uptime_hourly.latency_sum_ms + EXCLUDED.latency_sum_ms,
+    latency_max_ms = GREATEST(environment_uptime_hourly.latency_max_ms, EXCLUDED.latency_max_ms)
+`
+
+type AddUptimeHourlyParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	CheckedAt     pgtype.Timestamp `json:"checked_at"`
+	Ok            int32            `json:"ok"`
+	Failed        int32            `json:"failed"`
+	Skipped       int32            `json:"skipped"`
+	LatencyMs     int64            `json:"latency_ms"`
+	LatencyMaxMs  int32            `json:"latency_max_ms"`
+}
+
+// Adds one check to its hour. Latency counts only for checks that answered.
+func (q *Queries) AddUptimeHourly(ctx context.Context, arg AddUptimeHourlyParams) error {
+	_, err := q.db.Exec(ctx, addUptimeHourly,
+		arg.EnvironmentID,
+		arg.CheckedAt,
+		arg.Ok,
+		arg.Failed,
+		arg.Skipped,
+		arg.LatencyMs,
+		arg.LatencyMaxMs,
+	)
+	return err
+}
+
 const claimDueUptimeMonitors = `-- name: ClaimDueUptimeMonitors :many
 WITH due AS (
   SELECT u.environment_id
@@ -216,6 +285,152 @@ func (q *Queries) IsUptimeIncidentOpen(ctx context.Context, id int32) (bool, err
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const listUptimeDaily = `-- name: ListUptimeDaily :many
+SELECT day, checks_ok, checks_failed, checks_skipped, latency_sum_ms, latency_max_ms
+FROM environment_uptime_daily
+WHERE environment_id = $1 AND day >= $2::date
+ORDER BY day
+`
+
+type ListUptimeDailyParams struct {
+	EnvironmentID int32       `json:"environment_id"`
+	Since         pgtype.Date `json:"since"`
+}
+
+type ListUptimeDailyRow struct {
+	Day           pgtype.Date `json:"day"`
+	ChecksOk      int32       `json:"checks_ok"`
+	ChecksFailed  int32       `json:"checks_failed"`
+	ChecksSkipped int32       `json:"checks_skipped"`
+	LatencySumMs  int64       `json:"latency_sum_ms"`
+	LatencyMaxMs  int32       `json:"latency_max_ms"`
+}
+
+func (q *Queries) ListUptimeDaily(ctx context.Context, arg ListUptimeDailyParams) ([]ListUptimeDailyRow, error) {
+	rows, err := q.db.Query(ctx, listUptimeDaily, arg.EnvironmentID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUptimeDailyRow{}
+	for rows.Next() {
+		var i ListUptimeDailyRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.ChecksOk,
+			&i.ChecksFailed,
+			&i.ChecksSkipped,
+			&i.LatencySumMs,
+			&i.LatencyMaxMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUptimeHourly = `-- name: ListUptimeHourly :many
+SELECT hour, checks_ok, checks_failed, checks_skipped, latency_sum_ms, latency_max_ms
+FROM environment_uptime_hourly
+WHERE environment_id = $1 AND hour >= $2::timestamp
+ORDER BY hour
+`
+
+type ListUptimeHourlyParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	Since         pgtype.Timestamp `json:"since"`
+}
+
+type ListUptimeHourlyRow struct {
+	Hour          pgtype.Timestamp `json:"hour"`
+	ChecksOk      int32            `json:"checks_ok"`
+	ChecksFailed  int32            `json:"checks_failed"`
+	ChecksSkipped int32            `json:"checks_skipped"`
+	LatencySumMs  int64            `json:"latency_sum_ms"`
+	LatencyMaxMs  int32            `json:"latency_max_ms"`
+}
+
+func (q *Queries) ListUptimeHourly(ctx context.Context, arg ListUptimeHourlyParams) ([]ListUptimeHourlyRow, error) {
+	rows, err := q.db.Query(ctx, listUptimeHourly, arg.EnvironmentID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUptimeHourlyRow{}
+	for rows.Next() {
+		var i ListUptimeHourlyRow
+		if err := rows.Scan(
+			&i.Hour,
+			&i.ChecksOk,
+			&i.ChecksFailed,
+			&i.ChecksSkipped,
+			&i.LatencySumMs,
+			&i.LatencyMaxMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUptimeIncidents = `-- name: ListUptimeIncidents :many
+SELECT id, started_at, resolved_at, status_code, error
+FROM environment_uptime_incident
+WHERE environment_id = $1
+  AND (resolved_at IS NULL OR resolved_at >= $2::timestamp)
+ORDER BY started_at DESC
+LIMIT $3
+`
+
+type ListUptimeIncidentsParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	Since         pgtype.Timestamp `json:"since"`
+	MaxRows       int32            `json:"max_rows"`
+}
+
+type ListUptimeIncidentsRow struct {
+	ID         int32            `json:"id"`
+	StartedAt  pgtype.Timestamp `json:"started_at"`
+	ResolvedAt pgtype.Timestamp `json:"resolved_at"`
+	StatusCode *int32           `json:"status_code"`
+	Error      *string          `json:"error"`
+}
+
+// Incidents that were open at any time since the given moment, newest first.
+func (q *Queries) ListUptimeIncidents(ctx context.Context, arg ListUptimeIncidentsParams) ([]ListUptimeIncidentsRow, error) {
+	rows, err := q.db.Query(ctx, listUptimeIncidents, arg.EnvironmentID, arg.Since, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUptimeIncidentsRow{}
+	for rows.Next() {
+		var i ListUptimeIncidentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StartedAt,
+			&i.ResolvedAt,
+			&i.StatusCode,
+			&i.Error,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUptimeIncidentsForAlerts = `-- name: ListUptimeIncidentsForAlerts :many

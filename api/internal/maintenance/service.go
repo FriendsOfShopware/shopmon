@@ -42,6 +42,9 @@ func (s *Service) CleanupOldData(ctx context.Context) error {
 	if err := s.queries.CleanupOldSitespeedData(ctx); err != nil {
 		return fmt.Errorf("cleanup old sitespeed data: %w", err)
 	}
+	if err := s.queries.CleanupOldUptimeHistory(ctx); err != nil {
+		return fmt.Errorf("cleanup old uptime history: %w", err)
+	}
 	if err := s.queries.CleanupExpiredBans(ctx); err != nil {
 		return fmt.Errorf("cleanup expired bans: %w", err)
 	}

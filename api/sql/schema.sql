@@ -866,3 +866,34 @@ CREATE INDEX "idx_environment_uptime_incident_env" ON "environment_uptime_incide
 -- third failure cannot open two incidents.
 CREATE UNIQUE INDEX "idx_environment_uptime_incident_open" ON "environment_uptime_incident" ("environment_id")
   WHERE "resolved_at" IS NULL;
+
+-- Uptime history: check counts and latency per environment and hour, and per
+-- day for the 90-day bar. Each check adds to both rows, so any number of
+-- worker replicas can write the same hour. Raw check results are not kept.
+CREATE TABLE "environment_uptime_hourly" (
+  "environment_id" integer NOT NULL REFERENCES "environment"("id") ON DELETE cascade,
+  "hour" timestamp NOT NULL,
+  -- Checks that answered, failed, and failed while the failure did not count
+  -- (Shopmon behind schedule, a deployment settling, canaries unreachable).
+  "checks_ok" integer NOT NULL DEFAULT 0,
+  "checks_failed" integer NOT NULL DEFAULT 0,
+  "checks_skipped" integer NOT NULL DEFAULT 0,
+  -- Latency of the checks that answered.
+  "latency_sum_ms" bigint NOT NULL DEFAULT 0,
+  "latency_max_ms" integer NOT NULL DEFAULT 0,
+  PRIMARY KEY ("environment_id", "hour")
+);
+
+CREATE TABLE "environment_uptime_daily" (
+  "environment_id" integer NOT NULL REFERENCES "environment"("id") ON DELETE cascade,
+  "day" date NOT NULL,
+  "checks_ok" integer NOT NULL DEFAULT 0,
+  "checks_failed" integer NOT NULL DEFAULT 0,
+  "checks_skipped" integer NOT NULL DEFAULT 0,
+  "latency_sum_ms" bigint NOT NULL DEFAULT 0,
+  "latency_max_ms" integer NOT NULL DEFAULT 0,
+  PRIMARY KEY ("environment_id", "day")
+);
+
+CREATE INDEX "idx_environment_uptime_hourly_hour" ON "environment_uptime_hourly" ("hour");
+CREATE INDEX "idx_environment_uptime_daily_day" ON "environment_uptime_daily" ("day");

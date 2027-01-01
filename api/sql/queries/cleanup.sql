@@ -17,3 +17,14 @@ WHERE banned = true AND ban_expires IS NOT NULL AND ban_expires < NOW();
 DELETE FROM environment_account_event
 WHERE detected_at < NOW() - interval '180 days'
   AND (level = 'info' OR acknowledged_at IS NOT NULL);
+
+-- name: CleanupOldUptimeHistory :exec
+-- Hourly rows feed the 24 hour latency chart and are kept 30 days. Daily rows
+-- and resolved incidents are kept 2 years. An open incident is never deleted.
+WITH hourly AS (
+    DELETE FROM environment_uptime_hourly WHERE hour < NOW() - interval '30 days'
+), daily AS (
+    DELETE FROM environment_uptime_daily WHERE day < (NOW() - interval '2 years')::date
+)
+DELETE FROM environment_uptime_incident
+WHERE resolved_at IS NOT NULL AND resolved_at < NOW() - interval '2 years';

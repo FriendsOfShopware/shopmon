@@ -29,6 +29,10 @@ type CheckRecord struct {
 	Result        Result
 	// NextCheckAt, when set, pulls the next check forward (a recheck).
 	NextCheckAt *time.Time
+	// Skipped marks a failed check that did not count against the shop,
+	// because Shopmon was behind, a deployment was settling or the canaries
+	// were unreachable. History shows it as no data, not as downtime.
+	Skipped bool
 }
 
 // Repository is the persistence the loop needs.
@@ -297,6 +301,7 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 			metrics.RecordUptimeCheck(ctx, metrics.OutcomeError)
 		}
 	} else {
+		record.Skipped = true
 		metrics.RecordUptimeCheck(ctx, metrics.OutcomeSkipped)
 	}
 

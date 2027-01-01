@@ -1,0 +1,198 @@
+package environment
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/friendsofshopware/shopmon/api/internal/api"
+	"github.com/friendsofshopware/shopmon/api/internal/database"
+	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+const (
+	uptimeHistoryDays  = 90
+	uptimeHistoryHours = 24
+	uptimeIncidentsMax = 100
+)
+
+// UptimeHistory returns the 90-day bar, the last 24 hours of latency and the
+// incidents of an environment.
+func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentID int32) (*api.EnvironmentUptimeHistory, error) {
+	environment, err := s.queries.GetEnvironmentByID(ctx, environmentID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("get environment: %w", err)
+	}
+	member, err := s.authorizer.IsMember(ctx, userID, environment.OrganizationID)
+	if err != nil {
+		return nil, fmt.Errorf("authorize organization membership: %w", err)
+	}
+	if !member {
+		return nil, ErrNotAuthorized
+	}
+
+	now := time.Now().UTC()
+	firstDay := startOfDay(now).AddDate(0, 0, -(uptimeHistoryDays - 1))
+	firstHour := now.Truncate(time.Hour).Add(-(uptimeHistoryHours - 1) * time.Hour)
+
+	days, err := s.queries.ListUptimeDaily(ctx, queries.ListUptimeDailyParams{
+		EnvironmentID: environmentID,
+		Since:         pgtype.Date{Time: firstDay, Valid: true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list uptime days: %w", err)
+	}
+	hours, err := s.queries.ListUptimeHourly(ctx, queries.ListUptimeHourlyParams{
+		EnvironmentID: environmentID,
+		Since:         pgtype.Timestamp{Time: firstHour, Valid: true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list uptime hours: %w", err)
+	}
+	incidents, err := s.queries.ListUptimeIncidents(ctx, queries.ListUptimeIncidentsParams{
+		EnvironmentID: environmentID,
+		Since:         pgtype.Timestamp{Time: firstDay, Valid: true},
+		MaxRows:       uptimeIncidentsMax,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list uptime incidents: %w", err)
+	}
+	return buildUptimeHistory(now, days, hours, incidents), nil
+}
+
+// buildUptimeHistory turns the stored rows into the response. Downtime comes
+// from incidents, not from failed checks: a failure only counts once three in
+// a row agree, and rechecks would skew a plain ratio of checks.
+func buildUptimeHistory(now time.Time, dayRows []queries.ListUptimeDailyRow, hourRows []queries.ListUptimeHourlyRow, incidentRows []queries.ListUptimeIncidentsRow) *api.EnvironmentUptimeHistory {
+	now = now.UTC()
+	today := startOfDay(now)
+	firstDay := today.AddDate(0, 0, -(uptimeHistoryDays - 1))
+
+	checksByDay := make(map[time.Time]int, len(dayRows))
+	for _, row := range dayRows {
+		if !row.Day.Valid {
+			continue
+		}
+		checksByDay[startOfDay(row.Day.Time)] = int(row.ChecksOk + row.ChecksFailed)
+	}
+
+	type span struct{ from, to time.Time }
+	spans := make([]span, 0, len(incidentRows))
+	incidents := make([]api.UptimeIncident, 0, len(incidentRows))
+	for _, row := range incidentRows {
+		started := row.StartedAt.Time.UTC()
+		end := now
+		resolved := database.TimePtr(row.ResolvedAt)
+		if resolved != nil {
+			end = resolved.UTC()
+		}
+		spans = append(spans, span{started, end})
+		incidents = append(incidents, api.UptimeIncident{
+			Id:              int(row.ID),
+			StartedAt:       started,
+			ResolvedAt:      resolved,
+			DurationSeconds: int(max(end.Sub(started), 0) / time.Second),
+			StatusCode:      int32PointerToInt(row.StatusCode),
+			Error:           row.Error,
+		})
+	}
+
+	history := &api.EnvironmentUptimeHistory{
+		Days:      make([]api.UptimeDay, 0, uptimeHistoryDays),
+		Hours:     make([]api.UptimeHour, 0, uptimeHistoryHours),
+		Incidents: incidents,
+	}
+
+	var monitored30, down30, monitored90, down90 time.Duration
+	last30 := today.AddDate(0, 0, -29)
+	for d := firstDay; !d.After(today); d = d.AddDate(0, 0, 1) {
+		dayEnd := d.AddDate(0, 0, 1)
+		if dayEnd.After(now) {
+			dayEnd = now
+		}
+		var downtime time.Duration
+		for _, sp := range spans {
+			from, to := maxTime(sp.from, d), minTime(sp.to, dayEnd)
+			if to.After(from) {
+				downtime += to.Sub(from)
+			}
+		}
+		checks := checksByDay[d]
+		day := api.UptimeDay{
+			Date:            d.Format(time.DateOnly),
+			Checks:          checks,
+			DowntimeSeconds: int(downtime / time.Second),
+		}
+		// A day counts as monitored when it had checks or an open incident.
+		if checks > 0 || downtime > 0 {
+			length := dayEnd.Sub(d)
+			downtime = min(downtime, length)
+			availability := 1 - downtime.Seconds()/length.Seconds()
+			day.Availability = &availability
+			monitored90 += length
+			down90 += downtime
+			if !d.Before(last30) {
+				monitored30 += length
+				down30 += downtime
+			}
+		}
+		history.Days = append(history.Days, day)
+	}
+	history.Availability30d = ratioUp(monitored30, down30)
+	history.Availability90d = ratioUp(monitored90, down90)
+
+	byHour := make(map[time.Time]queries.ListUptimeHourlyRow, len(hourRows))
+	for _, row := range hourRows {
+		byHour[row.Hour.Time.UTC().Truncate(time.Hour)] = row
+	}
+	firstHour := now.Truncate(time.Hour).Add(-(uptimeHistoryHours - 1) * time.Hour)
+	for h := firstHour; !h.After(now); h = h.Add(time.Hour) {
+		row := byHour[h]
+		hour := api.UptimeHour{
+			Hour:   h,
+			Checks: int(row.ChecksOk + row.ChecksFailed),
+			Failed: int(row.ChecksFailed),
+		}
+		if row.ChecksOk > 0 {
+			avg := int(row.LatencySumMs / int64(row.ChecksOk))
+			peak := int(row.LatencyMaxMs)
+			hour.AvgLatencyMs = &avg
+			hour.MaxLatencyMs = &peak
+		}
+		history.Hours = append(history.Hours, hour)
+	}
+	return history
+}
+
+func ratioUp(monitored, down time.Duration) *float64 {
+	if monitored <= 0 {
+		return nil
+	}
+	v := 1 - down.Seconds()/monitored.Seconds()
+	return &v
+}
+
+func startOfDay(t time.Time) time.Time {
+	t = t.UTC()
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}

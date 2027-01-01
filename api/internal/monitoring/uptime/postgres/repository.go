@@ -109,6 +109,10 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 		return result, fmt.Errorf("record uptime check: %w", err)
 	}
 
+	if err = addToHistory(ctx, q, record); err != nil {
+		return result, err
+	}
+
 	switch record.Transition {
 	case uptime.TransitionDown:
 		if _, err = q.OpenUptimeIncident(ctx, queries.OpenUptimeIncidentParams{
@@ -313,6 +317,45 @@ func (r *Repository) MarkAlertSent(ctx context.Context, alert uptime.Alert) erro
 		Expires: timestamp(time.Now().UTC().Add(alertSentTTL)),
 	}); err != nil {
 		return fmt.Errorf("mark uptime alert sent: %w", err)
+	}
+	return nil
+}
+
+// addToHistory counts the check in its hour and its day.
+func addToHistory(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) error {
+	var ok, failed, skipped int32
+	var latency int32
+	switch {
+	case record.Result.OK:
+		ok = 1
+		latency = int32(min(record.Result.Latency.Milliseconds(), 1<<31-1)) //nolint:gosec // clamped above
+	case record.Skipped:
+		skipped = 1
+	default:
+		failed = 1
+	}
+	checkedAt := timestamp(record.CheckedAt)
+	if err := q.AddUptimeHourly(ctx, queries.AddUptimeHourlyParams{
+		EnvironmentID: record.EnvironmentID,
+		CheckedAt:     checkedAt,
+		Ok:            ok,
+		Failed:        failed,
+		Skipped:       skipped,
+		LatencyMs:     int64(latency),
+		LatencyMaxMs:  latency,
+	}); err != nil {
+		return fmt.Errorf("add uptime hourly: %w", err)
+	}
+	if err := q.AddUptimeDaily(ctx, queries.AddUptimeDailyParams{
+		EnvironmentID: record.EnvironmentID,
+		CheckedAt:     checkedAt,
+		Ok:            ok,
+		Failed:        failed,
+		Skipped:       skipped,
+		LatencyMs:     int64(latency),
+		LatencyMaxMs:  latency,
+	}); err != nil {
+		return fmt.Errorf("add uptime daily: %w", err)
 	}
 	return nil
 }

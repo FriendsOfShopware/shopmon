@@ -1013,6 +1013,14 @@ export type EnvironmentUptime = {
     statusChangedAt: string | null;
 };
 
+export type EnvironmentUptimeHistory = {
+    availability30d: number | null;
+    availability90d: number | null;
+    days: Array<UptimeDay>;
+    hours: Array<UptimeHour>;
+    incidents: Array<UptimeIncident>;
+};
+
 export type ErrorResponse = {
     message: string;
 };
@@ -1532,6 +1540,30 @@ export type UpdateSsoProviderRequest = {
 
 export type UpdateUserRequest = {
     name: string;
+};
+
+export type UptimeDay = {
+    availability: number | null;
+    checks: number;
+    date: string;
+    downtimeSeconds: number;
+};
+
+export type UptimeHour = {
+    avgLatencyMs: number | null;
+    checks: number;
+    failed: number;
+    hour: string;
+    maxLatencyMs: number | null;
+};
+
+export type UptimeIncident = {
+    durationSeconds: number;
+    error: string | null;
+    id: number;
+    resolvedAt: string | null;
+    startedAt: string;
+    statusCode: number | null;
 };
 
 export type UrlResponse = {
@@ -5453,6 +5485,52 @@ export type RescheduleTaskResponses = {
 };
 
 export type RescheduleTaskResponse = RescheduleTaskResponses[keyof RescheduleTaskResponses];
+
+export type GetEnvironmentUptimeHistoryData = {
+    body?: never;
+    path: {
+        /**
+         * Environment ID
+         */
+        environmentId: number;
+    };
+    query?: never;
+    url: '/environments/{environmentId}/uptime';
+};
+
+export type GetEnvironmentUptimeHistoryErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorResponse;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorResponse;
+};
+
+export type GetEnvironmentUptimeHistoryError = GetEnvironmentUptimeHistoryErrors[keyof GetEnvironmentUptimeHistoryErrors];
+
+export type GetEnvironmentUptimeHistoryResponses = {
+    /**
+     * OK
+     */
+    200: EnvironmentUptimeHistory;
+};
+
+export type GetEnvironmentUptimeHistoryResponse = GetEnvironmentUptimeHistoryResponses[keyof GetEnvironmentUptimeHistoryResponses];
 
 export type GetHealthData = {
     body?: never;

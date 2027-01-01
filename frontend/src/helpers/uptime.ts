@@ -22,3 +22,36 @@ export function uptimeSummary(
     uptime.lastError ?? (uptime.lastStatusCode ? `HTTP ${uptime.lastStatusCode}` : "-");
   return t("shopDetail.uptimeDown", { reason });
 }
+
+export type UptimeTone = "up" | "minor" | "major" | "none";
+
+/**
+ * Colour of one day in the 90-day bar. Any downtime makes a day yellow, and
+ * more than 1% of the day (about 15 minutes) makes it red.
+ */
+export function uptimeDayTone(availability: number | null | undefined): UptimeTone {
+  if (availability === null || availability === undefined) return "none";
+  if (availability >= 1) return "up";
+  if (availability >= 0.99) return "minor";
+  return "major";
+}
+
+/** Availability as a percentage with up to three decimals, never rounded up to 100. */
+export function formatAvailability(availability: number | null | undefined): string {
+  if (availability === null || availability === undefined) return "–";
+  const percent = Math.floor(availability * 100_000) / 1000;
+  return `${percent.toLocaleString(undefined, { maximumFractionDigits: 3 })}%`;
+}
+
+/** A duration like "2 h 5 min", "45 min" or "30 s". */
+export function formatUptimeDuration(seconds: number): string {
+  if (seconds < 60) return `${Math.max(0, Math.round(seconds))} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours < 24) return rest ? `${hours} h ${rest} min` : `${hours} h`;
+  const days = Math.floor(hours / 24);
+  const restHours = hours % 24;
+  return restHours ? `${days} d ${restHours} h` : `${days} d`;
+}

@@ -49,6 +49,7 @@ describe("EnvironmentNav", () => {
     expect(labels(wrapper)).toEqual([
       "Overview",
       "Checks",
+      "Uptime",
       "Status history",
       "Sitespeed",
       "Extensions",
@@ -80,6 +81,13 @@ describe("EnvironmentNav", () => {
     expect(link(wrapper, "Checks").text()).toBe("Checks1");
     expect(link(wrapper, "Checks").html()).toContain("text-destructive");
     expect(link(wrapper, "Extensions").text()).toBe("Extensions");
+  });
+
+  it("flags uptime while the shop is down", () => {
+    expect(link(mountNav({ uptime: { status: "up" } as never }), "Uptime").text()).toBe("Uptime");
+    const down = link(mountNav({ uptime: { status: "down" } as never }), "Uptime");
+    expect(down.text()).toBe("Uptime1");
+    expect(down.html()).toContain("text-destructive");
   });
 
   it("marks deployments as current on a single deployment", () => {
