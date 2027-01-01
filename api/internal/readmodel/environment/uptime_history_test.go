@@ -174,3 +174,23 @@ func TestUptimeHistoryDoesNotCountPausedTimeAsUptime(t *testing.T) {
 		assert.InDelta(t, 0, *today.Availability, 1e-9)
 	}
 }
+
+func TestUptimeHistoryDoesNotCountAPauseInsideAnOutageAsDowntime(t *testing.T) {
+	// Down from 08:00. Checks ran 08:00-10:00, were paused 10:00-14:00 and
+	// ran again (still down) 14:00-16:00: only the four checked hours count.
+	now := time.Date(2027, 1, 10, 16, 0, 0, 0, time.UTC)
+	mask := int32(1<<8 | 1<<9 | 1<<14 | 1<<15)
+	h := buildUptimeHistory(now, now,
+		[]queries.ListUptimeDailyRow{
+			day(now.AddDate(0, 0, -1), 288, 0, 0, 24),
+			{Day: pgtype.Date{Time: startOfDay(now), Valid: true}, ChecksOk: 96, ChecksFailed: 48, MonitoredHoursMask: mask | 0xff},
+		},
+		nil,
+		[]queries.ListUptimeIncidentsRow{{ID: 1, StartedAt: ts(startOfDay(now).Add(8 * time.Hour))}},
+	)
+	today := h.Days[89]
+	assert.Equal(t, 4*3600, today.DowntimeSeconds)
+	require.NotNil(t, today.Availability)
+	// Watched: 00:00-10:00 and 14:00-16:00 = 12 hours, 4 of them down.
+	assert.InDelta(t, 8.0/12, *today.Availability, 1e-9)
+}
