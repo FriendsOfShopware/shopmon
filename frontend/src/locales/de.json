@@ -649,7 +649,27 @@
     "statusHistoryEmpty": "Keine Warnungen oder Fehler in den letzten 30 Tagen.",
     "day": "Tag",
     "loadFailed": "Die Dashboard-Daten konnten nicht geladen werden.",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "setup": {
+      "title": "Verbinden Sie Ihren ersten Shop",
+      "text": "Shopmon beobachtet Ihre Shopware-Shops und sagt Ihnen, worum Sie sich kümmern sollten. Los geht es mit einem Shop.",
+      "connect": {
+        "title": "Verbinden",
+        "text": "Installieren Sie FroshTools im Shop und fügen Sie hier einen Code ein."
+      },
+      "check": {
+        "title": "Ergebnis ansehen",
+        "text": "Die erste Prüfung umfasst Sicherheit, Erweiterungen, Aufgaben und Konfiguration."
+      },
+      "alerts": {
+        "title": "Meldungen erhalten",
+        "text": "Erfahren Sie per E-Mail von Ausfällen und neuen Problemen."
+      },
+      "start": "Einrichtung starten",
+      "unfinished": "{name} ist verbunden. Schalten Sie Meldungen ein, um von Problemen zu erfahren.",
+      "continue": "Einrichtung fortsetzen",
+      "dismiss": "Nicht jetzt"
+    }
   },
   "settings": {
     "emailConfirmationFailed": "Ihre E-Mail-Adresse wurde aktualisiert und Sie wurden abgemeldet. Die Bestätigungs-E-Mail konnte nicht gesendet werden. Versuchen Sie es auf der Anmeldeseite über „Bestätigungs-E-Mail erneut senden“ erneut.",
@@ -756,9 +776,9 @@
     "editEnvironment": "{name} bearbeiten",
     "environmentInfo": "Umgebungs-Informationen",
     "integration": "Integration",
-    "integrationDesc": "Der einfachste Weg loszulegen ist die Installation des {pluginLink} oder die Erstellung einer Integration in Ihrer Shopware-Administration mit den folgenden Berechtigungen",
-    "pluginName": "Shopmon Plugin",
-    "connectPlugin": "Über Shopmon Plugin verbinden",
+    "integrationDesc": "Am einfachsten geht es mit dem Einrichtungscode aus {pluginLink}. Sie können auch in Ihrer Shopware-Administration eine Integration anlegen und deren Zugangsschlüssel hier eintragen.",
+    "pluginName": "FroshTools",
+    "connectPlugin": "Einrichtungscode verwenden",
     "clientId": "Client-ID",
     "clientSecret": "Client-Secret",
     "healthChecks": "Health-Checks",
@@ -782,9 +802,9 @@
     "bypassAuthHeader": "Authentifizierungs-Header umgehen",
     "bypassAuthHeaderDesc": "Wenn Ihre Website durch Authentifizierung geschützt ist, konfigurieren Sie bitte den Header shopmon-shop-token mit dem untenstehenden Wert als Ausnahme, damit Shopmon normal funktionieren kann.",
     "tokenCopied": "Token in die Zwischenablage kopiert",
-    "base64Error": "Bitte geben Sie einen Base64-String ein",
-    "base64InvalidData": "Ungültige Daten: erforderliche Felder fehlen (url, clientId, clientSecret)",
-    "base64InvalidFormat": "Ungültiger Base64-String oder JSON-Format",
+    "base64Error": "Fügen Sie zuerst den Einrichtungscode ein.",
+    "base64InvalidData": "Das ist kein vollständiger Einrichtungscode. Kopieren Sie ihn erneut aus dem Tab Shopmon.",
+    "base64InvalidFormat": "Das ist kein vollständiger Einrichtungscode. Kopieren Sie ihn erneut aus dem Tab Shopmon.",
     "addEnvironment": "Umgebung hinzufügen",
     "createShopFirst": "Erstellen Sie zuerst ein Shop",
     "shopsGroupDescription": "Shops fassen verwandte Umgebungen zusammen. Zum Beispiel:",
@@ -1135,14 +1155,14 @@
     "currentPassword": "Aktuelles Passwort"
   },
   "pluginModal": {
-    "title": "Über Shopmon Plugin verbinden",
-    "subtitle": "Importieren Sie Ihre Shop-Zugangsdaten automatisch in drei Schritten.",
-    "step1Title": "Plugin installieren",
-    "step1Desc": "Installieren und aktivieren Sie das {link} Plugin in Ihrer Shopware-Administration.",
-    "step2Title": "Verbindungsstring kopieren",
-    "step2Desc": "Öffnen Sie die Plugin-Konfiguration und kopieren Sie den Base64-Verbindungsstring.",
-    "step3Title": "Hier einfügen",
-    "importData": "Verbindung importieren"
+    "title": "Mit FroshTools verbinden",
+    "subtitle": "Ein Code trägt die URL und die Zugangsschlüssel ein.",
+    "step1Title": "FroshTools im Shop installieren",
+    "step1Desc": "Laden Sie {link} aus dem Shopware Store und aktivieren Sie die Erweiterung. Für Shops vor Shopware 6.6 nehmen Sie stattdessen {older}.",
+    "step2Title": "Einrichtungscode erzeugen",
+    "step2Desc": "Öffnen Sie in Ihrer Administration Frosh Tools und dort den Tab Shopmon, und legen Sie die Integration an. Der Code wird nur einmal angezeigt. Für einen neuen Code entfernen Sie die Integration dort und legen sie erneut an.",
+    "step3Title": "Einrichtungscode hier einfügen",
+    "importData": "Code übernehmen"
   },
   "changelogModal": {
     "title": "Umgebungs-Änderungsprotokoll - {date}",
@@ -1285,17 +1305,6 @@
   },
   "orgSwitcher": {
     "switchOrganization": "Organisation wechseln"
-  },
-  "onboarding": {
-    "welcome": "Willkommen",
-    "title": "Organisation einrichten",
-    "description": "Organisationen sind der zentrale Ort für Ihre Shopware-Umgebungen, Shops und Teammitglieder. Erstellen Sie eine, um loszulegen, oder bitten Sie einen Kollegen, Sie einzuladen.",
-    "createTitle": "Neue Organisation erstellen",
-    "createDescription": "Starten Sie mit einer eigenen Organisation. Sie können später Teammitglieder einladen.",
-    "orgNamePlaceholder": "z.B. Meine Firma",
-    "createButton": "Organisation erstellen",
-    "inviteTitle": "Bestehender Organisation beitreten",
-    "inviteDescription": "Wenn Ihr Team bereits Shopmon nutzt, bitten Sie es, Ihnen eine Einladung zu senden. Sie erhalten eine E-Mail mit einem Link zum Beitreten."
   },
   "command": {
     "title": "Befehlspalette",

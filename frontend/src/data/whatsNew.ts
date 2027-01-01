@@ -49,6 +49,21 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
     },
   },
   {
+    id: "2027-01-connect-froshtools",
+    date: "2027-01-01",
+    to: { name: "account.shop.list" },
+    content: {
+      en: {
+        title: "Connect shops with FroshTools",
+        text: "Create a setup code in the Shopmon tab of FroshTools and paste it when you add a shop. FroshTools takes over from the FroshShopmon plugin, and connected shops keep working.",
+      },
+      de: {
+        title: "Shops mit FroshTools verbinden",
+        text: "Erzeugen Sie im Tab Shopmon von FroshTools einen Einrichtungscode und fügen Sie ihn beim Anlegen eines Shops ein. FroshTools löst das Plugin FroshShopmon ab, verbundene Shops funktionieren weiter.",
+      },
+    },
+  },
+  {
     id: "2027-01-uptime-alerts",
     date: "2027-01-01",
     to: { name: "account.settings" },

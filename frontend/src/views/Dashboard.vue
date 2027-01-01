@@ -70,22 +70,9 @@
       </button>
     </div>
 
-    <!-- Empty state -->
-    <EmptyState
-      v-if="shops.length === 0"
-      :icon="IconFolder"
-      :title="$t('shop.noShops')"
-      :description="$t('shop.getStarted')"
-    >
-      <Button as-child>
-        <RouterLink :to="{ name: 'account.shops.new' }">
-          <icon-fa6-solid:plus class="mr-1.5 size-3" />
-          {{ $t("shop.addShop") }}
-        </RouterLink>
-      </Button>
-    </EmptyState>
+    <DashboardSetup :empty="shops.length === 0" />
 
-    <template v-else>
+    <template v-if="shops.length > 0">
       <!-- Extension updates -->
       <RouterLink
         v-if="dashboard && dashboard.extensionUpdates > 0"
@@ -274,12 +261,11 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import StatusIcon from "@/components/StatusIcon.vue";
-import EmptyState from "@/components/EmptyState.vue";
 import CardSection from "@/components/CardSection.vue";
 import DashboardAdvisories from "@/components/dashboard/DashboardAdvisories.vue";
 import DashboardAttention from "@/components/dashboard/DashboardAttention.vue";
+import DashboardSetup from "@/components/dashboard/DashboardSetup.vue";
 import DashboardStatusHistory from "@/components/dashboard/DashboardStatusHistory.vue";
-import IconFolder from "~icons/fa6-solid/folder";
 import IconCodeBranch from "~icons/fa6-solid/code-branch";
 import IconClockRotateLeft from "~icons/fa6-solid/clock-rotate-left";
 

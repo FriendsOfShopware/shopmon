@@ -34,18 +34,20 @@ If the dev server isn't already running, Playwright starts one (see
 
 ## Layout
 
-| File                   | Purpose                                                                                                                             |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `auth.setup.ts`        | Logs in once as the owner and saves the session to `.auth/user.json`. The `setup` project runs this before the authenticated specs. |
-| `support/constants.ts` | Seeded fixture data (users, org, shop, environments). Keep in sync with `api/fixtures.go`.                                          |
-| `*.spec.ts`            | The test suites.                                                                                                                    |
+| File                    | Purpose                                                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `auth.setup.ts`         | Logs in once as the owner and saves the session to `.auth/user.json`. The `setup` project runs this before the authenticated specs. |
+| `support/constants.ts`  | Seeded fixture data (users, org, shop, environments). Keep in sync with `api/fixtures.go`.                                          |
+| `support/fake-shop.mjs` | A minimal Shopware admin API that the onboarding test connects. Playwright starts it on port 3890.                                  |
+| `*.spec.ts`             | The test suites.                                                                                                                    |
 
 ## CI
 
 A nightly GitHub Actions workflow (`.github/workflows/e2e.yml`, also runnable
 on demand via _workflow_dispatch_) runs this suite against a fresh stack: it
 boots Postgres + Redis, migrates, seeds fixtures, starts the API on
-`127.0.0.1:5789` (`mise run e2e:server`), and lets Playwright start the
+`127.0.0.1:5789` (`mise run e2e:server`) and the worker, which runs the first
+check of the shop the onboarding test connects, and lets Playwright start the
 frontend. The HTML report is uploaded as a build artifact.
 
 ## Conventions
