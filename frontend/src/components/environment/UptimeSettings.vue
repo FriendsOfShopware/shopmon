@@ -163,8 +163,11 @@ import {
 const props = defineProps<{
   environmentId: number;
   history: EnvironmentUptimeHistory;
-  /** Reloads the history; resolves false when that failed. */
-  reload: () => Promise<boolean>;
+  /**
+   * Reloads the history of the given environment; resolves false when that
+   * failed and null when the page shows another environment by now.
+   */
+  reload: (environmentId: number) => Promise<boolean | null>;
 }>();
 
 const { t } = useI18n();
@@ -201,22 +204,28 @@ const openWindows = computed(() =>
   props.history.maintenance.filter((w) => Date.parse(w.endsAt) > now.value),
 );
 
-/** Success is only shown once the saved state is on screen. */
-async function reloaded() {
-  if (await props.reload()) return true;
+/**
+ * Success is only shown once the saved state is on screen. After navigating
+ * to another environment nothing is reported: that page has its own state.
+ */
+async function reloaded(environmentId: number) {
+  const result = await props.reload(environmentId);
+  if (result === null) return false;
+  if (result) return true;
   error(t("uptime.reloadFailed"));
   return false;
 }
 
 async function saveInterval() {
+  const environmentId = props.environmentId;
   savingInterval.value = true;
   try {
     const result = await updateUptimeSettings({
-      path: { environmentId: props.environmentId },
+      path: { environmentId },
       body: { intervalSeconds: interval.value === "default" ? null : Number(interval.value) },
     });
     requireMutation(result, t("uptime.saveFailed"));
-    if (await reloaded()) success(t("uptime.intervalSaved"));
+    if (await reloaded(environmentId)) success(t("uptime.intervalSaved"));
   } catch (err) {
     error(err instanceof Error ? err.message : String(err));
   } finally {
@@ -225,10 +234,11 @@ async function saveInterval() {
 }
 
 async function add() {
+  const environmentId = props.environmentId;
   adding.value = true;
   try {
     const result = await createUptimeMaintenance({
-      path: { environmentId: props.environmentId },
+      path: { environmentId },
       body: {
         // datetime-local values are in the browser's time zone.
         startsAt: new Date(startsAt.value).toISOString(),
@@ -242,7 +252,7 @@ async function add() {
     startsAt.value = "";
     endsAt.value = "";
     reason.value = "";
-    if (await reloaded()) success(t("uptime.maintenanceAdded"));
+    if (await reloaded(environmentId)) success(t("uptime.maintenanceAdded"));
   } catch (err) {
     error(err instanceof Error ? err.message : String(err));
   } finally {
@@ -251,13 +261,14 @@ async function add() {
 }
 
 async function remove(id: number) {
+  const environmentId = props.environmentId;
   removing.value = id;
   try {
     const result = await deleteUptimeMaintenance({
-      path: { environmentId: props.environmentId, maintenanceId: id },
+      path: { environmentId, maintenanceId: id },
     });
     requireMutation(result, t("uptime.saveFailed"));
-    await reloaded();
+    await reloaded(environmentId);
   } catch (err) {
     error(err instanceof Error ? err.message : String(err));
   } finally {
