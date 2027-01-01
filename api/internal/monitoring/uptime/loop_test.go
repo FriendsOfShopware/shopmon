@@ -209,7 +209,7 @@ func TestTickMaintenanceFailureBreaksTheRecoveryStreak(t *testing.T) {
 	assert.Empty(t, records[0].Transition)
 }
 
-func TestTickStartsOverAfterAGapInChecks(t *testing.T) {
+func TestTickKeepsTheShopDownAcrossAGapInChecks(t *testing.T) {
 	last := testNow.Add(-3 * 24 * time.Hour)
 	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusDown, Failures: 5}, LastCheckedAt: &last}}}
 	records := runTick(t, repo, fakeProber{Result{Err: "HTTP 503"}}, &fakeCanaries{healthy: true}, Config{})
@@ -217,7 +217,7 @@ func TestTickStartsOverAfterAGapInChecks(t *testing.T) {
 	require.Len(t, records, 1)
 	require.NotNil(t, records[0].GapSince)
 	assert.True(t, records[0].GapSince.Equal(last))
-	assert.Equal(t, State{Status: StatusUnknown, Failures: 1}, records[0].State, "the old outage no longer counts")
+	assert.Equal(t, StatusDown, records[0].State.Status, "only a check can show the shop is back")
 	assert.Empty(t, records[0].Transition)
 }
 

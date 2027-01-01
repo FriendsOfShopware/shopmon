@@ -155,6 +155,5 @@
   "email.uptimeDown.subject": "{name} ist nicht erreichbar",
   "email.uptimeRecovered.subject": "{name} ist wieder erreichbar",
   "check.uptime.down": "Der Health-Check der Shop-API schlägt fehl ({reason}). Prüfe, ob der Shop läuft und erreichbar ist.",
-  "check.uptime.up": "Der Health-Check der Shop-API antwortet wieder.",
-  "check.uptime.resumed": "Die Uptime-Prüfungen laufen nach einer Pause wieder. Der Ausfall wurde bei der letzten Prüfung vor der Pause beendet."
+  "check.uptime.up": "Der Health-Check der Shop-API antwortet wieder."
 }

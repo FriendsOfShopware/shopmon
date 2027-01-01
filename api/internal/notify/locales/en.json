@@ -155,6 +155,5 @@
   "email.uptimeDown.subject": "{name} is down",
   "email.uptimeRecovered.subject": "{name} is back up",
   "check.uptime.down": "The shop API health check fails ({reason}). Check that the shop is running and reachable.",
-  "check.uptime.up": "The shop API health check answers again.",
-  "check.uptime.resumed": "Uptime checks resumed after a pause. The outage was closed at the last check before the pause."
+  "check.uptime.up": "The shop API health check answers again."
 }
