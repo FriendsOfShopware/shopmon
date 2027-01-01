@@ -1,0 +1,211 @@
+import type { RouteLocationRaw } from "vue-router";
+import type { AppLocale } from "@/i18n";
+
+interface WhatsNewText {
+  title: string;
+  /** One or two sentences: what people can do now, and where. */
+  text: string;
+}
+
+export interface WhatsNewEntry {
+  /** Never change or reuse an id: browsers store the newest one they have seen. */
+  id: string;
+  /** Day it was merged, YYYY-MM-DD. */
+  date: string;
+  /** Page where people can try it, if there is a single one. */
+  to?: RouteLocationRaw;
+  content: Record<AppLocale, WhatsNewText>;
+}
+
+// Newest first: add new entries at the top. Only list what people using Shopmon
+// notice, not refactorings or internal hardening.
+export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
+  {
+    id: "2027-01-uptime-settings",
+    date: "2027-01-01",
+    content: {
+      en: {
+        title: "Check shops every minute and plan maintenance",
+        text: "On a shop's Uptime page you can now check the shop as often as every minute and plan maintenance windows. During a window, failed checks don't count as downtime and no outage alert is sent.",
+      },
+      de: {
+        title: "Shops jede Minute prüfen und Wartung planen",
+        text: "Auf der Uptime-Seite eines Shops können Sie den Shop jetzt bis zu jede Minute prüfen lassen und Wartungsfenster planen. Während eines Fensters zählen fehlgeschlagene Prüfungen nicht als Ausfall, und es wird keine Ausfallmeldung verschickt.",
+      },
+    },
+  },
+  {
+    id: "2027-01-uptime-history",
+    date: "2027-01-01",
+    content: {
+      en: {
+        title: "See how reliable a shop has been",
+        text: "Open a shop and choose Uptime to see its availability over the last 90 days, the response time of the last 24 hours and every outage with its cause.",
+      },
+      de: {
+        title: "Sehen, wie zuverlässig ein Shop war",
+        text: "Öffnen Sie einen Shop und wählen Sie Uptime, um die Verfügbarkeit der letzten 90 Tage, die Antwortzeit der letzten 24 Stunden und jeden Ausfall mit seiner Ursache zu sehen.",
+      },
+    },
+  },
+  {
+    id: "2027-01-uptime-alerts",
+    date: "2027-01-01",
+    to: { name: "account.settings" },
+    content: {
+      en: {
+        title: "Know when a shop is down",
+        text: "Shopmon now checks every few minutes whether your shops answer. A shop that is down turns red, and you hear about it when it goes down and when it is back. Choose how in your settings.",
+      },
+      de: {
+        title: "Erfahren, wenn ein Shop ausfällt",
+        text: "Shopmon prüft jetzt alle paar Minuten, ob Ihre Shops antworten. Ein ausgefallener Shop wird rot, und Sie werden beim Ausfall und bei der Rückkehr benachrichtigt. Wie, legen Sie in den Einstellungen fest.",
+      },
+    },
+  },
+  {
+    id: "2026-12-dashboard",
+    date: "2026-12-31",
+    to: { name: "account.dashboard" },
+    content: {
+      en: {
+        title: "A dashboard that shows what needs work",
+        text: "Open problems and security advisories from all your shops are now in one place, next to the status history of the last 30 days.",
+      },
+      de: {
+        title: "Ein Dashboard, das zeigt, wo es hakt",
+        text: "Offene Probleme und Sicherheitsmeldungen aus allen Shops stehen jetzt an einer Stelle, zusammen mit dem Statusverlauf der letzten 30 Tage.",
+      },
+    },
+  },
+  {
+    id: "2026-12-logs",
+    date: "2026-12-31",
+    content: {
+      en: {
+        title: "Read shop logs in Shopmon",
+        text: "Open a shop and choose Logs to read and filter its log files. They come live from the shop through FroshTools and are not stored. Only owners and admins can see them.",
+      },
+      de: {
+        title: "Shop-Logs in Shopmon lesen",
+        text: "Öffnen Sie einen Shop und wählen Sie Logs, um seine Logdateien zu lesen und zu filtern. Sie kommen live über FroshTools aus dem Shop und werden nicht gespeichert. Nur Inhaber und Admins können sie sehen.",
+      },
+    },
+  },
+  {
+    id: "2026-12-environment-menu",
+    date: "2026-12-31",
+    content: {
+      en: {
+        title: "Shop pages are easier to navigate",
+        text: "The long row of tabs is now a grouped side menu, and the overview lists every open problem of the shop.",
+      },
+      de: {
+        title: "Shop-Seiten sind übersichtlicher",
+        text: "Aus der langen Reihe von Tabs ist ein gruppiertes Seitenmenü geworden, und die Übersicht listet jedes offene Problem des Shops auf.",
+      },
+    },
+  },
+  {
+    id: "2026-12-ai-bots",
+    date: "2026-12-31",
+    content: {
+      en: {
+        title: "See whether AI assistants can reach your shop",
+        text: "A new check warns you when your hoster or firewall blocks AI crawlers and assistants such as ChatGPT, Claude or Perplexity.",
+      },
+      de: {
+        title: "Sehen, ob KI-Assistenten Ihren Shop erreichen",
+        text: "Eine neue Prüfung warnt Sie, wenn Ihr Hoster oder Ihre Firewall KI-Crawler und Assistenten wie ChatGPT, Claude oder Perplexity blockiert.",
+      },
+    },
+  },
+  {
+    id: "2026-12-roles",
+    date: "2026-12-31",
+    to: { name: "account.organizations.detail" },
+    content: {
+      en: {
+        title: "Only owners and admins can delete shops",
+        text: "Deleting shops and changing their credentials, API keys or packages tokens now needs the owner or admin role. Other members can still view and refresh shops.",
+      },
+      de: {
+        title: "Nur Inhaber und Admins können Shops löschen",
+        text: "Shops löschen und ihre Zugangsdaten, API-Schlüssel oder Packages-Tokens ändern erfordert jetzt die Rolle Inhaber oder Admin. Andere Mitglieder können Shops weiterhin ansehen und aktualisieren.",
+      },
+    },
+  },
+  {
+    id: "2026-12-certificates",
+    date: "2026-12-20",
+    content: {
+      en: {
+        title: "A warning before HTTPS certificates expire",
+        text: "You get a notification when a shop's certificate has less than 7 days left.",
+      },
+      de: {
+        title: "Warnung, bevor HTTPS-Zertifikate ablaufen",
+        text: "Sie erhalten eine Benachrichtigung, wenn das Zertifikat eines Shops weniger als 7 Tage gültig ist.",
+      },
+    },
+  },
+  {
+    id: "2026-11-destinations",
+    date: "2026-11-29",
+    to: { name: "account.organizations.detail" },
+    content: {
+      en: {
+        title: "Alerts in Slack, Teams, Discord and more",
+        text: "Send alerts to Slack, Microsoft Teams, Discord, Telegram or Gotify, for the whole organization or for a single shop.",
+      },
+      de: {
+        title: "Meldungen in Slack, Teams, Discord und mehr",
+        text: "Senden Sie Meldungen an Slack, Microsoft Teams, Discord, Telegram oder Gotify, für die ganze Organisation oder für einen einzelnen Shop.",
+      },
+    },
+  },
+  {
+    id: "2026-11-accounts",
+    date: "2026-11-05",
+    content: {
+      en: {
+        title: "Spot suspicious accounts in your shop",
+        text: "Shopmon tells you when a shop gets a new administrator or an integration gains admin rights. Review and confirm the changes under Accounts on the shop's page.",
+      },
+      de: {
+        title: "Verdächtige Konten im Shop erkennen",
+        text: "Shopmon meldet, wenn ein Shop einen neuen Administrator bekommt oder eine Integration Adminrechte erhält. Prüfen und bestätigen Sie die Änderungen unter Konten auf der Seite des Shops.",
+      },
+    },
+  },
+  {
+    id: "2026-08-advisories",
+    date: "2026-08-15",
+    to: { name: "account.advisories.list" },
+    content: {
+      en: {
+        title: "Security advisories for your shops",
+        text: "Browse known vulnerabilities in Shopware and its packages, and see which of your shops are affected.",
+      },
+      de: {
+        title: "Sicherheitsmeldungen für Ihre Shops",
+        text: "Durchsuchen Sie bekannte Sicherheitslücken in Shopware und seinen Paketen und sehen Sie, welche Ihrer Shops betroffen sind.",
+      },
+    },
+  },
+  {
+    id: "2026-03-packages-mirror",
+    date: "2026-03-01",
+    to: { name: "account.shop.list" },
+    content: {
+      en: {
+        title: "Faster Shopware store packages",
+        text: "Composer installs store packages through the Shopmon packages mirror in about 80 ms instead of 6 s. Edit a shop and add its store token to use it.",
+      },
+      de: {
+        title: "Schnellere Shopware-Store-Pakete",
+        text: "Composer installiert Store-Pakete über den Shopmon Packages Mirror in etwa 80 ms statt 6 s. Bearbeiten Sie einen Shop und fügen Sie seinen Store-Token hinzu, um ihn zu nutzen.",
+      },
+    },
+  },
+];

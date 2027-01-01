@@ -1,5 +1,5 @@
 import type { CDPSession, Page } from "@playwright/test";
-import { test, expect } from "./support/test";
+import { test, expect } from "@playwright/test";
 import { PASSWORD, USERS } from "./support/constants";
 
 // Passkey flows sign in themselves, so they run without the shared session.
