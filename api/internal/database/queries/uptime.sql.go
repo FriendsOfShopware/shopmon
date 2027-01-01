@@ -93,7 +93,7 @@ func (q *Queries) AddUptimeHourly(ctx context.Context, arg AddUptimeHourlyParams
 
 const claimDueUptimeMonitors = `-- name: ClaimDueUptimeMonitors :many
 WITH due AS (
-  SELECT u.environment_id
+  SELECT u.environment_id, u.next_check_at AS due_at
   FROM environment_uptime u
   WHERE u.next_check_at <= $1::timestamp
   ORDER BY u.next_check_at
@@ -105,7 +105,7 @@ SET next_check_at = $1::timestamp + make_interval(secs => COALESCE(u.interval_se
 FROM due, environment e
 LEFT JOIN deployment d ON d.id = e.active_deployment_id
 WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
-RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end
+RETURNING u.environment_id, due.due_at::timestamp AS due_at, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end
 `
 
 type ClaimDueUptimeMonitorsParams struct {
@@ -116,6 +116,7 @@ type ClaimDueUptimeMonitorsParams struct {
 
 type ClaimDueUptimeMonitorsRow struct {
 	EnvironmentID        int32            `json:"environment_id"`
+	DueAt                pgtype.Timestamp `json:"due_at"`
 	Url                  string           `json:"url"`
 	Status               string           `json:"status"`
 	ConsecutiveFailures  int32            `json:"consecutive_failures"`
@@ -137,6 +138,7 @@ func (q *Queries) ClaimDueUptimeMonitors(ctx context.Context, arg ClaimDueUptime
 		var i ClaimDueUptimeMonitorsRow
 		if err := rows.Scan(
 			&i.EnvironmentID,
+			&i.DueAt,
 			&i.Url,
 			&i.Status,
 			&i.ConsecutiveFailures,
@@ -792,41 +794,43 @@ const recordUptimeCheck = `-- name: RecordUptimeCheck :one
 UPDATE environment_uptime
 SET status = $1,
     history_since = COALESCE(history_since, CASE
-      WHEN last_checked_at < $2::timestamp THEN last_checked_at
-      ELSE $3::timestamp
+      WHEN $2::timestamp < $3::timestamp
+        THEN COALESCE(last_checked_at, $4::timestamp)
+      ELSE $4::timestamp
     END),
     consecutive_blocked = CASE
-      WHEN $4::boolean THEN consecutive_blocked + 1
-      WHEN $5::boolean THEN 0
+      WHEN $5::boolean THEN consecutive_blocked + 1
+      WHEN $6::boolean THEN 0
       ELSE consecutive_blocked
     END,
-    consecutive_failures = $6,
-    consecutive_successes = $7,
-    last_checked_at = $3::timestamp,
+    consecutive_failures = $7,
+    consecutive_successes = $8,
+    last_checked_at = $4::timestamp,
     last_status_code = CASE
-      WHEN $4::boolean AND $1 = 'down' AND last_error IS NOT NULL THEN last_status_code
-      WHEN $4::boolean AND $1 = 'down' THEN (
+      WHEN $5::boolean AND $1 = 'down' AND last_error IS NOT NULL THEN last_status_code
+      WHEN $5::boolean AND $1 = 'down' THEN (
         SELECT i.status_code FROM environment_uptime_incident i
-        WHERE i.environment_id = $8 AND i.resolved_at IS NULL)
-      WHEN NOT $5::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_status_code
-      ELSE $9
+        WHERE i.environment_id = $9 AND i.resolved_at IS NULL)
+      WHEN NOT $6::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_status_code
+      ELSE $10
     END,
-    last_latency_ms = $10,
+    last_latency_ms = $11,
     last_error = CASE
-      WHEN $4::boolean AND $1 = 'down' THEN COALESCE(last_error, (
+      WHEN $5::boolean AND $1 = 'down' THEN COALESCE(last_error, (
         SELECT i.error FROM environment_uptime_incident i
-        WHERE i.environment_id = $8 AND i.resolved_at IS NULL))
-      WHEN NOT $5::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_error
-      ELSE $11
+        WHERE i.environment_id = $9 AND i.resolved_at IS NULL))
+      WHEN NOT $6::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_error
+      ELSE $12
     END,
-    status_changed_at = CASE WHEN status <> $1 THEN $3::timestamp ELSE status_changed_at END,
-    next_check_at = LEAST(next_check_at, COALESCE($12::timestamp, next_check_at))
-WHERE environment_id = $8
+    status_changed_at = CASE WHEN status <> $1 THEN $4::timestamp ELSE status_changed_at END,
+    next_check_at = LEAST(next_check_at, COALESCE($13::timestamp, next_check_at))
+WHERE environment_id = $9
 RETURNING consecutive_blocked
 `
 
 type RecordUptimeCheckParams struct {
 	Status               string           `json:"status"`
+	DueAt                pgtype.Timestamp `json:"due_at"`
 	StaleBefore          pgtype.Timestamp `json:"stale_before"`
 	CheckedAt            pgtype.Timestamp `json:"checked_at"`
 	Blocked              bool             `json:"blocked"`
@@ -849,13 +853,15 @@ type RecordUptimeCheckParams struct {
 // the outage's last failure: it is not evidence of the outage. If the last
 // stored check was a success (one of the two needed to recover), the open
 // incident's failure is used instead. The first check also marks when
-// history starts, in the same transaction as its rollup. When the check
-// before it is older than stale_before (the worker was paused over the
-// upgrade), history starts at that older check, so the pause counts as not
-// monitored instead of as time from before history existed.
+// history starts, in the same transaction as its rollup. When this check
+// was due before stale_before (the worker was paused over the upgrade),
+// history starts at the check before it, so the pause counts as not
+// monitored instead of as time from before history existed. A check on time
+// at a slow old interval is not a pause.
 func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckParams) (int32, error) {
 	row := q.db.QueryRow(ctx, recordUptimeCheck,
 		arg.Status,
+		arg.DueAt,
 		arg.StaleBefore,
 		arg.CheckedAt,
 		arg.Blocked,

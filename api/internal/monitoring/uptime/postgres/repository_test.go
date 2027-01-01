@@ -873,11 +873,31 @@ func TestRecordStartsHistoryAtTheLastCheckWhenTheWorkerWasPaused(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
-		EnvironmentID: env, CheckedAt: now,
+		EnvironmentID: env, CheckedAt: now, DueAt: friday.Add(5 * time.Minute),
 		State: uptime.State{Status: uptime.StatusUp}, Result: uptime.Result{StatusCode: 200},
 	}))
 	state, err := q.GetEnvironmentUptime(ctx, env)
 	require.NoError(t, err)
 	require.True(t, state.HistorySince.Valid)
 	assert.True(t, state.HistorySince.Time.Equal(friday), "the weekend without checks is not counted as before history")
+}
+
+func TestRecordStartsHistoryNowWhenTheOldIntervalWasSlow(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	q := queries.New(pool)
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	// The old worker ran every hour; this check is on time.
+	_, err := pool.Exec(ctx, `UPDATE environment_uptime SET last_checked_at = $2 WHERE environment_id = $1`, env, now.Add(-time.Hour))
+	require.NoError(t, err)
+
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, DueAt: now,
+		State: uptime.State{Status: uptime.StatusUp}, Result: uptime.Result{StatusCode: 200},
+	}))
+	state, err := q.GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	require.True(t, state.HistorySince.Valid)
+	assert.True(t, state.HistorySince.Time.Equal(now), "an on-time check is not a pause")
 }
