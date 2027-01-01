@@ -1557,6 +1557,11 @@
     "addMaintenance": "Fenster hinzufügen",
     "maintenanceAdded": "Wartungsfenster hinzugefügt",
     "maintenanceTimezone": "Zeiten in deiner Zeitzone ({timezone}).",
-    "inMaintenance": "Wartungsfenster läuft"
+    "inMaintenance": "Wartungsfenster läuft",
+    "loadFailed": "Der Uptime-Verlauf konnte nicht geladen werden.",
+    "paused": "Prüfungen pausiert",
+    "pausedHint": "Uptime-Prüfungen sind auf dieser Instanz ausgeschaltet. Der Verlauf endet mit der letzten Prüfung.",
+    "incidentsShown": "Die neuesten {shown} von {total} Ausfällen.",
+    "openUptime": "Uptime-Prüfungen laufen schon, während die erste Aktualisierung aussteht."
   }
 }

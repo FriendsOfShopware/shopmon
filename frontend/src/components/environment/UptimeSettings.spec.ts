@@ -28,6 +28,8 @@ function history(overrides: Record<string, unknown> = {}) {
     intervalChoices: [60, 120, 300, 600],
     maintenance: [],
     inMaintenance: false,
+    incidentCount: 0,
+    enabled: true,
     ...overrides,
   };
 }

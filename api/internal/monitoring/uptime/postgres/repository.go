@@ -359,30 +359,42 @@ func (r *Repository) MarkAlertSent(ctx context.Context, alert uptime.Alert) erro
 	return nil
 }
 
-// addToHistory counts the check in its hour and its day.
+// addToHistory counts the check in its hour and its day. An hour counts as
+// monitored once it has a conclusive check, so the day's availability is
+// measured against the time Shopmon actually watched.
 func addToHistory(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) error {
-	var ok, failed, skipped int32
-	var latency int32
+	var ok, failed, skipped, answered int32
 	switch {
 	case record.Result.OK:
 		ok = 1
-		latency = int32(min(record.Result.Latency.Milliseconds(), 1<<31-1)) //nolint:gosec // clamped above
 	case record.Skipped:
 		skipped = 1
 	default:
 		failed = 1
 	}
+	// Any HTTP response has a latency worth showing, a 503 as much as a 200.
+	var latency int32
+	if record.Result.StatusCode > 0 && !record.Skipped {
+		answered = 1
+		latency = int32(min(record.Result.Latency.Milliseconds(), 1<<31-1)) //nolint:gosec // clamped above
+	}
 	checkedAt := timestamp(record.CheckedAt)
-	if err := q.AddUptimeHourly(ctx, queries.AddUptimeHourlyParams{
+	conclusive, err := q.AddUptimeHourly(ctx, queries.AddUptimeHourlyParams{
 		EnvironmentID: record.EnvironmentID,
 		CheckedAt:     checkedAt,
 		Ok:            ok,
 		Failed:        failed,
 		Skipped:       skipped,
+		Answered:      answered,
 		LatencyMs:     int64(latency),
 		LatencyMaxMs:  latency,
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("add uptime hourly: %w", err)
+	}
+	var newHours int32
+	if ok+failed == 1 && conclusive == 1 {
+		newHours = 1
 	}
 	if err := q.AddUptimeDaily(ctx, queries.AddUptimeDailyParams{
 		EnvironmentID: record.EnvironmentID,
@@ -390,8 +402,10 @@ func addToHistory(ctx context.Context, q *queries.Queries, record uptime.CheckRe
 		Ok:            ok,
 		Failed:        failed,
 		Skipped:       skipped,
+		Answered:      answered,
 		LatencyMs:     int64(latency),
 		LatencyMaxMs:  latency,
+		NewHours:      newHours,
 	}); err != nil {
 		return fmt.Errorf("add uptime daily: %w", err)
 	}

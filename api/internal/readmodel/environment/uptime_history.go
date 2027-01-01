@@ -59,7 +59,6 @@ func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentI
 	incidents, err := s.queries.ListUptimeIncidents(ctx, queries.ListUptimeIncidentsParams{
 		EnvironmentID: environmentID,
 		Since:         pgtype.Timestamp{Time: firstDay, Valid: true},
-		MaxRows:       uptimeIncidentsMax,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list uptime incidents: %w", err)
@@ -81,6 +80,7 @@ func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentI
 	}
 
 	history := buildUptimeHistory(now, days, hours, incidents)
+	history.Enabled = s.config.UptimeEnabled
 	history.IntervalSeconds = intervalSeconds
 	defaultInterval := 5 * time.Minute
 	if s.config != nil && s.config.UptimeInterval > 0 {
@@ -113,18 +113,18 @@ func buildUptimeHistory(now time.Time, dayRows []queries.ListUptimeDailyRow, hou
 	today := startOfDay(now)
 	firstDay := today.AddDate(0, 0, -(uptimeHistoryDays - 1))
 
-	checksByDay := make(map[time.Time]int, len(dayRows))
+	byDay := make(map[time.Time]queries.ListUptimeDailyRow, len(dayRows))
 	for _, row := range dayRows {
 		if !row.Day.Valid {
 			continue
 		}
-		checksByDay[startOfDay(row.Day.Time)] = int(row.ChecksOk + row.ChecksFailed)
+		byDay[startOfDay(row.Day.Time)] = row
 	}
 
 	type span struct{ from, to time.Time }
 	spans := make([]span, 0, len(incidentRows))
-	incidents := make([]api.UptimeIncident, 0, len(incidentRows))
-	for _, row := range incidentRows {
+	incidents := make([]api.UptimeIncident, 0, min(len(incidentRows), uptimeIncidentsMax))
+	for i, row := range incidentRows {
 		started := row.StartedAt.Time.UTC()
 		end := now
 		resolved := database.TimePtr(row.ResolvedAt)
@@ -132,20 +132,25 @@ func buildUptimeHistory(now time.Time, dayRows []queries.ListUptimeDailyRow, hou
 			end = resolved.UTC()
 		}
 		spans = append(spans, span{started, end})
+		if i >= uptimeIncidentsMax {
+			// Still counted as downtime, only not listed.
+			continue
+		}
 		incidents = append(incidents, api.UptimeIncident{
 			Id:              int(row.ID),
 			StartedAt:       started,
 			ResolvedAt:      resolved,
 			DurationSeconds: int(max(end.Sub(started), 0) / time.Second),
 			StatusCode:      int32PointerToInt(row.StatusCode),
-			Error:           row.Error,
+			Error:           publicReason(row.Error),
 		})
 	}
 
 	history := &api.EnvironmentUptimeHistory{
-		Days:      make([]api.UptimeDay, 0, uptimeHistoryDays),
-		Hours:     make([]api.UptimeHour, 0, uptimeHistoryHours),
-		Incidents: incidents,
+		Days:          make([]api.UptimeDay, 0, uptimeHistoryDays),
+		Hours:         make([]api.UptimeHour, 0, uptimeHistoryHours),
+		Incidents:     incidents,
+		IncidentCount: len(incidentRows),
 	}
 
 	var monitored30, down30, monitored90, down90 time.Duration
@@ -162,15 +167,19 @@ func buildUptimeHistory(now time.Time, dayRows []queries.ListUptimeDailyRow, hou
 				downtime += to.Sub(from)
 			}
 		}
-		checks := checksByDay[d]
+		row := byDay[d]
+		checks := int(row.ChecksOk + row.ChecksFailed)
 		day := api.UptimeDay{
 			Date:            d.Format(time.DateOnly),
 			Checks:          checks,
 			DowntimeSeconds: int(downtime / time.Second),
 		}
-		// A day counts as monitored when it had checks or an open incident.
-		if checks > 0 || downtime > 0 {
-			length := dayEnd.Sub(d)
+		// Only the hours with a conclusive check count as monitored, so the
+		// time before monitoring began is not counted as up. An outage always
+		// counts in full: checks keep running while a shop is down.
+		length := min(time.Duration(row.MonitoredHours)*time.Hour, dayEnd.Sub(d))
+		length = max(length, downtime)
+		if length > 0 {
 			downtime = min(downtime, length)
 			availability := 1 - downtime.Seconds()/length.Seconds()
 			day.Availability = &availability
@@ -198,8 +207,8 @@ func buildUptimeHistory(now time.Time, dayRows []queries.ListUptimeDailyRow, hou
 			Checks: int(row.ChecksOk + row.ChecksFailed),
 			Failed: int(row.ChecksFailed),
 		}
-		if row.ChecksOk > 0 {
-			avg := int(row.LatencySumMs / int64(row.ChecksOk))
+		if row.ChecksAnswered > 0 {
+			avg := int(row.LatencySumMs / int64(row.ChecksAnswered))
 			peak := int(row.LatencyMaxMs)
 			hour.AvgLatencyMs = &avg
 			hour.MaxLatencyMs = &peak
@@ -207,6 +216,16 @@ func buildUptimeHistory(now time.Time, dayRows []queries.ListUptimeDailyRow, hou
 		history.Hours = append(history.Hours, hour)
 	}
 	return history
+}
+
+// publicReason keeps stored errors that predate the public reasons from
+// leaking a raw transport error, which can contain a URL with credentials.
+func publicReason(reason *string) *string {
+	if reason == nil {
+		return nil
+	}
+	v := uptime.PublicReason(*reason)
+	return &v
 }
 
 func ratioUp(monitored, down time.Duration) *float64 {

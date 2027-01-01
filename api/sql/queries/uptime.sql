@@ -118,47 +118,53 @@ UPDATE environment SET status = $1 WHERE id = $2;
 -- name: GetEnvironmentUptime :one
 SELECT * FROM environment_uptime WHERE environment_id = $1;
 
--- name: AddUptimeHourly :exec
--- Adds one check to its hour. Latency counts only for checks that answered.
-INSERT INTO environment_uptime_hourly (environment_id, hour, checks_ok, checks_failed, checks_skipped, latency_sum_ms, latency_max_ms)
-VALUES (sqlc.arg(environment_id), date_trunc('hour', sqlc.arg(checked_at)::timestamp), sqlc.arg(ok), sqlc.arg(failed), sqlc.arg(skipped), sqlc.arg(latency_ms)::bigint, sqlc.arg(latency_max_ms))
+-- name: AddUptimeHourly :one
+-- Adds one check to its hour. Latency counts for every check that got an
+-- HTTP response. Returns the hour's conclusive checks after this one, so the
+-- caller knows when an hour became monitored.
+INSERT INTO environment_uptime_hourly (environment_id, hour, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms)
+VALUES (sqlc.arg(environment_id), date_trunc('hour', sqlc.arg(checked_at)::timestamp), sqlc.arg(ok), sqlc.arg(failed), sqlc.arg(skipped), sqlc.arg(answered), sqlc.arg(latency_ms)::bigint, sqlc.arg(latency_max_ms))
 ON CONFLICT (environment_id, hour) DO UPDATE SET
     checks_ok = environment_uptime_hourly.checks_ok + EXCLUDED.checks_ok,
     checks_failed = environment_uptime_hourly.checks_failed + EXCLUDED.checks_failed,
     checks_skipped = environment_uptime_hourly.checks_skipped + EXCLUDED.checks_skipped,
+    checks_answered = environment_uptime_hourly.checks_answered + EXCLUDED.checks_answered,
     latency_sum_ms = environment_uptime_hourly.latency_sum_ms + EXCLUDED.latency_sum_ms,
-    latency_max_ms = GREATEST(environment_uptime_hourly.latency_max_ms, EXCLUDED.latency_max_ms);
+    latency_max_ms = GREATEST(environment_uptime_hourly.latency_max_ms, EXCLUDED.latency_max_ms)
+RETURNING (checks_ok + checks_failed)::int AS conclusive;
 
 -- name: AddUptimeDaily :exec
-INSERT INTO environment_uptime_daily (environment_id, day, checks_ok, checks_failed, checks_skipped, latency_sum_ms, latency_max_ms)
-VALUES (sqlc.arg(environment_id), (sqlc.arg(checked_at)::timestamp)::date, sqlc.arg(ok), sqlc.arg(failed), sqlc.arg(skipped), sqlc.arg(latency_ms)::bigint, sqlc.arg(latency_max_ms))
+INSERT INTO environment_uptime_daily (environment_id, day, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms, monitored_hours)
+VALUES (sqlc.arg(environment_id), (sqlc.arg(checked_at)::timestamp)::date, sqlc.arg(ok), sqlc.arg(failed), sqlc.arg(skipped), sqlc.arg(answered), sqlc.arg(latency_ms)::bigint, sqlc.arg(latency_max_ms), sqlc.arg(new_hours))
 ON CONFLICT (environment_id, day) DO UPDATE SET
     checks_ok = environment_uptime_daily.checks_ok + EXCLUDED.checks_ok,
     checks_failed = environment_uptime_daily.checks_failed + EXCLUDED.checks_failed,
     checks_skipped = environment_uptime_daily.checks_skipped + EXCLUDED.checks_skipped,
+    checks_answered = environment_uptime_daily.checks_answered + EXCLUDED.checks_answered,
     latency_sum_ms = environment_uptime_daily.latency_sum_ms + EXCLUDED.latency_sum_ms,
-    latency_max_ms = GREATEST(environment_uptime_daily.latency_max_ms, EXCLUDED.latency_max_ms);
+    latency_max_ms = GREATEST(environment_uptime_daily.latency_max_ms, EXCLUDED.latency_max_ms),
+    monitored_hours = environment_uptime_daily.monitored_hours + EXCLUDED.monitored_hours;
 
 -- name: ListUptimeHourly :many
-SELECT hour, checks_ok, checks_failed, checks_skipped, latency_sum_ms, latency_max_ms
+SELECT hour, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms
 FROM environment_uptime_hourly
 WHERE environment_id = sqlc.arg(environment_id) AND hour >= sqlc.arg(since)::timestamp
 ORDER BY hour;
 
 -- name: ListUptimeDaily :many
-SELECT day, checks_ok, checks_failed, checks_skipped, latency_sum_ms, latency_max_ms
+SELECT day, checks_ok, checks_failed, checks_skipped, checks_answered, latency_sum_ms, latency_max_ms, monitored_hours
 FROM environment_uptime_daily
 WHERE environment_id = sqlc.arg(environment_id) AND day >= sqlc.arg(since)::date
 ORDER BY day;
 
 -- name: ListUptimeIncidents :many
--- Incidents that were open at any time since the given moment, newest first.
+-- Every incident that was open at any time since the given moment, newest
+-- first. Downtime is computed from all of them; the page lists only some.
 SELECT id, started_at, resolved_at, status_code, error
 FROM environment_uptime_incident
 WHERE environment_id = sqlc.arg(environment_id)
   AND (resolved_at IS NULL OR resolved_at >= sqlc.arg(since)::timestamp)
-ORDER BY started_at DESC
-LIMIT sqlc.arg(max_rows);
+ORDER BY started_at DESC;
 
 -- name: SetUptimeInterval :execrows
 -- A shorter interval takes effect at once instead of after the old one. The

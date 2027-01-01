@@ -48,6 +48,16 @@ export function formatAvailability(availability: number | null | undefined): str
   return `${percent.toLocaleString(undefined, { maximumFractionDigits: 3 })}%`;
 }
 
+/** A UTC calendar date (YYYY-MM-DD) shown as that same day in every time zone. */
+export function formatUtcDay(date: string): string {
+  return new Intl.DateTimeFormat("de-DE", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00Z`));
+}
+
 /** A duration like "2 h 5 min", "45 min" or "30 s". */
 export function formatUptimeDuration(seconds: number): string {
   if (seconds < 60) return `${Math.max(0, Math.round(seconds))} s`;

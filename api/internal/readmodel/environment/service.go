@@ -334,7 +334,7 @@ func (s *Service) buildDetail(environment *queries.GetEnvironmentByIDRow, aggreg
 		ScheduledTasks:           mapEnvironmentScheduledTasks(aggregate.tasks),
 		Queues:                   mapEnvironmentQueues(aggregate.queues),
 		Cache:                    mapEnvironmentCache(aggregate.cache),
-		Uptime:                   mapEnvironmentUptime(aggregate.uptime),
+		Uptime:                   s.mapEnvironmentUptime(aggregate.uptime),
 		Checks:                   mapEnvironmentChecks(aggregate.checks),
 		ScrapeIssues:             mapEnvironmentScrapeIssues(aggregate.scrapeIssues),
 		Sitespeeds:               mapEnvironmentSitespeeds(aggregate.sitespeeds),
@@ -346,8 +346,10 @@ func (s *Service) buildDetail(environment *queries.GetEnvironmentByIDRow, aggreg
 	}, nil
 }
 
-func mapEnvironmentUptime(row *queries.EnvironmentUptime) *api.EnvironmentUptime {
-	if row == nil || !row.LastCheckedAt.Valid {
+// mapEnvironmentUptime returns nil while the uptime loop is switched off: the
+// stored row is then only the last result, not a live status.
+func (s *Service) mapEnvironmentUptime(row *queries.EnvironmentUptime) *api.EnvironmentUptime {
+	if row == nil || !row.LastCheckedAt.Valid || !s.config.UptimeEnabled {
 		return nil
 	}
 	return &api.EnvironmentUptime{
