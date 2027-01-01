@@ -37,7 +37,6 @@ If the dev server isn't already running, Playwright starts one (see
 | File                   | Purpose                                                                                                                             |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `auth.setup.ts`        | Logs in once as the owner and saves the session to `.auth/user.json`. The `setup` project runs this before the authenticated specs. |
-| `support/test.ts`      | Extended `test` that pre-dismisses the "What's New" modal so it never overlays the page under test.                                 |
 | `support/constants.ts` | Seeded fixture data (users, org, shop, environments). Keep in sync with `api/fixtures.go`.                                          |
 | `*.spec.ts`            | The test suites.                                                                                                                    |
 

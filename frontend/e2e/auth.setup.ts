@@ -4,15 +4,6 @@ import { PASSWORD, STORAGE_STATE, USERS } from "./support/constants";
 // Logs in once as the org owner and persists the session so authenticated
 // specs don't each pay the login cost. Run via the `setup` project.
 setup("authenticate", async ({ page }) => {
-  // Pre-dismiss the "What's New" modal so it never overlays the app.
-  await page.addInitScript(() => {
-    try {
-      window.localStorage.setItem("shopmon-whats-new", "2026-03-packages-mirror");
-    } catch {
-      /* storage unavailable — ignore */
-    }
-  });
-
   await page.goto("/account/login");
 
   await page.getByLabel("Email address").fill(USERS.owner.email);
