@@ -199,7 +199,8 @@
     },
     "uptime": {
       "down": "Der Health-Check der Shop-API schlägt fehl ({reason}). Prüfe, ob der Shop läuft und erreichbar ist.",
-      "up": "Der Health-Check der Shop-API antwortet wieder."
+      "up": "Der Health-Check der Shop-API antwortet wieder.",
+      "resumed": "Die Uptime-Prüfungen laufen nach einer Pause wieder. Der Ausfall wurde bei der letzten Prüfung vor der Pause beendet."
     }
   },
   "common": {

@@ -199,7 +199,8 @@
     },
     "uptime": {
       "down": "The shop API health check fails ({reason}). Check that the shop is running and reachable.",
-      "up": "The shop API health check answers again."
+      "up": "The shop API health check answers again.",
+      "resumed": "Uptime checks resumed after a pause. The outage was closed at the last check before the pause."
     }
   },
   "common": {
