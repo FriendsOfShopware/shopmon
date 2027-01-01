@@ -130,7 +130,11 @@ const title = computed(() => {
 });
 const intro = computed(() => {
   if (state.value !== "done") return t("onboarding.check.intro");
-  return t(problems.value.length ? "onboarding.check.foundIntro" : "onboarding.check.healthyIntro");
+  if (!problems.value.length) return t("onboarding.check.healthyIntro");
+  // "Nothing has to be fixed right now" would contradict a red finding.
+  return problems.value.some((check) => check.level === "red")
+    ? t("onboarding.check.urgentIntro")
+    : t("onboarding.check.foundIntro");
 });
 const facts = computed(() => {
   const env = environment.value;

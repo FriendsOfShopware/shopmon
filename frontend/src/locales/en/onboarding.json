@@ -72,6 +72,7 @@
       "editConnection": "Edit connection",
       "foundTitle": "Your shop has {count} thing to look at | Your shop has {count} things to look at",
       "foundIntro": "That is common for a first check. Nothing has to be fixed right now, and you will find this list on the shop's page.",
+      "urgentIntro": "Start with the red ones. You will find the whole list on the shop's page.",
       "healthyTitle": "Your shop looks healthy",
       "healthyIntro": "Shopmon found no problems and keeps checking from here.",
       "shopware": "Shopware",

@@ -72,6 +72,7 @@
       "editConnection": "Verbindung bearbeiten",
       "foundTitle": "Ihr Shop hat {count} offenen Punkt | Ihr Shop hat {count} offene Punkte",
       "foundIntro": "Das ist bei der ersten Prüfung normal. Sie müssen nichts sofort beheben und finden diese Liste auf der Seite des Shops wieder.",
+      "urgentIntro": "Beginnen Sie mit den roten. Die ganze Liste finden Sie auf der Seite des Shops.",
       "healthyTitle": "Ihr Shop sieht gut aus",
       "healthyIntro": "Shopmon hat keine Probleme gefunden und prüft ab jetzt regelmäßig.",
       "shopware": "Shopware",

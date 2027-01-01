@@ -168,6 +168,18 @@ describe("Onboarding", () => {
     expect(getEnvironment).toHaveBeenCalledTimes(calls);
   });
 
+  it("does not play down red findings", async () => {
+    vi.mocked(getEnvironment).mockResolvedValue(
+      environment({
+        lastScrapedAt: "2027-01-01T10:00:00Z",
+        checks: [{ id: "a", level: "red", message: "Known security issue" }],
+      }),
+    );
+    await open({ environment: "7" });
+    expect(wrapper.text()).toContain("Start with the red ones");
+    expect(wrapper.text()).not.toContain("Nothing has to be fixed right now");
+  });
+
   it("shows why the first check failed and waits for a newer result after a retry", async () => {
     const failed = { lastScrapedAt: "2027-01-01T10:00:00Z", lastScrapedError: "Timed out" };
     vi.mocked(getEnvironment).mockResolvedValue(environment(failed));
