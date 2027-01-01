@@ -27,6 +27,15 @@
               <i18n-t keypath="pluginModal.step1Desc" tag="span" scope="global">
                 <template #link>
                   <a
+                    href="https://store.shopware.com/en/frosh12599847132f/tools.html"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="text-primary hover:underline"
+                    >FroshTools</a
+                  >
+                </template>
+                <template #older>
+                  <a
                     href="https://store.shopware.com/en/frosh99285362831f/shopmon.html"
                     target="_blank"
                     rel="noopener noreferrer"

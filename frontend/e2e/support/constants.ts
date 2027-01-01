@@ -19,3 +19,10 @@ export const ENVIRONMENTS = {
 } as const;
 
 export const STORAGE_STATE = "e2e/.auth/user.json";
+
+// Served by `support/fake-shop.mjs`.
+export const FAKE_SHOP = {
+  url: "http://127.0.0.1:3890",
+  clientId: "SWIAE2ESHOP",
+  clientSecret: "e2e-secret",
+} as const;

@@ -41,14 +41,22 @@ export default defineConfig({
     },
   ],
 
-  // In CI, serve the prebuilt dist/ bundle via vite preview to avoid on-demand
-  // SFC/Tailwind compilation during tests. Locally, reuse or start the dev server.
-  webServer: {
-    command: process.env.CI
-      ? "SHOPMON_API_URL=http://127.0.0.1:5789 npx vite preview --port 3000 --host --strictPort"
-      : "npm run dev",
-    url: BASE_URL,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      // In CI, serve the prebuilt dist/ bundle via vite preview to avoid on-demand
+      // SFC/Tailwind compilation during tests. Locally, reuse or start the dev server.
+      command: process.env.CI
+        ? "SHOPMON_API_URL=http://127.0.0.1:5789 npx vite preview --port 3000 --host --strictPort"
+        : "npm run dev",
+      url: BASE_URL,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      // The shop that the onboarding test connects.
+      command: "node e2e/support/fake-shop.mjs",
+      url: "http://127.0.0.1:3890",
+      reuseExistingServer: !process.env.CI,
+    },
+  ],
 });
