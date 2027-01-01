@@ -120,3 +120,18 @@ func TestHealthCheckRequestPathKeepsTheBasePath(t *testing.T) {
 	assert.Equal(t, "/api/_info/health-check", HealthCheckRequestPath("https://shop.example"))
 	assert.Equal(t, "/store/api/_info/health-check", HealthCheckRequestPath("https://shop.example/store/"))
 }
+
+func TestHTTPProberReportsThePathAfterRedirects(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == HealthCheckPath {
+			http.Redirect(w, r, "/shop%20api/health", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	p := NewHTTPProber(srv.Client(), time.Second)
+	res := p.Probe(context.Background(), srv.URL)
+	assert.True(t, res.Blocked)
+	assert.Equal(t, "/shop%20api/health", res.Path)
+}

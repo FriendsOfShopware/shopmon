@@ -120,6 +120,8 @@ type statusTransition struct {
 	newStatus string
 	reasons   []notify.StatusReason
 	degraded  bool
+	// silent transitions go on the timeline without a notification.
+	silent bool
 }
 
 // statusTransitionFor describes a status change (in either direction)

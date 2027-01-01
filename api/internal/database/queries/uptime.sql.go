@@ -835,19 +835,24 @@ SET status = $1,
     consecutive_successes = $5,
     last_checked_at = $6::timestamp,
     last_status_code = CASE
-      WHEN $2::boolean AND $1 = 'down' THEN last_status_code
+      WHEN $2::boolean AND $1 = 'down' AND last_error IS NOT NULL THEN last_status_code
+      WHEN $2::boolean AND $1 = 'down' THEN (
+        SELECT i.status_code FROM environment_uptime_incident i
+        WHERE i.environment_id = $7 AND i.resolved_at IS NULL)
       WHEN NOT $3::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_status_code
-      ELSE $7
+      ELSE $8
     END,
-    last_latency_ms = $8,
+    last_latency_ms = $9,
     last_error = CASE
-      WHEN $2::boolean AND $1 = 'down' THEN last_error
+      WHEN $2::boolean AND $1 = 'down' THEN COALESCE(last_error, (
+        SELECT i.error FROM environment_uptime_incident i
+        WHERE i.environment_id = $7 AND i.resolved_at IS NULL))
       WHEN NOT $3::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_error
-      ELSE $9
+      ELSE $10
     END,
     status_changed_at = CASE WHEN status <> $1 THEN $6::timestamp ELSE status_changed_at END,
-    next_check_at = LEAST(next_check_at, COALESCE($10::timestamp, next_check_at))
-WHERE environment_id = $11
+    next_check_at = LEAST(next_check_at, COALESCE($11::timestamp, next_check_at))
+WHERE environment_id = $7
 RETURNING consecutive_blocked
 `
 
@@ -858,11 +863,11 @@ type RecordUptimeCheckParams struct {
 	ConsecutiveFailures  int32            `json:"consecutive_failures"`
 	ConsecutiveSuccesses int32            `json:"consecutive_successes"`
 	CheckedAt            pgtype.Timestamp `json:"checked_at"`
+	EnvironmentID        int32            `json:"environment_id"`
 	LastStatusCode       *int32           `json:"last_status_code"`
 	LastLatencyMs        *int32           `json:"last_latency_ms"`
 	LastError            *string          `json:"last_error"`
 	NextCheckAt          pgtype.Timestamp `json:"next_check_at"`
-	EnvironmentID        int32            `json:"environment_id"`
 }
 
 // Stores one check result. next_check_at only moves when a recheck is wanted
@@ -871,7 +876,9 @@ type RecordUptimeCheckParams struct {
 // streak; a timeout says nothing about the block, so during a streak it
 // keeps the refusal as the last reason, unless the shop is down: then the
 // real failure is the reason. While down, a refused check keeps
-// the outage's last reason: it is not evidence of the outage.
+// the outage's last failure: it is not evidence of the outage. If the last
+// stored check was a success (one of the two needed to recover), the open
+// incident's failure is used instead.
 func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckParams) (int32, error) {
 	row := q.db.QueryRow(ctx, recordUptimeCheck,
 		arg.Status,
@@ -880,11 +887,11 @@ func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckPa
 		arg.ConsecutiveFailures,
 		arg.ConsecutiveSuccesses,
 		arg.CheckedAt,
+		arg.EnvironmentID,
 		arg.LastStatusCode,
 		arg.LastLatencyMs,
 		arg.LastError,
 		arg.NextCheckAt,
-		arg.EnvironmentID,
 	)
 	var consecutive_blocked int32
 	err := row.Scan(&consecutive_blocked)

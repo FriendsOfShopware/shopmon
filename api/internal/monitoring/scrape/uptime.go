@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -57,17 +58,29 @@ func (h *Service) decideStatus(ctx context.Context, q *queries.Queries, environm
 			return fmt.Errorf("read uptime checks: %w", err)
 		}
 		res.checks = append(res.checks, carryOverChecks(rows, res.checks, []checker.UnavailableSource{checker.UptimeChecks})...)
-	} else {
+	}
+	removedUptime := false
+	if !h.cfg.UptimeEnabled {
 		// With the loop off nothing else would ever remove them.
-		if _, err := q.DeleteUptimeDownCheck(ctx, environmentID); err != nil {
+		down, err := q.DeleteUptimeDownCheck(ctx, environmentID)
+		if err != nil {
 			return fmt.Errorf("remove uptime check: %w", err)
 		}
-		if _, err := q.DeleteUptimeBlockedCheck(ctx, environmentID); err != nil {
+		blocked, err := q.DeleteUptimeBlockedCheck(ctx, environmentID)
+		if err != nil {
 			return fmt.Errorf("remove uptime blocked check: %w", err)
 		}
+		removedUptime = len(down)+len(blocked) > 0
 	}
 	res.status = string(checker.AggregateStatus(res.checks, res.decision.ignores))
 	res.transition = statusTransitionFor(locked.Status, res.decision.oldChecks, res.checks, res.status)
+	// Switching the loop off is not a recovery: when removing the uptime
+	// checks explains the whole change, the timeline records it but nobody
+	// is notified.
+	if removedUptime && res.transition != nil && !res.transition.degraded &&
+		statusWithoutUptime(res.decision.oldChecks, res.decision.ignores) == res.status {
+		res.transition.silent = true
+	}
 	res.decision.transition = res.transition
 	return nil
 }
@@ -88,4 +101,17 @@ func (h *Service) markAIBotsChecked(ctx context.Context, environmentID int32) {
 	}); err != nil {
 		slog.WarnContext(ctx, "failed to record AI bot check", "environmentId", environmentID, "error", err)
 	}
+}
+
+// statusWithoutUptime is the status the stored checks give without the
+// uptime loop's checks.
+func statusWithoutUptime(rows []queries.EnvironmentCheck, ignores []string) string {
+	checks := make([]checker.Check, 0, len(rows))
+	for _, row := range rows {
+		if strings.HasPrefix(row.CheckID, "uptime.") {
+			continue
+		}
+		checks = append(checks, checker.Check{ID: row.CheckID, Level: checker.Status(row.Level)})
+	}
+	return string(checker.AggregateStatus(checks, ignores))
 }

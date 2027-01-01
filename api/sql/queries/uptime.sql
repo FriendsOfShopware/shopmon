@@ -37,7 +37,9 @@ RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecuti
 -- streak; a timeout says nothing about the block, so during a streak it
 -- keeps the refusal as the last reason, unless the shop is down: then the
 -- real failure is the reason. While down, a refused check keeps
--- the outage's last reason: it is not evidence of the outage.
+-- the outage's last failure: it is not evidence of the outage. If the last
+-- stored check was a success (one of the two needed to recover), the open
+-- incident's failure is used instead.
 UPDATE environment_uptime
 SET status = sqlc.arg(status),
     consecutive_blocked = CASE
@@ -49,13 +51,18 @@ SET status = sqlc.arg(status),
     consecutive_successes = sqlc.arg(consecutive_successes),
     last_checked_at = sqlc.arg(checked_at)::timestamp,
     last_status_code = CASE
-      WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN last_status_code
+      WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' AND last_error IS NOT NULL THEN last_status_code
+      WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN (
+        SELECT i.status_code FROM environment_uptime_incident i
+        WHERE i.environment_id = sqlc.arg(environment_id) AND i.resolved_at IS NULL)
       WHEN NOT sqlc.arg(answered)::boolean AND consecutive_blocked > 0 AND sqlc.arg(status) <> 'down' THEN last_status_code
       ELSE sqlc.narg(last_status_code)
     END,
     last_latency_ms = sqlc.narg(last_latency_ms),
     last_error = CASE
-      WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN last_error
+      WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN COALESCE(last_error, (
+        SELECT i.error FROM environment_uptime_incident i
+        WHERE i.environment_id = sqlc.arg(environment_id) AND i.resolved_at IS NULL))
       WHEN NOT sqlc.arg(answered)::boolean AND consecutive_blocked > 0 AND sqlc.arg(status) <> 'down' THEN last_error
       ELSE sqlc.narg(last_error)
     END,

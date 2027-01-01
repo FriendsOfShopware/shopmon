@@ -298,7 +298,7 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 		CheckedAt:     checkedAt,
 		State:         mon.State,
 		Result:        res,
-		Path:          HealthCheckRequestPath(mon.URL),
+		Path:          requestPath(res, mon.URL),
 	}
 	if mon.State.Status == StatusDown && mon.LastCheckedAt != nil && Stale(*mon.LastCheckedAt, checkedAt) {
 		record.GapSince = mon.LastCheckedAt
@@ -389,4 +389,13 @@ func (l *Loop) failureCounts(ctx context.Context, mon Monitor, checkedAt time.Ti
 		return false
 	}
 	return true
+}
+
+// requestPath is the path the refused request went to: the one after
+// redirects when the prober knows it, else the configured health check.
+func requestPath(res Result, environmentURL string) string {
+	if res.Path != "" {
+		return res.Path
+	}
+	return HealthCheckRequestPath(environmentURL)
 }

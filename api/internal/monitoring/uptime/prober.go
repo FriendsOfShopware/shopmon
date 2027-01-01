@@ -32,6 +32,9 @@ type Result struct {
 	// a firewall, bot protection or password stands in front of it, so the
 	// check says nothing about whether the shop is up.
 	Blocked bool
+	// Path is the escaped path of the request that got this response, after
+	// redirects, so a blocked warning names what to allow.
+	Path string
 }
 
 // BlockedThreshold is how many blocked checks in a row add the yellow
@@ -71,7 +74,7 @@ func HealthCheckRequestPath(environmentURL string) string {
 	if err != nil || u.Path == "" {
 		return HealthCheckPath
 	}
-	return u.Path
+	return u.EscapedPath()
 }
 
 func (p *HTTPProber) Probe(ctx context.Context, environmentURL string) Result {
@@ -94,12 +97,17 @@ func (p *HTTPProber) Probe(ctx context.Context, environmentURL string) Result {
 	// Drain a little so the connection can be reused; ignore the content.
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyRead))
 
+	path := ""
+	if resp.Request != nil && resp.Request.URL != nil {
+		path = resp.Request.URL.EscapedPath()
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return Result{
 			StatusCode: resp.StatusCode,
 			Latency:    latency,
 			Err:        fmt.Sprintf("HTTP %d", resp.StatusCode),
 			Blocked:    isBlockedStatus(resp.StatusCode),
+			Path:       path,
 		}
 	}
 	return Result{OK: true, StatusCode: resp.StatusCode, Latency: latency}

@@ -68,11 +68,14 @@ func TestPersistCountsUptimeChecksUnderTheLock(t *testing.T) {
 
 	// With the loop off the check is dropped and the status recovers.
 	h.cfg.UptimeEnabled = false
+	old, err := h.queries.GetEnvironmentChecks(ctx, env.ID)
+	require.NoError(t, err)
 	res = baseScrapeResult()
-	res.decision = &statusDecision{}
+	res.decision = &statusDecision{oldChecks: old}
 	require.NoError(t, h.persistScrapeResult(ctx, env, res))
 	require.NotNil(t, res.decision.transition)
 	assert.Equal(t, "red", res.decision.transition.oldStatus)
+	assert.True(t, res.decision.transition.silent, "switching the loop off is not a recovery to notify")
 	rows, err := h.queries.GetEnvironmentChecks(ctx, env.ID)
 	require.NoError(t, err)
 	for _, r := range rows {

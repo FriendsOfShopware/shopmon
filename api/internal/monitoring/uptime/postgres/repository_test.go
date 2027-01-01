@@ -543,6 +543,32 @@ func TestRecordUsesTheTimeoutWhenTimeoutsOpenAnOutage(t *testing.T) {
 	assert.Nil(t, state.LastStatusCode)
 }
 
+func TestRecordShowsTheOutageReasonWhenRefusedAfterOneSuccess(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: uptime.State{Status: uptime.StatusDown, Failures: 3}, Transition: uptime.TransitionDown,
+		Result: uptime.Result{Err: "HTTP 503", StatusCode: 503},
+	}))
+	// One success is not a recovery yet.
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(time.Minute), State: uptime.State{Status: uptime.StatusDown, Successes: 1},
+		Result: uptime.Result{OK: true, StatusCode: 200},
+	}))
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(2 * time.Minute), State: uptime.State{Status: uptime.StatusDown}, Skipped: true,
+		Result: uptime.Result{Err: "HTTP 403", StatusCode: 403, Blocked: true},
+	}))
+	state, err := queries.New(pool).GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	require.NotNil(t, state.LastError)
+	assert.Equal(t, "HTTP 503", *state.LastError, "never \"Down: HTTP 200\"")
+	require.NotNil(t, state.LastStatusCode)
+	assert.Equal(t, int32(503), *state.LastStatusCode)
+}
+
 func TestRecordKeepsAConfirmedOutageThroughRefusals(t *testing.T) {
 	repo, pool, ids := setup(t, 1)
 	ctx := context.Background()
