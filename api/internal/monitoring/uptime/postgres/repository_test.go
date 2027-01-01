@@ -505,3 +505,25 @@ func TestRecordDropsStaleAndSupersededAlerts(t *testing.T) {
 	assert.Equal(t, uptime.AlertDown, res.Alerts[0].Kind)
 	assert.Equal(t, uptime.ReasonRequestFailed, res.Alerts[0].Reason)
 }
+
+func TestRecordMarksWhenHistoryStarts(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	q := queries.New(pool)
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	state, err := q.GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	assert.False(t, state.HistorySince.Valid, "not before the first rollup")
+
+	for i, skipped := range []bool{true, false} {
+		require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+			EnvironmentID: env, CheckedAt: now.Add(time.Duration(i) * time.Minute), Skipped: skipped,
+			State: uptime.State{Status: uptime.StatusUnknown}, Result: uptime.Result{Err: "timeout"},
+		}))
+	}
+	state, err = q.GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	require.True(t, state.HistorySince.Valid)
+	assert.True(t, state.HistorySince.Time.Equal(now), "the first check, even a skipped one, and never moved later")
+}

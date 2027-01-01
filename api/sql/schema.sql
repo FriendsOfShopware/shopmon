@@ -847,8 +847,8 @@ CREATE TABLE "environment_uptime" (
   "last_latency_ms" integer,
   "last_error" text,
   "status_changed_at" timestamp,
-  -- When history collection started (see migration 40).
-  "history_since" timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'utc')
+  -- When the first rollup was written (see migration 40).
+  "history_since" timestamp
 );
 
 CREATE INDEX "idx_environment_uptime_next_check" ON "environment_uptime" ("next_check_at");
