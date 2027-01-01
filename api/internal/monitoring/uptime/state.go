@@ -42,6 +42,18 @@ type Rules struct {
 
 // DefaultRules are the thresholds from the uptime plan: down after three
 // failures in a row, up after two successes, rechecks after 15 seconds.
+// StaleAfter is how long after its last check a monitor counts as not
+// watched any more, for example because the worker's checks were switched
+// off. It is well above the longest interval plus rechecks. An open outage
+// does not grow over such a gap.
+const StaleAfter = 30 * time.Minute
+
+// Stale reports whether a monitor last checked at lastChecked is no longer
+// watched at now.
+func Stale(lastChecked, now time.Time) bool {
+	return now.Sub(lastChecked) > StaleAfter
+}
+
 var DefaultRules = Rules{FailureThreshold: 3, RecoveryThreshold: 2, RecheckDelay: 15 * time.Second}
 
 // State is the part of a monitor's row that a check result changes.

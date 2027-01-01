@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/api"
 	"github.com/friendsofshopware/shopmon/api/internal/config"
 	"github.com/friendsofshopware/shopmon/api/internal/database"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
+	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
 	"github.com/friendsofshopware/shopmon/api/internal/ptr"
 	"github.com/friendsofshopware/shopmon/api/internal/shopware"
 	"github.com/jackc/pgx/v5"
@@ -348,7 +350,9 @@ func (s *Service) buildDetail(environment *queries.GetEnvironmentByIDRow, aggreg
 // mapEnvironmentUptime returns nil while the uptime loop is switched off: the
 // stored row is then only the last result, not a live status.
 func (s *Service) mapEnvironmentUptime(row *queries.EnvironmentUptime) *api.EnvironmentUptime {
-	if row == nil || !row.LastCheckedAt.Valid || !s.config.UptimeEnabled {
+	// No live status while checks are off or have stopped: the stored one
+	// would be shown as current.
+	if row == nil || !row.LastCheckedAt.Valid || !s.config.UptimeEnabled || uptime.Stale(row.LastCheckedAt.Time, time.Now().UTC()) {
 		return nil
 	}
 	return &api.EnvironmentUptime{

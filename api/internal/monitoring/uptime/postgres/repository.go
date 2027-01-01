@@ -66,6 +66,7 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 				Successes: row.ConsecutiveSuccesses,
 			},
 			LastDeploymentEnd: database.TimePtr(row.LastDeploymentEnd),
+			LastCheckedAt:     database.TimePtr(row.LastCheckedAt),
 		})
 	}
 	return monitors, nil
@@ -93,6 +94,12 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 	var errText *string
 	if res.Err != "" {
 		errText = &res.Err
+	}
+
+	if record.GapSince != nil {
+		if err = closeIncidentSilently(ctx, q, record.EnvironmentID, *record.GapSince); err != nil {
+			return result, err
+		}
 	}
 
 	if err = q.RecordUptimeCheck(ctx, queries.RecordUptimeCheckParams{
@@ -210,7 +217,7 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 	}
 	reasons, err := json.Marshal([]notify.StatusReason{{
 		Level:  uptimeReasonLevel(record.State.Status),
-		Key:    uptimeReasonKey(record.State.Status),
+		Key:    reasonKey(record),
 		Params: map[string]any{"reason": record.Result.Err},
 		Source: checker.SourceUptime,
 	}})
@@ -233,6 +240,34 @@ func uptimeReasonLevel(status uptime.Status) string {
 		return string(checker.StatusRed)
 	}
 	return string(checker.StatusGreen)
+}
+
+// closeIncidentSilently ends the open incident at the given time without a
+// "back up" alert: the shop was not seen recovering.
+func closeIncidentSilently(ctx context.Context, q *queries.Queries, environmentID int32, at time.Time) error {
+	closed, err := q.CloseUptimeIncidentAt(ctx, queries.CloseUptimeIncidentAtParams{
+		ResolvedAt:    timestamp(at),
+		EnvironmentID: environmentID,
+	})
+	if err != nil {
+		return fmt.Errorf("close uptime incident: %w", err)
+	}
+	for _, id := range closed {
+		if err := q.AcquireLock(ctx, queries.AcquireLockParams{
+			Key:     alertSentKey(uptime.Alert{IncidentID: id, Kind: uptime.AlertRecovered}),
+			Expires: timestamp(time.Now().UTC().Add(alertSentTTL)),
+		}); err != nil {
+			return fmt.Errorf("suppress back-up alert: %w", err)
+		}
+	}
+	return nil
+}
+
+func reasonKey(record uptime.CheckRecord) string {
+	if record.GapSince != nil && record.State.Status != uptime.StatusDown {
+		return "check.uptime.resumed"
+	}
+	return uptimeReasonKey(record.State.Status)
 }
 
 func uptimeReasonKey(status uptime.Status) string {

@@ -105,7 +105,7 @@ SET next_check_at = $1::timestamp + make_interval(secs => $2::double precision)
 FROM due, environment e
 LEFT JOIN deployment d ON d.id = e.active_deployment_id
 WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
-RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end
+RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end, u.last_checked_at
 `
 
 type ClaimDueUptimeMonitorsParams struct {
@@ -121,6 +121,7 @@ type ClaimDueUptimeMonitorsRow struct {
 	ConsecutiveFailures  int32            `json:"consecutive_failures"`
 	ConsecutiveSuccesses int32            `json:"consecutive_successes"`
 	LastDeploymentEnd    pgtype.Timestamp `json:"last_deployment_end"`
+	LastCheckedAt        pgtype.Timestamp `json:"last_checked_at"`
 }
 
 // Claims due monitors and moves their next check one interval ahead in the
@@ -142,10 +143,45 @@ func (q *Queries) ClaimDueUptimeMonitors(ctx context.Context, arg ClaimDueUptime
 			&i.ConsecutiveFailures,
 			&i.ConsecutiveSuccesses,
 			&i.LastDeploymentEnd,
+			&i.LastCheckedAt,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const closeUptimeIncidentAt = `-- name: CloseUptimeIncidentAt :many
+UPDATE environment_uptime_incident
+SET resolved_at = GREATEST(started_at, $1::timestamp)
+WHERE environment_id = $2 AND resolved_at IS NULL
+RETURNING id
+`
+
+type CloseUptimeIncidentAtParams struct {
+	ResolvedAt    pgtype.Timestamp `json:"resolved_at"`
+	EnvironmentID int32            `json:"environment_id"`
+}
+
+// Closes the open incident at the given time (never before it started).
+// Returns the closed incident's id.
+func (q *Queries) CloseUptimeIncidentAt(ctx context.Context, arg CloseUptimeIncidentAtParams) ([]int32, error) {
+	rows, err := q.db.Query(ctx, closeUptimeIncidentAt, arg.ResolvedAt, arg.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int32{}
+	for rows.Next() {
+		var id int32
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

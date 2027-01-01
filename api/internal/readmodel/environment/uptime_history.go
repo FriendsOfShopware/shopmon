@@ -63,20 +63,25 @@ func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentI
 	if err != nil {
 		return nil, fmt.Errorf("list uptime incidents: %w", err)
 	}
-	// While checks are switched off nothing closes an open outage, so it
-	// ends at the last check instead of growing until now.
+	// While nobody checks (switched off here, or the worker's checks stopped
+	// or were switched off), nothing closes an open outage, so it ends at
+	// the last check instead of growing until now. The worker closes it at
+	// that check too when checks resume.
 	openUntil := now
-	if !s.config.UptimeEnabled {
-		state, err := s.queries.GetEnvironmentUptime(ctx, environmentID)
-		switch {
-		case err == nil && state.LastCheckedAt.Valid:
-			openUntil = minTime(state.LastCheckedAt.Time.UTC(), now)
-		case err != nil && !errors.Is(err, pgx.ErrNoRows):
-			return nil, fmt.Errorf("get environment uptime: %w", err)
+	enabled := s.config.UptimeEnabled
+	state, err := s.queries.GetEnvironmentUptime(ctx, environmentID)
+	switch {
+	case err == nil && state.LastCheckedAt.Valid:
+		last := state.LastCheckedAt.Time.UTC()
+		if !enabled || uptime.Stale(last, now) {
+			openUntil = minTime(last, now)
+			enabled = false
 		}
+	case err != nil && !errors.Is(err, pgx.ErrNoRows):
+		return nil, fmt.Errorf("get environment uptime: %w", err)
 	}
 	history := buildUptimeHistory(now, openUntil, days, hours, incidents)
-	history.Enabled = s.config.UptimeEnabled
+	history.Enabled = enabled
 	return history, nil
 }
 
