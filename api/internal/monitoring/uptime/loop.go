@@ -306,6 +306,12 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 		}
 	} else {
 		record.Skipped = true
+		// An outage only ends after healthy checks in a row. A failure that
+		// is not counted (maintenance, canaries, lag) still breaks that
+		// row, so 200, 503, 200 never reports the shop back up.
+		if record.State.Status == StatusDown {
+			record.State.Successes = 0
+		}
 		metrics.RecordUptimeCheck(ctx, metrics.OutcomeSkipped)
 	}
 

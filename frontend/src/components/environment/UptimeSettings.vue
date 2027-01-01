@@ -229,11 +229,12 @@ async function add() {
       },
     });
     requireMutation(result, t("uptime.saveFailed"));
-    if (!(await reloaded())) return;
+    // The window exists now. Clearing the form right away means a failed
+    // reload can't lead to adding the same window twice.
     startsAt.value = "";
     endsAt.value = "";
     reason.value = "";
-    success(t("uptime.maintenanceAdded"));
+    if (await reloaded()) success(t("uptime.maintenanceAdded"));
   } catch (err) {
     error(err instanceof Error ? err.message : String(err));
   } finally {

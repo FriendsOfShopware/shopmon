@@ -119,7 +119,7 @@ describe("UptimeSettings", () => {
     });
   });
 
-  it("keeps the form and reports it when the reload fails", async () => {
+  it("clears the saved window from the form and reports it when the reload fails", async () => {
     reload.mockResolvedValue(false);
     const wrapper = mountSettings();
     await wrapper.get("#uptime-maintenance-start").setValue("2027-01-12T22:00");
@@ -128,8 +128,7 @@ describe("UptimeSettings", () => {
     await flushPromises();
     expect(alert.success).not.toHaveBeenCalled();
     expect(alert.error).toHaveBeenCalled();
-    expect((wrapper.get("#uptime-maintenance-start").element as HTMLInputElement).value).toBe(
-      "2027-01-12T22:00",
-    );
+    // The window was saved, so submitting again would add it twice.
+    expect((wrapper.get("#uptime-maintenance-start").element as HTMLInputElement).value).toBe("");
   });
 });
