@@ -42,19 +42,29 @@ func (h *Service) uptimeDown(ctx context.Context, environmentID int32) bool {
 	return row.Status == "down"
 }
 
-// currentUptimeChecks returns the uptime loop's checks as stored right now.
-// If that read fails it falls back to the ones in oldChecks. With the uptime
-// loop off there are none, so a check left behind stops counting.
-func (h *Service) currentUptimeChecks(ctx context.Context, environmentID int32, oldChecks []queries.EnvironmentCheck) []checker.Check {
-	if !h.cfg.UptimeEnabled {
-		return nil
-	}
-	rows, err := h.queries.GetEnvironmentChecks(ctx, environmentID)
+// decideStatus locks the environment row, adds the uptime loop's checks as
+// stored right now and derives status and transition from them. The uptime
+// loop takes the same lock before it changes its check or the status, so the
+// two writers never act on each other's stale state.
+func (h *Service) decideStatus(ctx context.Context, q *queries.Queries, environmentID int32, res *scrapeResult) error {
+	locked, err := q.GetEnvironmentStatusInputs(ctx, environmentID)
 	if err != nil {
-		slog.WarnContext(ctx, "failed to reread uptime checks", "environmentId", environmentID, "error", err)
-		rows = oldChecks
+		return fmt.Errorf("lock environment status: %w", err)
 	}
-	return carryOverChecks(rows, nil, []checker.UnavailableSource{checker.UptimeChecks})
+	if h.cfg.UptimeEnabled {
+		rows, err := q.GetEnvironmentChecks(ctx, environmentID)
+		if err != nil {
+			return fmt.Errorf("read uptime checks: %w", err)
+		}
+		res.checks = append(res.checks, carryOverChecks(rows, res.checks, []checker.UnavailableSource{checker.UptimeChecks})...)
+	} else if _, err := q.DeleteUptimeDownCheck(ctx, environmentID); err != nil {
+		// With the loop off nothing else would ever remove it.
+		return fmt.Errorf("remove uptime check: %w", err)
+	}
+	res.status = string(checker.AggregateStatus(res.checks, res.decision.ignores))
+	res.transition = statusTransitionFor(locked.Status, res.decision.oldChecks, res.checks, res.status)
+	res.decision.transition = res.transition
+	return nil
 }
 
 func (h *Service) aiBotsCheckedRecently(ctx context.Context, environmentID int32) bool {

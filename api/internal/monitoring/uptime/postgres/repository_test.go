@@ -263,8 +263,9 @@ func TestRecordTurnsStatusRedWhileDown(t *testing.T) {
 		State: uptime.State{Status: uptime.StatusUp, Successes: 2}, Result: uptime.Result{OK: true, StatusCode: 200},
 	})
 	require.NoError(t, err)
-	require.NotNil(t, result.IncidentStartedAt)
-	assert.True(t, result.IncidentStartedAt.Equal(start))
+	require.Len(t, result.Alerts, 1)
+	assert.Equal(t, uptime.AlertRecovered, result.Alerts[0].Kind)
+	assert.True(t, result.Alerts[0].StartedAt.Equal(start))
 	assert.Equal(t, "yellow", environmentStatus(t, pool, env), "the scrape's finding is back in charge")
 
 	events := statusEvents(t, pool, env)
@@ -362,7 +363,7 @@ func TestRecordCountsSuppressedAdvisoriesLikeTheScrape(t *testing.T) {
 	assert.Equal(t, "green", environmentStatus(t, pool, env))
 }
 
-func TestRecordReportsOnlyTheIncidentItChanged(t *testing.T) {
+func TestRecordOwesAlertsUntilMarkedSent(t *testing.T) {
 	repo, _, ids := setup(t, 1)
 	ctx := context.Background()
 	env := ids[0]
@@ -371,22 +372,65 @@ func TestRecordReportsOnlyTheIncidentItChanged(t *testing.T) {
 		EnvironmentID: env, CheckedAt: now, Transition: uptime.TransitionDown,
 		State: uptime.State{Status: uptime.StatusDown, Failures: 3}, Result: uptime.Result{Err: "timeout"},
 	}
-	first, err := repo.Record(ctx, down)
+	res, err := repo.Record(ctx, down)
 	require.NoError(t, err)
-	assert.True(t, first.Opened)
-	down.CheckedAt = now.Add(time.Second)
-	second, err := repo.Record(ctx, down)
+	require.Len(t, res.Alerts, 1)
+	owed := res.Alerts[0]
+	assert.Equal(t, uptime.AlertDown, owed.Kind)
+	assert.Equal(t, "timeout", owed.Reason)
+
+	// Delivery failed: the next check while down still owes it, and an
+	// overlapping check reports the same incident, not a second one.
+	down.Transition = uptime.TransitionNone
+	down.CheckedAt = now.Add(5 * time.Minute)
+	res, err = repo.Record(ctx, down)
 	require.NoError(t, err)
-	assert.False(t, second.Opened, "an overlapping check found the incident open")
+	require.Len(t, res.Alerts, 1)
+	assert.Equal(t, owed.IncidentID, res.Alerts[0].IncidentID)
+
+	require.NoError(t, repo.MarkAlertSent(ctx, owed))
+	down.CheckedAt = now.Add(10 * time.Minute)
+	res, err = repo.Record(ctx, down)
+	require.NoError(t, err)
+	assert.Empty(t, res.Alerts)
 
 	up := uptime.CheckRecord{
-		EnvironmentID: env, CheckedAt: now.Add(time.Minute), Transition: uptime.TransitionUp,
+		EnvironmentID: env, CheckedAt: now.Add(20 * time.Minute), Transition: uptime.TransitionUp,
 		State: uptime.State{Status: uptime.StatusUp, Successes: 2}, Result: uptime.Result{OK: true},
 	}
-	first, err = repo.Record(ctx, up)
+	res, err = repo.Record(ctx, up)
 	require.NoError(t, err)
-	assert.True(t, first.Resolved)
-	second, err = repo.Record(ctx, up)
+	require.Len(t, res.Alerts, 1)
+	recovered := res.Alerts[0]
+	assert.Equal(t, uptime.AlertRecovered, recovered.Kind)
+	require.NotNil(t, recovered.ResolvedAt)
+	require.NoError(t, repo.MarkAlertSent(ctx, recovered))
+
+	up.Transition = uptime.TransitionNone
+	up.CheckedAt = now.Add(25 * time.Minute)
+	res, err = repo.Record(ctx, up)
 	require.NoError(t, err)
-	assert.False(t, second.Resolved)
+	assert.Empty(t, res.Alerts)
+}
+
+func TestRecordStopsOwingOldAlerts(t *testing.T) {
+	repo, _, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, Transition: uptime.TransitionDown,
+		State: uptime.State{Status: uptime.StatusDown, Failures: 3}, Result: uptime.Result{Err: "timeout"},
+	}))
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(time.Hour), Transition: uptime.TransitionUp,
+		State: uptime.State{Status: uptime.StatusUp, Successes: 2}, Result: uptime.Result{OK: true},
+	}))
+	// Two hours after recovery the "back up" alert is stale.
+	res, err := repo.Record(ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(3 * time.Hour),
+		State: uptime.State{Status: uptime.StatusUp, Successes: 5}, Result: uptime.Result{OK: true},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, res.Alerts)
 }

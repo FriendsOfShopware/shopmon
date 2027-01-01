@@ -45,24 +45,44 @@ type Repository interface {
 	// transition and keeping the environment status in step, all in one
 	// transaction.
 	Record(ctx context.Context, record CheckRecord) (RecordResult, error)
+	// MarkAlertSent records that an incident alert reached everyone.
+	MarkAlertSent(ctx context.Context, alert Alert) error
 }
 
 // RecordResult reports what Record changed beyond the state row.
 type RecordResult struct {
-	// Opened and Resolved report that this record really opened or closed
-	// an incident. Two overlapping checks can both decide on the same
-	// transition; only the one that changed the incident alerts.
-	Opened   bool
-	Resolved bool
-	// IncidentStartedAt is the start of the incident a TransitionUp closed.
-	IncidentStartedAt *time.Time
+	// Alerts are the incident alerts still owed after this record: the one
+	// a transition just created, and any earlier one whose delivery failed.
+	// Every check of the environment retries them until they are marked
+	// sent, so a failed webhook does not lose the alert.
+	Alerts []Alert
 }
 
-// Alerter tells people about transitions. It runs after the transition is
-// stored, so a failed delivery never loses the incident.
+// AlertKind says which of an incident's two alerts is meant.
+type AlertKind string
+
+const (
+	AlertDown      AlertKind = "down"
+	AlertRecovered AlertKind = "recovered"
+)
+
+// Alert is one owed incident alert. The incident identifies it, so a retry
+// sends under the same dedup key and channels that already got it skip it.
+type Alert struct {
+	Kind       AlertKind
+	IncidentID int32
+	StartedAt  time.Time
+	// ResolvedAt is set for AlertRecovered.
+	ResolvedAt *time.Time
+	// Reason is the failure that opened the incident.
+	Reason string
+}
+
+// Alerter tells people about incidents. It runs after the check is stored,
+// so a failed delivery never loses the incident. Send reports whether every
+// channel took the alert; only then is it marked sent.
 type Alerter interface {
-	Down(ctx context.Context, environmentID int32, res Result, at time.Time)
-	Recovered(ctx context.Context, environmentID int32, downSince *time.Time, at time.Time)
+	Send(ctx context.Context, environmentID int32, alert Alert) bool
 }
 
 // Config tunes the loop.
@@ -291,14 +311,22 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 		metrics.RecordUptimeTransition(ctx, metrics.UptimeTransitionDown)
 		slog.Warn("uptime: environment is down",
 			"environmentId", mon.EnvironmentID, "statusCode", res.StatusCode, "error", res.Err)
-		if l.alerter != nil && result.Opened {
-			l.alerter.Down(ctx, mon.EnvironmentID, res, checkedAt)
-		}
 	case TransitionUp:
 		metrics.RecordUptimeTransition(ctx, metrics.UptimeTransitionUp)
 		slog.Info("uptime: environment is up again", "environmentId", mon.EnvironmentID)
-		if l.alerter != nil && result.Resolved {
-			l.alerter.Recovered(ctx, mon.EnvironmentID, result.IncidentStartedAt, checkedAt)
+	}
+
+	if l.alerter == nil {
+		return
+	}
+	for _, alert := range result.Alerts {
+		if !l.alerter.Send(ctx, mon.EnvironmentID, alert) {
+			slog.Warn("uptime: alert not delivered, retrying on the next check",
+				"environmentId", mon.EnvironmentID, "incidentId", alert.IncidentID, "kind", alert.Kind)
+			continue
+		}
+		if err := l.repo.MarkAlertSent(ctx, alert); err != nil {
+			slog.Error("uptime: failed to mark alert sent", "environmentId", mon.EnvironmentID, "incidentId", alert.IncidentID, "error", err)
 		}
 	}
 }

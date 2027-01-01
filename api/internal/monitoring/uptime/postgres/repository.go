@@ -111,33 +111,28 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 
 	switch record.Transition {
 	case uptime.TransitionDown:
-		var opened []int32
-		opened, err = q.OpenUptimeIncident(ctx, queries.OpenUptimeIncidentParams{
+		if _, err = q.OpenUptimeIncident(ctx, queries.OpenUptimeIncidentParams{
 			EnvironmentID: record.EnvironmentID,
 			StartedAt:     timestamp(record.CheckedAt),
 			StatusCode:    statusCode,
 			Error:         errText,
-		})
-		if err != nil {
+		}); err != nil {
 			return result, fmt.Errorf("open uptime incident: %w", err)
 		}
-		result.Opened = len(opened) > 0
 	case uptime.TransitionUp:
-		var started []pgtype.Timestamp
-		started, err = q.ResolveUptimeIncident(ctx, queries.ResolveUptimeIncidentParams{
+		if _, err = q.ResolveUptimeIncident(ctx, queries.ResolveUptimeIncidentParams{
 			ResolvedAt:    timestamp(record.CheckedAt),
 			EnvironmentID: record.EnvironmentID,
-		})
-		if err != nil {
+		}); err != nil {
 			return result, fmt.Errorf("resolve uptime incident: %w", err)
-		}
-		if len(started) > 0 {
-			result.Resolved = true
-			result.IncidentStartedAt = database.TimePtr(started[0])
 		}
 	}
 
 	if err = syncStatus(ctx, q, record); err != nil {
+		return result, err
+	}
+
+	if result.Alerts, err = owedAlerts(ctx, q, record); err != nil {
 		return result, err
 	}
 
@@ -153,8 +148,15 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 // statements are no-ops when nothing changed, so the status is only recounted
 // when the check was added or removed.
 func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) error {
+	// Lock the environment row before touching the check: the scrape decides
+	// the status under the same lock, so neither writer works from the
+	// other's stale checks.
+	env, err := q.GetEnvironmentStatusInputs(ctx, record.EnvironmentID)
+	if err != nil {
+		return fmt.Errorf("load environment status: %w", err)
+	}
+
 	var changed []string
-	var err error
 	if record.State.Status == uptime.StatusDown {
 		params, _ := json.Marshal(map[string]any{"reason": record.Result.Err})
 		changed, err = q.InsertUptimeDownCheck(ctx, queries.InsertUptimeDownCheckParams{
@@ -175,10 +177,6 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 		return nil
 	}
 
-	env, err := q.GetEnvironmentStatusInputs(ctx, record.EnvironmentID)
-	if err != nil {
-		return fmt.Errorf("load environment status: %w", err)
-	}
 	var ignores []string
 	if len(env.Ignores) > 0 {
 		if err := json.Unmarshal(env.Ignores, &ignores); err != nil {
@@ -236,4 +234,73 @@ func uptimeReasonKey(status uptime.Status) string {
 
 func timestamp(t time.Time) pgtype.Timestamp {
 	return pgtype.Timestamp{Time: t.UTC(), Valid: true}
+}
+
+const (
+	// downAlertWindow is how long a "down" alert that could not be sent is
+	// retried while the incident is open.
+	downAlertWindow = 24 * time.Hour
+	// recoveredAlertWindow is the same for "back up" alerts after recovery.
+	recoveredAlertWindow = time.Hour
+	// alertSentTTL keeps the sent marker past both windows.
+	alertSentTTL = 48 * time.Hour
+)
+
+func alertSentKey(alert uptime.Alert) string {
+	return fmt.Sprintf("uptime.alert-sent.%d.%s", alert.IncidentID, alert.Kind)
+}
+
+// owedAlerts lists the incident alerts not yet marked sent. A down alert is
+// no longer owed once the incident is resolved: the recovery says it all.
+func owedAlerts(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) ([]uptime.Alert, error) {
+	incidents, err := q.ListUptimeIncidentsForAlerts(ctx, queries.ListUptimeIncidentsForAlertsParams{
+		EnvironmentID: record.EnvironmentID,
+		OpenSince:     timestamp(record.CheckedAt.Add(-downAlertWindow)),
+		ResolvedSince: timestamp(record.CheckedAt.Add(-recoveredAlertWindow)),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list uptime incidents for alerts: %w", err)
+	}
+	var alerts []uptime.Alert
+	for _, inc := range incidents {
+		alert := uptime.Alert{
+			Kind:       uptime.AlertDown,
+			IncidentID: inc.ID,
+			StartedAt:  inc.StartedAt.Time,
+			ResolvedAt: database.TimePtr(inc.ResolvedAt),
+			Reason:     incidentReason(inc.Error, inc.StatusCode),
+		}
+		if alert.ResolvedAt != nil {
+			alert.Kind = uptime.AlertRecovered
+		}
+		sent, err := q.IsLocked(ctx, alertSentKey(alert))
+		if err != nil {
+			return nil, fmt.Errorf("read uptime alert marker: %w", err)
+		}
+		if !sent {
+			alerts = append(alerts, alert)
+		}
+	}
+	return alerts, nil
+}
+
+func incidentReason(errText *string, statusCode *int32) string {
+	switch {
+	case errText != nil && *errText != "":
+		return *errText
+	case statusCode != nil:
+		return fmt.Sprintf("HTTP %d", *statusCode)
+	}
+	return uptime.ReasonRequestFailed
+}
+
+// MarkAlertSent records that an incident alert reached every channel.
+func (r *Repository) MarkAlertSent(ctx context.Context, alert uptime.Alert) error {
+	if err := r.queries.AcquireLock(ctx, queries.AcquireLockParams{
+		Key:     alertSentKey(alert),
+		Expires: timestamp(time.Now().UTC().Add(alertSentTTL)),
+	}); err != nil {
+		return fmt.Errorf("mark uptime alert sent: %w", err)
+	}
+	return nil
 }

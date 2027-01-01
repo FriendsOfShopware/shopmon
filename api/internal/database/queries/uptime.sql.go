@@ -207,6 +207,57 @@ func (q *Queries) InsertUptimeDownCheck(ctx context.Context, arg InsertUptimeDow
 	return items, nil
 }
 
+const listUptimeIncidentsForAlerts = `-- name: ListUptimeIncidentsForAlerts :many
+SELECT id, started_at, resolved_at, status_code, error
+FROM environment_uptime_incident
+WHERE environment_id = $1
+  AND ((resolved_at IS NULL AND started_at > $2::timestamp)
+       OR resolved_at > $3::timestamp)
+ORDER BY started_at
+`
+
+type ListUptimeIncidentsForAlertsParams struct {
+	EnvironmentID int32            `json:"environment_id"`
+	OpenSince     pgtype.Timestamp `json:"open_since"`
+	ResolvedSince pgtype.Timestamp `json:"resolved_since"`
+}
+
+type ListUptimeIncidentsForAlertsRow struct {
+	ID         int32            `json:"id"`
+	StartedAt  pgtype.Timestamp `json:"started_at"`
+	ResolvedAt pgtype.Timestamp `json:"resolved_at"`
+	StatusCode *int32           `json:"status_code"`
+	Error      *string          `json:"error"`
+}
+
+// Incidents whose alert may still be owed: open ones that started after
+// open_since, and ones resolved after resolved_since.
+func (q *Queries) ListUptimeIncidentsForAlerts(ctx context.Context, arg ListUptimeIncidentsForAlertsParams) ([]ListUptimeIncidentsForAlertsRow, error) {
+	rows, err := q.db.Query(ctx, listUptimeIncidentsForAlerts, arg.EnvironmentID, arg.OpenSince, arg.ResolvedSince)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUptimeIncidentsForAlertsRow{}
+	for rows.Next() {
+		var i ListUptimeIncidentsForAlertsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StartedAt,
+			&i.ResolvedAt,
+			&i.StatusCode,
+			&i.Error,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const openUptimeIncident = `-- name: OpenUptimeIncident :many
 INSERT INTO environment_uptime_incident (environment_id, started_at, status_code, error)
 VALUES ($1, $2::timestamp, $3, $4)

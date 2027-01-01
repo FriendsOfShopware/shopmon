@@ -43,21 +43,39 @@ func TestUptimeDownReadsTheUptimeState(t *testing.T) {
 	assert.False(t, h.uptimeDown(ctx, env.ID), "a stale row counts for nothing once the loop is off")
 }
 
-func TestCurrentUptimeChecksReadsFresh(t *testing.T) {
+func TestPersistCountsUptimeChecksUnderTheLock(t *testing.T) {
 	h, pool, env := setupPersistTest(t)
 	ctx := context.Background()
+	seedStoreCatalog(t, pool)
 	h.cfg.UptimeEnabled = true
 
-	// oldChecks was read before the uptime loop added its check.
+	// The uptime loop added its check after the scrape read the old checks.
 	_, err := pool.Exec(ctx, `INSERT INTO environment_check (environment_id, check_id, level, message, source)
-		VALUES ($1, 'uptime.down', 'red', 'x', 'Uptime'), ($1, 'shopware.env', 'green', 'x', 'Shopware')`, env.ID)
+		VALUES ($1, 'uptime.down', 'red', 'x', 'Uptime')`, env.ID)
 	require.NoError(t, err)
-	got := h.currentUptimeChecks(ctx, env.ID, nil)
-	require.Len(t, got, 1)
-	assert.Equal(t, "uptime.down", got[0].ID)
+	_, err = pool.Exec(ctx, `UPDATE environment SET status = 'red' WHERE id = $1`, env.ID)
+	require.NoError(t, err)
 
+	res := baseScrapeResult()
+	res.decision = &statusDecision{}
+	require.NoError(t, h.persistScrapeResult(ctx, env, res))
+	assert.Nil(t, res.decision.transition, "no false recovery")
+	detail, err := h.queries.GetEnvironmentByID(ctx, env.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "red", detail.Status)
+
+	// With the loop off the check is dropped and the status recovers.
 	h.cfg.UptimeEnabled = false
-	assert.Empty(t, h.currentUptimeChecks(ctx, env.ID, nil))
+	res = baseScrapeResult()
+	res.decision = &statusDecision{}
+	require.NoError(t, h.persistScrapeResult(ctx, env, res))
+	require.NotNil(t, res.decision.transition)
+	assert.Equal(t, "red", res.decision.transition.oldStatus)
+	rows, err := h.queries.GetEnvironmentChecks(ctx, env.ID)
+	require.NoError(t, err)
+	for _, r := range rows {
+		assert.NotEqual(t, "uptime.down", r.CheckID)
+	}
 }
 
 func TestScrapePruningKeepsUptimeChecks(t *testing.T) {

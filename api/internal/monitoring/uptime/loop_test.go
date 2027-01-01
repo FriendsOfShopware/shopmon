@@ -18,11 +18,9 @@ type fakeRepo struct {
 	records  []CheckRecord
 	claimLim int
 
-	incidentStart *time.Time
-	// incidentOpen and noIncident make Record report that another check
-	// already opened or closed the incident.
-	incidentOpen bool
-	noIncident   bool
+	// owed are the alerts Record reports; sent collects MarkAlertSent calls.
+	owed []Alert
+	sent []Alert
 }
 
 func (f *fakeRepo) EnsureMonitors(context.Context, time.Time, time.Duration) error {
@@ -47,35 +45,27 @@ func (f *fakeRepo) Record(_ context.Context, r CheckRecord) (RecordResult, error
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.records = append(f.records, r)
-	return RecordResult{
-		Opened:            r.Transition == TransitionDown && !f.incidentOpen,
-		Resolved:          r.Transition == TransitionUp && !f.noIncident,
-		IncidentStartedAt: f.incidentStart,
-	}, nil
+	return RecordResult{Alerts: f.owed}, nil
 }
 
-type alert struct {
-	kind      string
-	env       int32
-	reason    string
-	downSince *time.Time
+func (f *fakeRepo) MarkAlertSent(_ context.Context, a Alert) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent = append(f.sent, a)
+	return nil
 }
 
 type fakeAlerter struct {
 	mu     sync.Mutex
-	alerts []alert
+	fail   bool
+	alerts []Alert
 }
 
-func (a *fakeAlerter) Down(_ context.Context, env int32, res Result, _ time.Time) {
+func (a *fakeAlerter) Send(_ context.Context, _ int32, alert Alert) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.alerts = append(a.alerts, alert{kind: "down", env: env, reason: res.Err})
-}
-
-func (a *fakeAlerter) Recovered(_ context.Context, env int32, downSince *time.Time, _ time.Time) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.alerts = append(a.alerts, alert{kind: "up", env: env, downSince: downSince})
+	a.alerts = append(a.alerts, alert)
+	return !a.fail
 }
 
 type fakeProber struct{ result Result }
@@ -212,37 +202,25 @@ func TestStartAndStop(t *testing.T) {
 	assert.Len(t, repo.records, 1, "the immediate first tick ran and was drained")
 }
 
-func TestTickAlertsOnTransitionsOnly(t *testing.T) {
+func TestTickSendsOwedAlertsAndMarksThem(t *testing.T) {
+	owed := []Alert{{Kind: AlertDown, IncidentID: 1, StartedAt: testNow, Reason: "timeout"}}
+
+	// Delivered: marked sent.
 	alerter := &fakeAlerter{}
-
-	// A first failure alerts nobody.
-	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusUp}}}}
+	repo := &fakeRepo{owed: owed, due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusUp, Failures: 2}}}}
 	runTickWithAlerter(t, repo, fakeProber{Result{Err: "timeout"}}, &fakeCanaries{healthy: true}, Config{}, alerter)
-	assert.Empty(t, alerter.alerts)
+	assert.Equal(t, owed, alerter.alerts)
+	assert.Equal(t, owed, repo.sent)
 
-	// The third failure alerts once.
-	repo = &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusUp, Failures: 2}}}}
+	// Not delivered: left owed, so the next check retries it.
+	alerter = &fakeAlerter{fail: true}
+	repo = &fakeRepo{owed: owed, due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusDown, Failures: 3}}}}
 	runTickWithAlerter(t, repo, fakeProber{Result{Err: "timeout"}}, &fakeCanaries{healthy: true}, Config{}, alerter)
-	require.Len(t, alerter.alerts, 1)
-	assert.Equal(t, alert{kind: "down", env: 7, reason: "timeout"}, alerter.alerts[0])
-
-	// A failure the canaries explain alerts nobody.
-	repo = &fakeRepo{due: []Monitor{{EnvironmentID: 8, State: State{Status: StatusUp, Failures: 2}}}}
-	runTickWithAlerter(t, repo, fakeProber{Result{Err: "timeout"}}, &fakeCanaries{healthy: false}, Config{}, alerter)
 	assert.Len(t, alerter.alerts, 1)
+	assert.Empty(t, repo.sent)
 
-	// Recovery passes on when the incident started.
-	started := testNow.Add(-20 * time.Minute)
-	repo = &fakeRepo{incidentStart: &started, due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusDown, Successes: 1}}}}
-	runTickWithAlerter(t, repo, fakeProber{Result{OK: true, StatusCode: 200}}, nil, Config{}, alerter)
-	require.Len(t, alerter.alerts, 2)
-	assert.Equal(t, "up", alerter.alerts[1].kind)
-	assert.Equal(t, &started, alerter.alerts[1].downSince)
-
-	// A transition another check already stored alerts nobody.
-	repo = &fakeRepo{incidentOpen: true, due: []Monitor{{EnvironmentID: 9, State: State{Status: StatusUp, Failures: 2}}}}
-	runTickWithAlerter(t, repo, fakeProber{Result{Err: "timeout"}}, &fakeCanaries{healthy: true}, Config{}, alerter)
-	repo = &fakeRepo{noIncident: true, due: []Monitor{{EnvironmentID: 9, State: State{Status: StatusDown, Successes: 1}}}}
-	runTickWithAlerter(t, repo, fakeProber{Result{OK: true, StatusCode: 200}}, nil, Config{}, alerter)
-	assert.Len(t, alerter.alerts, 2)
+	// Without an alerter nothing is sent or marked.
+	repo = &fakeRepo{owed: owed, due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusUp}}}}
+	runTick(t, repo, fakeProber{Result{OK: true, StatusCode: 200}}, nil, Config{})
+	assert.Empty(t, repo.sent)
 }

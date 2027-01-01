@@ -119,31 +119,31 @@ type statusTransition struct {
 	oldStatus string
 	newStatus string
 	reasons   []notify.StatusReason
+	degraded  bool
 }
 
-// handleStatusTransition detects a status change (in either direction),
-// dispatches the appropriate notification with the checks that caused it, and
-// returns the transition for timeline persistence. It returns nil when the
-// status is unchanged.
-func (h *Service) handleStatusTransition(ctx context.Context, env queries.GetAllEnvironmentsRow, oldChecks []queries.EnvironmentCheck, newChecks []checker.Check, newStatus string) *statusTransition {
-	envDetail, err := h.queries.GetEnvironmentByID(ctx, env.ID)
-	if err != nil {
-		slog.Warn("failed to get environment details for status comparison", "environmentId", env.ID, "error", err)
-		return nil
-	}
-
-	oldStatus := envDetail.Status
+// statusTransitionFor describes a status change (in either direction)
+// together with the checks that explain it. Nil when the weight is unchanged.
+func statusTransitionFor(oldStatus string, oldChecks []queries.EnvironmentCheck, newChecks []checker.Check, newStatus string) *statusTransition {
 	oldWeight := statusWeight[oldStatus]
 	newWeight := statusWeight[newStatus]
 	if newWeight == oldWeight {
 		return nil // unchanged
 	}
-
 	degraded := newWeight > oldWeight
-	reasons := computeStatusReasons(oldChecks, newChecks, degraded)
+	return &statusTransition{
+		oldStatus: oldStatus,
+		newStatus: newStatus,
+		reasons:   computeStatusReasons(oldChecks, newChecks, degraded),
+		degraded:  degraded,
+	}
+}
 
+// dispatchStatusTransition sends the degraded or recovered notification for
+// a committed transition.
+func (h *Service) dispatchStatusTransition(ctx context.Context, env queries.GetAllEnvironmentsRow, t *statusTransition) {
 	shopName := env.ShopName
-	if envDetail.ShopName != nil && *envDetail.ShopName != "" {
+	if envDetail, err := h.queries.GetEnvironmentByID(ctx, env.ID); err == nil && envDetail.ShopName != nil && *envDetail.ShopName != "" {
 		shopName = envDetail.ShopName
 	}
 
@@ -154,14 +154,14 @@ func (h *Service) handleStatusTransition(ctx context.Context, env queries.GetAll
 		OrgID:     env.OrganizationID,
 		Params: map[string]any{
 			"name": environmentDisplayName(env.Name, shopName),
-			"from": oldStatus,
-			"to":   newStatus,
+			"from": t.oldStatus,
+			"to":   t.newStatus,
 		},
-		Reasons: reasons,
+		Reasons: t.reasons,
 		Link:    environmentLink(env.ID),
 	}
 
-	if degraded {
+	if t.degraded {
 		ev.Type = notify.EventStatusDegraded
 		ev.Level = notify.LevelWarning
 		ev.DedupKey = fmt.Sprintf("environment.change-status.%d", env.ID)
@@ -176,8 +176,6 @@ func (h *Service) handleStatusTransition(ctx context.Context, env queries.GetAll
 
 	recipients, _ := h.environmentRecipients(ctx, env)
 	h.notifier.Dispatch(ctx, ev, recipients)
-
-	return &statusTransition{oldStatus: oldStatus, newStatus: newStatus, reasons: reasons}
 }
 
 // carryOverChecks returns the previously persisted checks that belong to a

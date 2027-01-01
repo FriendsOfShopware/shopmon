@@ -16,11 +16,12 @@ import (
 
 type recordingDispatcher struct {
 	events []notify.Event
+	result notify.DispatchResult
 }
 
 func (d *recordingDispatcher) Dispatch(_ context.Context, ev notify.Event, _ []notify.Recipient) notify.DispatchResult {
 	d.events = append(d.events, ev)
-	return notify.DispatchResult{}
+	return d.result
 }
 
 func TestAlerterSendsOneEventPerTransition(t *testing.T) {
@@ -30,9 +31,9 @@ func TestAlerterSendsOneEventPerTransition(t *testing.T) {
 	alerter := NewAlerter(queries.New(pool), dispatcher)
 	ctx := context.Background()
 
-	alerter.Down(ctx, env, uptime.Result{Err: "timeout"}, now)
-	since := now.Add(-42 * time.Minute)
-	alerter.Recovered(ctx, env, &since, now)
+	assert.True(t, alerter.Send(ctx, env, uptime.Alert{Kind: uptime.AlertDown, IncidentID: 5, StartedAt: now, Reason: "timeout"}))
+	resolved := now.Add(42 * time.Minute)
+	assert.True(t, alerter.Send(ctx, env, uptime.Alert{Kind: uptime.AlertRecovered, IncidentID: 5, StartedAt: now, ResolvedAt: &resolved}))
 
 	require.Len(t, dispatcher.events, 2)
 	down, up := dispatcher.events[0], dispatcher.events[1]
@@ -50,10 +51,20 @@ func TestAlerterSendsOneEventPerTransition(t *testing.T) {
 	assert.NotEqual(t, down.DedupKey, up.DedupKey)
 }
 
+func TestAlerterReportsFailedDelivery(t *testing.T) {
+	_, pool, ids := setup(t, 1)
+	dispatcher := &recordingDispatcher{result: notify.DispatchResult{Delivered: 1, Failed: 1}}
+	ok := NewAlerter(queries.New(pool), dispatcher).Send(context.Background(), ids[0],
+		uptime.Alert{Kind: uptime.AlertDown, IncidentID: 5, StartedAt: now, Reason: "timeout"})
+	assert.False(t, ok, "a failed channel leaves the alert owed")
+}
+
 func TestAlerterSkipsDeletedEnvironments(t *testing.T) {
 	_, pool, _ := setup(t, 0)
 	dispatcher := &recordingDispatcher{}
-	NewAlerter(queries.New(pool), dispatcher).Down(context.Background(), 999, uptime.Result{Err: "timeout"}, now)
+	ok := NewAlerter(queries.New(pool), dispatcher).Send(context.Background(), 999,
+		uptime.Alert{Kind: uptime.AlertDown, IncidentID: 5, StartedAt: now, Reason: "timeout"})
+	assert.True(t, ok, "nobody left to tell, so nothing is owed")
 	assert.Empty(t, dispatcher.events)
 }
 
@@ -74,9 +85,11 @@ func TestAlerterDeliversInApp(t *testing.T) {
 
 	q := queries.New(pool)
 	alerter := NewAlerter(q, notify.NewDispatcher(q, nil, notify.DestinationConfig{}))
-	alerter.Down(ctx, env, uptime.Result{Err: "timeout"}, now)
-	since := now.Add(-10 * time.Minute)
-	alerter.Recovered(ctx, env, &since, now.Add(time.Minute))
+	assert.True(t, alerter.Send(ctx, env, uptime.Alert{Kind: uptime.AlertDown, IncidentID: 5, StartedAt: now, Reason: "timeout"}))
+	resolved := now.Add(11 * time.Minute)
+	assert.True(t, alerter.Send(ctx, env, uptime.Alert{Kind: uptime.AlertRecovered, IncidentID: 5, StartedAt: now, ResolvedAt: &resolved}))
+	// A retry reaches nobody twice.
+	assert.True(t, alerter.Send(ctx, env, uptime.Alert{Kind: uptime.AlertDown, IncidentID: 5, StartedAt: now, Reason: "timeout"}))
 
 	rows, err := pool.Query(ctx, `SELECT level, title, message FROM user_notification WHERE user_id = 'user-1' ORDER BY id`)
 	require.NoError(t, err)

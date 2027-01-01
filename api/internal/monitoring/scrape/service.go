@@ -497,7 +497,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		// stored checks once the open-events read has failed, so losing both
 		// reads in one scrape would prune them and mail out that same false
 		// recovery.
-		if len(checkerResult.Unavailable) > 0 || accountRes.unevaluated || shopDown {
+		if len(checkerResult.Unavailable) > 0 || accountRes.unevaluated {
 			span.RecordError(err)
 			span.SetStatus(codes.Error, err.Error())
 			return fmt.Errorf("load previous checks while %v unavailable (accounts unevaluated: %t): %w",
@@ -524,12 +524,6 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		}
 	}
 
-	// The uptime loop owns the uptime checks, so a scrape counts them as they
-	// are now, read again right before the status is compared: the loop may
-	// have changed them since oldChecks was read. Without this a scrape could
-	// drop the red check of a shop that is down and send a false recovery.
-	finalChecks = append(finalChecks, h.currentUptimeChecks(ctx, env.ID, oldChecks)...)
-
 	// Account findings are appended rather than produced by a checker: they
 	// come from stored events, so they survive a run in which the endpoint was
 	// unreachable. Appending here also makes them show up as reasons on the
@@ -552,8 +546,11 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		}
 	}
 
-	newStatus := string(checker.AggregateStatus(finalChecks, ignores))
-	transition := h.handleStatusTransition(ctx, env, oldChecks, finalChecks, newStatus)
+	// The status itself is decided inside the persist transaction, with the
+	// environment row locked and the uptime loop's checks read there: the
+	// loop writes both under the same lock, so a scrape can neither miss a
+	// shop going down nor send a recovery for it.
+	decision := &statusDecision{ignores: ignores, oldChecks: oldChecks}
 
 	// Fetch the favicon before opening the persist transaction: it is an HTTP
 	// call with its own timeout and must not run while holding row locks.
@@ -571,7 +568,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	runtimeAdvisories := h.matchRuntimeAdvisories(ctx, env.ID, phpVersion, databaseVersion)
 
 	if err := h.persistScrapeResult(ctx, env, scrapeResult{
-		status:            newStatus,
+		decision:          decision,
 		shopwareVersion:   shopConfig.Version,
 		phpVersion:        phpVersion,
 		databaseVersion:   databaseVersion,
@@ -583,12 +580,17 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		checks:            finalChecks,
 		extensionsDiff:    extensionsDiff,
 		favicon:           favicon,
-		transition:        transition,
 		sbom:              sbomRes,
 		accounts:          accountRes,
 		runtimeAdvisories: runtimeAdvisories,
 	}); err != nil {
 		return err
+	}
+
+	// Notify only after the commit, so nobody hears of a status that was
+	// rolled back.
+	if decision.transition != nil {
+		h.dispatchStatusTransition(ctx, env, decision.transition)
 	}
 
 	// Only after the result is saved: a marker written earlier would make a
@@ -749,7 +751,20 @@ func loadSecurityAdvisories(ctx context.Context, q *queries.Queries) ([]checker.
 // scrapeResult bundles everything a scrape produced for one environment, ready
 // to be written to the database. Extensions must already be classified and
 // resolved against the store catalog (isStore, LatestVersion).
+// statusDecision lets persistScrapeResult decide the status under the
+// environment row lock. The scrape passes its inputs in; persist fills in
+// the outcome for the notification sent after commit.
+type statusDecision struct {
+	ignores   []string
+	oldChecks []queries.EnvironmentCheck
+
+	transition *statusTransition
+}
+
 type scrapeResult struct {
+	// decision, when set, makes persist compute status, checks and
+	// transition itself instead of taking them as given.
+	decision          *statusDecision
 	status            string
 	shopwareVersion   string
 	phpVersion        *string
@@ -775,9 +790,7 @@ type scrapeResult struct {
 func (h *Service) persistScrapeResult(ctx context.Context, env queries.GetAllEnvironmentsRow, res scrapeResult) (err error) {
 	ctx, span := tracer.Start(ctx, "environment.scrape.persist",
 		trace.WithAttributes(
-			attribute.String("environment.status", res.status),
 			attribute.Int("extension.count", len(res.extensions)),
-			attribute.Int("check.count", len(res.checks)),
 		),
 	)
 	defer func() {
@@ -795,6 +808,12 @@ func (h *Service) persistScrapeResult(ctx context.Context, env queries.GetAllEnv
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	txQueries := h.queries.WithTx(tx)
+
+	if res.decision != nil {
+		if err := h.decideStatus(ctx, txQueries, env.ID, &res); err != nil {
+			return err
+		}
+	}
 
 	// Split extensions into store-known (linked to the shared catalog) and
 	// unknown (environment_extension), then prune rows no longer present. Skipped
@@ -1044,6 +1063,7 @@ func (h *Service) persistScrapeResult(ctx context.Context, env queries.GetAllEnv
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
 	}
+	span.SetAttributes(attribute.String("environment.status", res.status), attribute.Int("check.count", len(res.checks)))
 
 	return nil
 }

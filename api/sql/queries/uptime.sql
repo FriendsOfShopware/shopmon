@@ -59,6 +59,16 @@ SET resolved_at = sqlc.arg(resolved_at)::timestamp
 WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL
 RETURNING started_at;
 
+-- name: ListUptimeIncidentsForAlerts :many
+-- Incidents whose alert may still be owed: open ones that started after
+-- open_since, and ones resolved after resolved_since.
+SELECT id, started_at, resolved_at, status_code, error
+FROM environment_uptime_incident
+WHERE environment_id = sqlc.arg(environment_id)
+  AND ((resolved_at IS NULL AND started_at > sqlc.arg(open_since)::timestamp)
+       OR resolved_at > sqlc.arg(resolved_since)::timestamp)
+ORDER BY started_at;
+
 -- name: InsertUptimeDownCheck :many
 -- Adds the red uptime check while an environment is down. Returns a row only
 -- when the check was missing, so the caller knows the status needs a recount.

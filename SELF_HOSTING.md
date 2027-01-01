@@ -248,7 +248,7 @@ The worker checks every environment's Shopware API health endpoint (`<shop URL>/
 | `UPTIME_MAX_CONCURRENT` | `50` | Checks in flight per worker |
 | `UPTIME_CANARY_URLS` | Google, Cloudflare, shopware.com | Comma-separated outside URLs checked when a shop check fails. Any HTTP response counts as reachable. Set to `off` to disable |
 
-While an environment is down it gets a red "uptime" check, which turns its status red (members can ignore the check like any other). Subscribers and notification destinations get one notification when it goes down and one when it is back up. While it is down, Shopmon also sends no refresh-problem notices for it (they are sent later if the problem outlasts the outage), skips its sitespeed runs and keeps the last AI bot result. The AI bot check itself runs at most once a day per environment.
+While an environment is down it gets a red "uptime" check, which turns its status red (members can ignore the check like any other). Subscribers and notification destinations get one notification when it goes down and one when it is back up. A notification that fails on some channel (for example a webhook error) is retried on every later check, for up to a day while the shop is down and an hour after it is back, and only reaches the channels that missed it. While it is down, Shopmon also sends no refresh-problem notices for it (they are sent later if the problem outlasts the outage), skips its sitespeed runs and keeps the last AI bot result. The AI bot check itself runs at most once a day per environment.
 
 The worker exports `shopmon.uptime.check` (outcome `ok`, `error`, `skipped`), `shopmon.uptime.transition` (`down`, `up`) and `shopmon.uptime.lag` (seconds the oldest due check is behind). Alert on a lag above 2 minutes.
 
