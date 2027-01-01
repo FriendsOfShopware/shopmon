@@ -10,6 +10,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"runtime/debug"
@@ -191,6 +192,17 @@ func (c *Config) normalize() {
 	c.OtelEnabled = c.OtelTraceEndpoint != ""
 	c.OtelSamplerRatio = min(max(c.OtelSamplerRatio, 0), 1)
 
+	// A monitor whose last check is older than uptime.StaleAfter (30 min)
+	// counts as paused, so checks must come well within that. A longer value
+	// is lowered, not refused, so no process fails to start over it.
+	if c.UptimeInterval > MaxUptimeInterval {
+		slog.Warn("UPTIME_INTERVAL is above the maximum, using the maximum", "value", c.UptimeInterval, "max", MaxUptimeInterval)
+		c.UptimeInterval = MaxUptimeInterval
+	}
+	if c.UptimeInterval <= 0 {
+		c.UptimeInterval = 5 * time.Minute
+	}
+
 	if parsed, err := url.Parse(c.FrontendURL); err == nil {
 		c.WebAuthnRPID = parsed.Hostname()
 		c.WebAuthnRPName = "Shopmon"
@@ -211,11 +223,6 @@ func (c *Config) validate() error {
 	}
 	if c.DeploymentScrapeDelay < 0 {
 		errs = append(errs, fmt.Errorf("DEPLOYMENT_SCRAPE_DELAY must not be negative, got %s", c.DeploymentScrapeDelay))
-	}
-	// A monitor whose last check is older than uptime.StaleAfter (30 min)
-	// counts as paused, so checks must come well within that.
-	if c.UptimeInterval <= 0 || c.UptimeInterval > MaxUptimeInterval {
-		errs = append(errs, fmt.Errorf("UPTIME_INTERVAL must be between 1s and %s, got %s", MaxUptimeInterval, c.UptimeInterval))
 	}
 	if c.AuthRateLimitMax <= 0 {
 		errs = append(errs, fmt.Errorf("AUTH_RATE_LIMIT_MAX must be greater than 0, got %d", c.AuthRateLimitMax))

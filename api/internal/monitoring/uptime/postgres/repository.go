@@ -106,7 +106,7 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 	}
 
 	if record.GapSince != nil {
-		if err = closeIncidentSilently(ctx, q, record.EnvironmentID, *record.GapSince); err != nil {
+		if err = splitIncidentAtGap(ctx, q, record); err != nil {
 			return result, err
 		}
 	}
@@ -230,13 +230,7 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 	}
 
 	var changed []string
-	switch {
-	case record.State.Status == uptime.StatusUnknown && !refusalOutageCleared:
-		// After a gap in checks: the outage was closed at the last check,
-		// but nothing has shown the shop is back yet, so the red finding
-		// stays until a check decides. An outage that refusals opened was
-		// never one, so its finding goes.
-	case record.State.Status == uptime.StatusDown:
+	if record.State.Status == uptime.StatusDown {
 		params, merr := json.Marshal(map[string]any{"reason": record.Result.Err})
 		if merr != nil {
 			return fmt.Errorf("encode uptime check params: %w", merr)
@@ -245,7 +239,7 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 			EnvironmentID: record.EnvironmentID,
 			Params:        params,
 		})
-	default:
+	} else {
 		changed, err = q.DeleteUptimeDownCheck(ctx, record.EnvironmentID)
 	}
 	if err != nil {
@@ -366,31 +360,52 @@ func uptimeReasonLevel(status uptime.Status) string {
 	return string(checker.StatusGreen)
 }
 
-// closeIncidentSilently ends the open incident at the given time without a
-// "back up" alert: the shop was not seen recovering.
-func closeIncidentSilently(ctx context.Context, q *queries.Queries, environmentID int32, at time.Time) error {
+// splitIncidentAtGap ends the open outage at the last check before a gap in
+// checks and opens a new one at this check, so the unobserved time is not
+// downtime. The shop stays down, so no alert is owed for either part: the
+// back-up alert of the old part and the down alert of the new one are marked
+// as sent.
+func splitIncidentAtGap(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) error {
 	closed, err := q.CloseUptimeIncidentAt(ctx, queries.CloseUptimeIncidentAtParams{
-		ResolvedAt:    timestamp(at),
-		EnvironmentID: environmentID,
+		ResolvedAt:    timestamp(*record.GapSince),
+		EnvironmentID: record.EnvironmentID,
 	})
 	if err != nil {
 		return fmt.Errorf("close uptime incident: %w", err)
 	}
-	for _, id := range closed {
-		if err := q.AcquireLock(ctx, queries.AcquireLockParams{
-			Key:     alertSentKey(uptime.Alert{IncidentID: id, Kind: uptime.AlertRecovered}),
-			Expires: timestamp(time.Now().UTC().Add(alertSentTTL)),
-		}); err != nil {
-			return fmt.Errorf("suppress back-up alert: %w", err)
+	for _, old := range closed {
+		if err := markAlertSent(ctx, q, old.ID, uptime.AlertRecovered); err != nil {
+			return err
+		}
+		opened, err := q.OpenUptimeIncident(ctx, queries.OpenUptimeIncidentParams{
+			EnvironmentID: record.EnvironmentID,
+			StartedAt:     timestamp(record.CheckedAt),
+			StatusCode:    old.StatusCode,
+			Error:         old.Error,
+		})
+		if err != nil {
+			return fmt.Errorf("reopen uptime incident: %w", err)
+		}
+		for _, id := range opened {
+			if err := markAlertSent(ctx, q, id, uptime.AlertDown); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-func reasonKey(record uptime.CheckRecord) string {
-	if record.GapSince != nil && record.State.Status != uptime.StatusDown {
-		return "check.uptime.resumed"
+func markAlertSent(ctx context.Context, q *queries.Queries, incidentID int32, kind uptime.AlertKind) error {
+	if err := q.AcquireLock(ctx, queries.AcquireLockParams{
+		Key:     alertSentKey(uptime.Alert{IncidentID: incidentID, Kind: kind}),
+		Expires: timestamp(time.Now().UTC().Add(alertSentTTL)),
+	}); err != nil {
+		return fmt.Errorf("suppress %s alert: %w", kind, err)
 	}
+	return nil
+}
+
+func reasonKey(record uptime.CheckRecord) string {
 	return uptimeReasonKey(record.State.Status)
 }
 

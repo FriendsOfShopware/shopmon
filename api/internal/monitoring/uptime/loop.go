@@ -40,8 +40,10 @@ type CheckRecord struct {
 	// as no data, not as downtime.
 	Skipped bool
 	// GapSince is set when checks resume after a gap (see StaleAfter) while
-	// the shop was down: the outage ends at that last check, because nobody
-	// saw what happened in between, and the state starts over.
+	// the shop was down. Nobody saw what happened in between, so the outage
+	// is split: the recorded one ends at that last check and a new one starts
+	// now, without new alerts. The shop stays down until checks show it is
+	// back, as after any other check.
 	GapSince *time.Time
 }
 
@@ -302,7 +304,6 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 	}
 	if mon.State.Status == StatusDown && mon.LastCheckedAt != nil && Stale(*mon.LastCheckedAt, checkedAt) {
 		record.GapSince = mon.LastCheckedAt
-		record.State = State{Status: StatusUnknown}
 	}
 
 	if res.OK || (!res.Blocked && l.failureCounts(ctx, mon, checkedAt, held)) {
