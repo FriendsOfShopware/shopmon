@@ -152,7 +152,7 @@
       "advisoryNotBackportedShopmon": "Shopmon advisory: {title} ({cve}) — not backported by SwagPlatformSecurity; a Shopware upgrade is required",
       "advisoryAlertShops": "{severity}: {title} ({id}) — {package} in {shops}",
       "advisoryAlertShopsShopmon": "{severity}: Shopmon advisory: {title} ({id}) — {package} in {shops}",
-      "advisoryUpdate": "Update {subject} to {target} or newer. Advisories: {count}, highest severity: {severity}, affected: {shops}",
+      "advisoryUpdate": "Update {subject} to {target}. Advisories: {count}, highest severity: {severity}, affected: {shops}",
       "advisoryUpdateUnknown": "Update {subject} {line} to a fixed version. Advisories: {count}, highest severity: {severity}, affected: {shops}",
       "advisoryMore": "{count} more, see the details"
     },

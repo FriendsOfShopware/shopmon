@@ -641,6 +641,16 @@ CREATE TABLE "environment_advisory_notified" (
   PRIMARY KEY ("environment_id", "advisory_id", "kind")
 );
 
+-- Who already got a message that did not reach everybody. Kept until it did, so
+-- that the retry leaves them out.
+CREATE TABLE "environment_advisory_delivery" (
+  "environment_id" integer NOT NULL REFERENCES "environment"("id") ON DELETE cascade,
+  "advisory_id" text NOT NULL REFERENCES "composer_advisory"("advisory_id") ON DELETE cascade,
+  "kind" text NOT NULL CHECK ("kind" IN ('urgent', 'routine', 'summary')),
+  "target" text NOT NULL,
+  PRIMARY KEY ("environment_id", "advisory_id", "kind", "target")
+);
+
 -- Shop-owner acknowledgement that a known advisory is accepted or mitigated
 -- outside Shopmon. Separate from environment.ignores, which cannot carry a
 -- reason, actor, expiry, or shop-wide scope; both coexist and are unioned at

@@ -46,6 +46,16 @@ type finding struct {
 	plugin   checker.PluginResolution
 }
 
+// told is the unit that people are told about.
+type told struct {
+	environmentID int32
+	advisoryID    string
+}
+
+func (f finding) told() told {
+	return told{f.row.EnvironmentID, f.row.AdvisoryID}
+}
+
 func (f finding) shop() string {
 	if f.row.ShopName != "" {
 		return f.row.ShopName + " · " + f.row.EnvironmentName
@@ -91,7 +101,7 @@ func (s *Service) notifyNewAdvisories(ctx context.Context) error {
 
 // SendSummary sends every organization the advisories that were not urgent and
 // came up since its last summary, as a list of updates. Organizations without
-// new ones get nothing.
+// new ones, or that got a summary in the last days, get nothing.
 func (s *Service) SendSummary(ctx context.Context) error {
 	ctx, span := tracer.Start(ctx, "shopware.advisory.summary")
 	defer span.End()
@@ -105,8 +115,18 @@ func (s *Service) SendSummary(ctx context.Context) error {
 		span.SetStatus(codes.Error, err.Error())
 		return err
 	}
+	sent, err := s.queries.ListOrganizationsWithRecentAdvisorySummary(ctx)
+	if err != nil {
+		err = fmt.Errorf("list sent summaries: %w", err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
+	}
 	var errs []error
 	for _, orgID := range slices.Sorted(maps.Keys(findings)) {
+		if slices.Contains(sent, orgID) {
+			continue
+		}
 		open := slices.DeleteFunc(findings[orgID], func(f finding) bool { return f.urgent || f.row.ToldSummary })
 		if len(open) == 0 {
 			continue
@@ -170,6 +190,20 @@ func (s *Service) loadFindings(ctx context.Context) (map[string][]finding, error
 		f.urgent = checker.IsUrgentAdvisory(f.severity, row.PackageName)
 		out[row.OrganizationID] = append(out[row.OrganizationID], f)
 	}
+
+	// An advisory is told as a whole: where it is urgent for Shopware, the
+	// library it also affects in that shop belongs into the same alert.
+	for _, findings := range out {
+		urgent := make(map[told]bool)
+		for _, f := range findings {
+			if f.urgent {
+				urgent[f.told()] = true
+			}
+		}
+		for i := range findings {
+			findings[i].urgent = urgent[findings[i].told()]
+		}
+	}
 	return out, nil
 }
 
@@ -229,12 +263,39 @@ func (s *Service) notifyOrganization(
 		}
 	}
 
+	// Who got a message that failed for others. Without this, one broken
+	// webhook would repeat every alert for everybody.
+	deliveries, err := s.queries.ListAdvisoryDeliveries(ctx, queries.ListAdvisoryDeliveriesParams{OrganizationID: orgID, Kind: kind})
+	if err != nil {
+		return fmt.Errorf("list advisory deliveries: %w", err)
+	}
+	type delivery struct {
+		target string
+		told   told
+	}
+	delivered := make(map[delivery]bool, len(deliveries))
+	for _, d := range deliveries {
+		delivered[delivery{d.Target, told{d.EnvironmentID, d.AdvisoryID}}] = true
+	}
+	pending := func(target string, ids []int32) []finding {
+		var open []finding
+		for _, id := range ids {
+			for _, f := range byEnvironment[id] {
+				if !delivered[delivery{target, f.told()}] {
+					open = append(open, f)
+				}
+			}
+		}
+		return open
+	}
+	reached := make(map[string][]finding)
+
 	res := s.notifier.DispatchGrouped(ctx, notify.GroupedEvent{
 		Type: eventType, OrgID: orgID, EnvironmentIDs: environmentIDs, Recipients: recipients,
-		Build: func(ids []int32) notify.Event {
-			var covered []finding
-			for _, id := range ids {
-				covered = append(covered, byEnvironment[id]...)
+		Build: func(target string, ids []int32) (notify.Event, bool) {
+			covered := pending(target, ids)
+			if len(covered) == 0 {
+				return notify.Event{}, false
 			}
 			ev := build(covered)
 			ev.Type, ev.OrgID = eventType, orgID
@@ -243,31 +304,41 @@ func (s *Service) notifyOrganization(
 			ev.DedupKey = string(eventType) + ":" + orgID + ":" + findingsKey(covered)
 			// Lets the notification go when somebody leaves the organization.
 			ev.Params["organizationId"] = orgID
-			return ev
+			return ev, true
 		},
+		Delivered: func(target string, ids []int32) { reached[target] = pending(target, ids) },
 	})
 	if res.Failed > 0 {
 		errs = append(errs, fmt.Errorf("%d of %d deliveries failed", res.Failed, res.Failed+res.Delivered+res.Skipped))
 	}
-	// All or nothing: a retry then has the same content, which is how it
-	// recognizes who already got the message.
 	if len(errs) > 0 {
+		for target, got := range reached {
+			environments, advisories := toldPairs(got)
+			if err := s.queries.RecordAdvisoryDeliveries(ctx, queries.RecordAdvisoryDeliveriesParams{
+				EnvironmentIds: environments, AdvisoryIds: advisories, Kind: kind, Target: target,
+			}); err != nil {
+				errs = append(errs, fmt.Errorf("record advisory deliveries: %w", err))
+			}
+		}
 		return fmt.Errorf("send %s for organization %s: %w", eventType, orgID, errors.Join(errs...))
 	}
 
-	for _, environmentID := range environmentIDs {
-		ids := make([]string, 0, len(byEnvironment[environmentID]))
-		for _, f := range byEnvironment[environmentID] {
-			ids = append(ids, f.row.AdvisoryID)
-		}
-		slices.Sort(ids)
-		if err := s.queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
-			EnvironmentID: environmentID, AdvisoryIds: slices.Compact(ids), Kind: kind,
-		}); err != nil {
-			errs = append(errs, fmt.Errorf("record advisories of environment %d as told: %w", environmentID, err))
-		}
+	environments, advisories := toldPairs(findings)
+	if err := s.queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
+		EnvironmentIds: environments, AdvisoryIds: advisories, Kind: kind,
+	}); err != nil {
+		return fmt.Errorf("record advisories of organization %s as told: %w", orgID, err)
 	}
-	return errors.Join(errs...)
+	return nil
+}
+
+// toldPairs lists what the findings are about as two parallel lists.
+func toldPairs(findings []finding) (environmentIDs []int32, advisoryIDs []string) {
+	for _, f := range findings {
+		environmentIDs = append(environmentIDs, f.row.EnvironmentID)
+		advisoryIDs = append(advisoryIDs, f.row.AdvisoryID)
+	}
+	return environmentIDs, advisoryIDs
 }
 
 // findingsKey identifies a set of findings.
@@ -280,10 +351,12 @@ func findingsKey(findings []finding) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(slices.Compact(keys), "\x00"))))
 }
 
-// advisoryEvent builds the message that names each advisory.
+// advisoryEvent builds the message that names each advisory, once per package
+// because shops may have different ones of them.
 func advisoryEvent(key string) func([]finding) notify.Event {
 	return func(findings []finding) notify.Event {
-		groups := groupBy(findings, func(f finding) string { return f.row.AdvisoryID })
+		advisories := groupBy(findings, func(f finding) string { return f.row.AdvisoryID })
+		groups := groupBy(findings, func(f finding) string { return f.row.AdvisoryID + " " + f.row.PackageName })
 		slices.SortStableFunc(groups, func(a, b []finding) int {
 			return cmp.Or(compareSeverity(a[0].severity, b[0].severity), cmp.Compare(a[0].row.AdvisoryID, b[0].row.AdvisoryID))
 		})
@@ -292,8 +365,8 @@ func advisoryEvent(key string) func([]finding) notify.Event {
 		ev := notify.Event{
 			TitleKey:   key + ".title",
 			MessageKey: key + ".message",
-			Params:     map[string]any{"name": shops[0], "count": len(groups), "environments": len(shops)},
-			Link:       advisoriesLink(findings, groups),
+			Params:     map[string]any{"name": shops[0], "count": len(advisories), "environments": len(shops)},
+			Link:       advisoriesLink(findings, advisories),
 		}
 		if len(shops) > 1 {
 			ev.TitleKey = key + ".titleShops"
@@ -398,6 +471,14 @@ func updateTarget(group []finding) string {
 			if target == "" || version.Compare(fix, target) > 0 {
 				target = fix
 			}
+		}
+		// GitHub's version is the lowest of all Shopware packages, and a later
+		// advisory can affect it again.
+		if subject == "Shopware" && slices.ContainsFunc(group, func(f finding) bool {
+			affected, err := version.Satisfies(target, f.row.AffectedVersions)
+			return affected || err != nil
+		}) {
+			return ""
 		}
 		return target
 	}
@@ -530,7 +611,11 @@ func severityLevel(urgent bool) string {
 // patchedVersion returns GitHub's first patched version for a release line.
 func patchedVersion(raw json.RawMessage, line string) string {
 	var byLine map[string]string
-	if len(raw) == 0 || json.Unmarshal(raw, &byLine) != nil {
+	if len(raw) == 0 {
+		return ""
+	}
+	if err := json.Unmarshal(raw, &byLine); err != nil {
+		slog.Warn("failed to unmarshal first patched versions", "error", err)
 		return ""
 	}
 	return strings.TrimSpace(byLine[line])

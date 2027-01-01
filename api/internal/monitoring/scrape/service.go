@@ -942,6 +942,11 @@ func (h *Service) persistScrapeResult(ctx context.Context, env queries.GetAllEnv
 	if err := persistRuntimeAdvisories(ctx, txQueries, env.ID, res.runtimeAdvisories); err != nil {
 		return fmt.Errorf("persist runtime advisories: %w", err)
 	}
+	if res.decision != nil {
+		if err := silenceRoutineAdvisories(ctx, txQueries, env.ID, &res); err != nil {
+			return err
+		}
+	}
 	if err := persistAccounts(ctx, txQueries, env.ID, res.accounts); err != nil {
 		return fmt.Errorf("persist accounts: %w", err)
 	}

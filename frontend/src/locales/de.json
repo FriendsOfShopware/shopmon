@@ -152,7 +152,7 @@
       "advisoryNotBackportedShopmon": "Shopmon-Meldung: {title} ({cve}) — nicht von SwagPlatformSecurity abgedeckt; ein Shopware-Upgrade ist nötig",
       "advisoryAlertShops": "{severity}: {title} ({id}) — {package} in {shops}",
       "advisoryAlertShopsShopmon": "{severity}: Shopmon-Meldung: {title} ({id}) — {package} in {shops}",
-      "advisoryUpdate": "{subject} auf {target} oder neuer aktualisieren. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
+      "advisoryUpdate": "{subject} auf {target} aktualisieren. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
       "advisoryUpdateUnknown": "{subject} {line} auf eine korrigierte Version aktualisieren. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
       "advisoryMore": "{count} weitere, siehe Details"
     },

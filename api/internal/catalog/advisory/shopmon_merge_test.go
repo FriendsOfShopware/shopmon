@@ -67,9 +67,9 @@ func TestSyncMergesIntoLinkedShopmonAdvisory(t *testing.T) {
 	`, envID)
 	require.NoError(t, err)
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
-		EnvironmentID: envID,
-		AdvisoryIds:   []string{"SHOPMON-2026-0001"},
-		Kind:          "urgent",
+		EnvironmentIds: []int32{envID},
+		AdvisoryIds:    []string{"SHOPMON-2026-0001"},
+		Kind:           "urgent",
 	}))
 
 	server := advisorySyncServer(t)
@@ -153,9 +153,9 @@ func TestSyncMergesIntoGitHubImportedAdvisory(t *testing.T) {
 	`, envID)
 	require.NoError(t, err)
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
-		EnvironmentID: envID,
-		AdvisoryIds:   []string{"GHSA-test-0007"},
-		Kind:          "urgent",
+		EnvironmentIds: []int32{envID},
+		AdvisoryIds:    []string{"GHSA-test-0007"},
+		Kind:           "urgent",
 	}))
 
 	server := advisorySyncServer(t)

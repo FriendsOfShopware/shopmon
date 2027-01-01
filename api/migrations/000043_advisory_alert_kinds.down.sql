@@ -1,3 +1,6 @@
+DELETE FROM "notification_preference" WHERE "event_type" IN ('advisory_summary', 'advisory_routine');
+DELETE FROM "destination_notification_preference" WHERE "event_type" IN ('advisory_summary', 'advisory_routine');
+DROP TABLE "environment_advisory_delivery";
 -- Keep one marker per advisory, so the old worker does not send it again.
 DELETE FROM "environment_advisory_notified" n
 USING "environment_advisory_notified" other

@@ -24,8 +24,9 @@ const (
 	changelogSyncSchedule     = "15 * * * *"
 	// Offset from the hour so we do not pile onto Packagist's :00 peaks.
 	advisorySyncSchedule = "17 * * * *"
-	// Monday morning in Europe, after the 06:17 UTC advisory sync.
-	advisorySummarySchedule = "30 6 * * 1"
+	// Monday morning in Europe, after the 06:17 UTC advisory sync. The later runs
+	// only reach organizations that an outage or a failure left out.
+	advisorySummarySchedule = "30 6-9 * * 1"
 	// Offset from the advisory sync so the backport map is refreshed before the
 	// next advisory pass rather than racing it.
 	securityPluginSyncSchedule = "37 * * * *"

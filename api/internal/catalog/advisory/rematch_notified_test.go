@@ -66,9 +66,9 @@ func TestRematchRetriesUnnotifiedAdvisories(t *testing.T) {
 
 	// Once recorded, the advisory is not re-offered.
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
-		EnvironmentID: envID,
-		AdvisoryIds:   []string{"CVE-NOTIFY-1"},
-		Kind:          "urgent",
+		EnvironmentIds: []int32{envID},
+		AdvisoryIds:    []string{"CVE-NOTIFY-1"},
+		Kind:           "urgent",
 	}))
 	notified = env.NotifiedAdvisories(t, envID)
 	assert.Equal(t, []string{"CVE-NOTIFY-1"}, notified)
@@ -99,9 +99,9 @@ func TestRematchPrunesStaleNotificationMarkers(t *testing.T) {
 	`, envID)
 	require.NoError(t, err)
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
-		EnvironmentID: envID,
-		AdvisoryIds:   []string{"CVE-NOTIFY-2"},
-		Kind:          "urgent",
+		EnvironmentIds: []int32{envID},
+		AdvisoryIds:    []string{"CVE-NOTIFY-2"},
+		Kind:           "urgent",
 	}))
 
 	svc := &Service{pool: env.Pool, queries: env.Queries}

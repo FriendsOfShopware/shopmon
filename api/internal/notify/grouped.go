@@ -2,8 +2,12 @@ package notify
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
+	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/delivery"
 	"github.com/friendsofshopware/shopmon/api/internal/metrics"
@@ -18,13 +22,17 @@ type GroupedEvent struct {
 	EnvironmentIDs []int32
 	// Recipients are the people watching each environment.
 	Recipients map[int32][]Recipient
-	// Build creates the message for some of the environments. Its DedupKey
-	// must name what the message is about, so that a retry is recognized.
-	Build func(environmentIDs []int32) Event
+	// Build creates the message for some of the environments, or reports false
+	// when the target was told everything already. A target is a person's
+	// channel or a shared destination. The DedupKey must name what the message
+	// is about, so that overlapping runs recognize it.
+	Build func(target string, environmentIDs []int32) (Event, bool)
+	// Delivered is called for every target that got its message. If others
+	// failed, the caller has to remember it and leave it out on the retry.
+	Delivered func(target string, environmentIDs []int32)
 }
 
-// DispatchGrouped delivers a grouped event. A retry with the same content
-// skips everybody who already got it.
+// DispatchGrouped delivers a grouped event.
 func (d *Dispatcher) DispatchGrouped(ctx context.Context, group GroupedEvent) DispatchResult {
 	var res DispatchResult
 	meta := metaFor(group.Type)
@@ -45,7 +53,13 @@ func (d *Dispatcher) DispatchGrouped(ctx context.Context, group GroupedEvent) Di
 	for _, environmentID := range group.EnvironmentIDs {
 		for _, r := range group.Recipients[environmentID] {
 			recipients[r.ID] = r
-			for _, channel := range d.prefs.Channels(ctx, r, scoped(environmentID), meta.defaultChannels) {
+			channels, err := d.prefs.Channels(ctx, r, scoped(environmentID), meta.defaultChannels)
+			if err != nil {
+				// Unlike Dispatch, the caller retries: wait for the real settings.
+				res.Failed++
+				continue
+			}
+			for _, channel := range channels {
 				key := inbox{r.ID, channel}
 				if _, ok := watched[key]; !ok {
 					inboxes = append(inboxes, key)
@@ -54,8 +68,25 @@ func (d *Dispatcher) DispatchGrouped(ctx context.Context, group GroupedEvent) Di
 			}
 		}
 	}
+	deliver := func(target string, environmentIDs []int32, send func(Event, *DispatchResult)) {
+		ev, ok := group.Build(target, environmentIDs)
+		if !ok {
+			res.Skipped++
+			return
+		}
+		var one DispatchResult
+		send(ev, &one)
+		res.Delivered += one.Delivered
+		res.Skipped += one.Skipped
+		res.Failed += one.Failed
+		if one.Failed == 0 {
+			group.Delivered(target, environmentIDs)
+		}
+	}
 	for _, key := range inboxes {
-		d.deliverGrouped(ctx, recipients[key.userID], key.channel, group.Build(watched[key]), meta, &res)
+		deliver("user:"+key.userID+":"+string(key.channel), watched[key], func(ev Event, one *DispatchResult) {
+			d.deliverGrouped(ctx, recipients[key.userID], key.channel, ev, meta, one)
+		})
 	}
 
 	if d.destinations == nil {
@@ -81,11 +112,14 @@ func (d *Dispatcher) DispatchGrouped(ctx context.Context, group GroupedEvent) Di
 		}
 	}
 	for _, id := range order {
-		if err := d.deliverDestination(ctx, targets[id], group.Build(covered[id]), meta, &res); err != nil {
-			slog.Warn("notify: destination delivery failed", "event", group.Type, "organizationId", group.OrgID, "error", err)
-			metrics.RecordNotifyDelivery(ctx, metrics.OutcomeError, string(ChannelDestination))
-			res.Failed++
-		}
+		// The identity holds the credentials, so only its hash leaves here.
+		deliver(fmt.Sprintf("destination:%x", sha256.Sum256([]byte(id))), covered[id], func(ev Event, one *DispatchResult) {
+			if err := d.deliverDestination(ctx, targets[id], ev, meta, one); err != nil {
+				slog.Warn("notify: destination delivery failed", "event", group.Type, "organizationId", group.OrgID, "error", err)
+				metrics.RecordNotifyDelivery(ctx, metrics.OutcomeError, string(ChannelDestination))
+				one.Failed++
+			}
+		})
 	}
 	return res
 }
@@ -99,22 +133,51 @@ func (d *Dispatcher) deliverGrouped(ctx context.Context, r Recipient, channel Ch
 		return
 	}
 
-	// A retry must not turn a message that was read or deleted unread again.
-	completedKey := "alert_" + ev.DedupKey + ":" + r.ID + "_" + string(channel) + "_completed"
+	// Overlapping runs must not turn a message that was read or deleted unread
+	// again. As for webhooks, an attempt that is in flight counts as failed.
+	key := "alert_" + ev.DedupKey + ":" + r.ID + "_" + string(channel)
+	if err := d.once(ctx, key, meta.emailDedupTTL, func() error {
+		if d.send(ctx, channel, dl, ev, res) == sendFailed {
+			return errSendFailed
+		}
+		return nil
+	}); errors.Is(err, errAlreadyDone) {
+		res.Skipped++
+	} else if err != nil && !errors.Is(err, errSendFailed) {
+		slog.ErrorContext(ctx, "notify: failed to track delivery", "event", ev.Type, "channel", channel, "userId", r.ID, "error", err)
+		res.Failed++
+	}
+}
+
+var (
+	errAlreadyDone = errors.New("already delivered")
+	// errSendFailed is logged and counted by send.
+	errSendFailed = errors.New("send failed")
+)
+
+// once runs send unless it already succeeded for the key within ttl.
+func (d *Dispatcher) once(ctx context.Context, key string, ttl time.Duration, send func() error) error {
+	acquired, err := d.locker.acquire(ctx, key, time.Minute)
+	if err != nil {
+		return err
+	}
+	if !acquired {
+		return errors.New("delivery in progress")
+	}
+	defer d.locker.release(ctx, key)
+	completedKey := key + "_completed"
 	completed, err := d.locker.isHeld(ctx, completedKey)
 	if err != nil {
-		res.Failed++
-		return
+		return err
 	}
 	if completed {
-		res.Skipped++
-		return
+		return errAlreadyDone
 	}
-	if d.send(ctx, channel, dl, ev, res) == sendDelivered {
-		if _, err := d.locker.acquire(ctx, completedKey, meta.emailDedupTTL); err != nil {
-			res.Failed++
-		}
+	if err := send(); err != nil {
+		return err
 	}
+	_, err = d.locker.acquire(ctx, completedKey, ttl)
+	return err
 }
 
 // render prepares an event for one recipient in their language.

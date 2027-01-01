@@ -92,7 +92,14 @@ FROM environment_advisory_match m
 JOIN environment e ON e.id = m.environment_id
 JOIN composer_advisory a ON a.advisory_id = m.advisory_id
 LEFT JOIN shop s ON s.id = e.shop_id
-LEFT JOIN environment_extension x ON x.environment_id = e.id AND x.name = 'SwagPlatformSecurity'
+LEFT JOIN LATERAL (
+  SELECT version, active, installed FROM environment_store_extension
+  WHERE environment_id = e.id AND extension_name = 'SwagPlatformSecurity'
+  UNION ALL
+  SELECT version, active, installed FROM environment_extension
+  WHERE environment_id = e.id AND name = 'SwagPlatformSecurity'
+  LIMIT 1
+) x ON true
 LEFT JOIN environment_advisory_notified r ON r.environment_id = e.id AND r.advisory_id = a.advisory_id AND r.kind = 'routine'
 LEFT JOIN environment_advisory_notified w ON w.environment_id = e.id AND w.advisory_id = a.advisory_id AND w.kind = 'summary'
 WHERE a.is_visible
@@ -110,15 +117,57 @@ WHERE a.is_visible
   )
 ORDER BY e.organization_id, e.id, a.advisory_id, m.package_name;
 
+-- Records everything one message was about in a single statement: a part of it
+-- would make the retry a different message. Takes pairs of environment and
+-- advisory.
 -- name: MarkEnvironmentAdvisoriesNotified :exec
+WITH told AS (
+  SELECT DISTINCT unnest(sqlc.arg('environment_ids')::int[]) AS environment_id, unnest(sqlc.arg('advisory_ids')::text[]) AS advisory_id
+), delivered AS (
+  DELETE FROM environment_advisory_delivery d USING told
+  WHERE d.environment_id = told.environment_id AND d.advisory_id = told.advisory_id AND d.kind = sqlc.arg('kind')
+)
 INSERT INTO environment_advisory_notified (environment_id, advisory_id, notified_at, kind)
-SELECT sqlc.arg('environment_id'), unnest(sqlc.arg('advisory_ids')::text[]), NOW(), sqlc.arg('kind')
+SELECT environment_id, advisory_id, NOW(), sqlc.arg('kind') FROM told
 ON CONFLICT (environment_id, advisory_id, kind) DO NOTHING;
+
+-- name: RecordAdvisoryDeliveries :exec
+INSERT INTO environment_advisory_delivery (environment_id, advisory_id, kind, target)
+SELECT unnest(sqlc.arg('environment_ids')::int[]), unnest(sqlc.arg('advisory_ids')::text[]), sqlc.arg('kind'), sqlc.arg('target')
+ON CONFLICT DO NOTHING;
+
+-- name: ListAdvisoryDeliveries :many
+SELECT d.environment_id, d.advisory_id, d.target
+FROM environment_advisory_delivery d
+JOIN environment e ON e.id = d.environment_id
+WHERE e.organization_id = sqlc.arg('organization_id') AND d.kind = sqlc.arg('kind');
+
+-- The summary runs several times on its day, to catch up after an outage.
+-- name: ListOrganizationsWithRecentAdvisorySummary :many
+SELECT DISTINCT e.organization_id
+FROM environment_advisory_notified n
+JOIN environment e ON e.id = n.environment_id
+WHERE n.kind = 'summary' AND n.notified_at > NOW() - INTERVAL '3 days';
+
+-- What the alerts and the summary can tell people about an environment.
+-- name: ListEnvironmentMatchedAdvisories :many
+SELECT DISTINCT a.advisory_id, a.cve, a.ghsa_id
+FROM environment_advisory_match m
+JOIN composer_advisory a ON a.advisory_id = m.advisory_id
+WHERE m.environment_id = $1 AND a.is_visible;
 
 -- Drops markers for advisories the environment no longer matches, so an
 -- advisory that reappears later (package downgraded, range widened) alerts
 -- again instead of being silently treated as already-seen.
 -- name: DeleteStaleEnvironmentAdvisoryNotifications :exec
+WITH deliveries AS (
+  DELETE FROM environment_advisory_delivery d
+  WHERE d.environment_id = $1
+    AND NOT EXISTS (
+      SELECT 1 FROM environment_advisory_match m
+      WHERE m.environment_id = d.environment_id AND m.advisory_id = d.advisory_id
+    )
+)
 DELETE FROM environment_advisory_notified n
 WHERE n.environment_id = $1
   AND NOT EXISTS (

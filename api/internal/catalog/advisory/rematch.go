@@ -2,13 +2,18 @@ package advisory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
 	"github.com/friendsofshopware/shopmon/api/internal/shopware/sbom"
 	"github.com/friendsofshopware/shopmon/api/internal/version"
 )
+
+// notifyReserve is the part of a job's time that is kept for the alerts.
+const notifyReserve = 2 * time.Minute
 
 // rematchEnvironments recomputes the advisory matches for every environment
 // that has an SBOM on file.
@@ -35,7 +40,13 @@ func (s *Service) rematchEnvironments(ctx context.Context) (int, error) {
 	}
 
 	var matched int
-	for _, environmentID := range environmentIDs {
+	var incomplete error
+	for i, environmentID := range environmentIDs {
+		// Leave time to tell people about what matched so far.
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < notifyReserve {
+			incomplete = fmt.Errorf("rematch ran out of time after %d of %d environments", i, len(environmentIDs))
+			break
+		}
 		count, err := s.rematchEnvironment(ctx, environmentID, index)
 		if err != nil {
 			// One unreadable environment must not abort the whole pass.
@@ -45,10 +56,7 @@ func (s *Service) rematchEnvironments(ctx context.Context) (int, error) {
 		}
 		matched += count
 	}
-	if err := s.notifyNewAdvisories(ctx); err != nil {
-		return matched, err
-	}
-	return matched, nil
+	return matched, errors.Join(incomplete, s.notifyNewAdvisories(ctx))
 }
 
 func (s *Service) rematchEnvironment(ctx context.Context, environmentID int32, index *sbom.Index) (int, error) {

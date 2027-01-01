@@ -56,20 +56,20 @@ var registry = map[EventType]eventMeta{
 	EventAdvisoryDetected: {
 		destinationEnabled: true,
 		defaultChannels:    []ChannelName{ChannelInApp, ChannelEmail},
-		// The key names the advisories, so this only stops a retry from
-		// reaching people who already got the message.
-		emailDedupTTL: 24 * time.Hour,
+		// Only for runs that overlap or died before they recorded what they
+		// sent. An advisory that comes back later has to alert again.
+		emailDedupTTL: 2 * time.Hour,
 	},
 	EventAdvisoryRoutine: {
 		destinationEnabled: true,
 		defaultChannels:    []ChannelName{ChannelInApp, ChannelEmail},
-		emailDedupTTL:      24 * time.Hour,
+		emailDedupTTL:      2 * time.Hour,
 		optIn:              true,
 	},
 	EventAdvisorySummary: {
 		destinationEnabled: true,
 		defaultChannels:    []ChannelName{ChannelInApp, ChannelEmail},
-		emailDedupTTL:      24 * time.Hour,
+		emailDedupTTL:      2 * time.Hour,
 	},
 	EventAccountChanged: {
 		destinationEnabled: true,

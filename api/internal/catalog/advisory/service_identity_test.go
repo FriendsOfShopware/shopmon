@@ -62,9 +62,9 @@ func TestSyncRekeysWhenPackagistIDGainsCanonicalCVE(t *testing.T) {
 	`)
 	require.NoError(t, err)
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
-		EnvironmentID: envID,
-		AdvisoryIds:   []string{"GHSA-iden-0001"},
-		Kind:          "urgent",
+		EnvironmentIds: []int32{envID},
+		AdvisoryIds:    []string{"GHSA-iden-0001"},
+		Kind:           "urgent",
 	}))
 	_, err = env.Queries.CreateAdvisorySuppression(ctx, queries.CreateAdvisorySuppressionParams{
 		OrganizationID: "org-1",
@@ -201,9 +201,9 @@ func TestSyncAbsorbsUpstreamRowIntoLinkedShopmonAdvisory(t *testing.T) {
 		AffectedVersions: ">=6.7.0.0,<6.7.10.1",
 	}))
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
-		EnvironmentID: envID,
-		AdvisoryIds:   []string{"CVE-2026-9020"},
-		Kind:          "urgent",
+		EnvironmentIds: []int32{envID},
+		AdvisoryIds:    []string{"CVE-2026-9020"},
+		Kind:           "urgent",
 	}))
 
 	require.NoError(t, svc.Sync(ctx))

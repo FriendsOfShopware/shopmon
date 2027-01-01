@@ -3,12 +3,14 @@ package scrape
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
@@ -141,10 +143,66 @@ func statusTransitionFor(oldStatus string, oldChecks []queries.EnvironmentCheck,
 	}
 }
 
-// quietAdvisoryChange reports whether a status change only comes from
-// advisories that are not urgent, which the weekly summary covers. Going from
-// red to yellow counts too: the advisory is rated lower now, not fixed.
-func quietAdvisoryChange(oldChecks []queries.EnvironmentCheck, newChecks []checker.Check, ignores []string, degraded bool) bool {
+// silenceRoutineAdvisories keeps a status change off the notifications when it
+// only comes from advisories that are not urgent and the weekly summary has
+// them. It runs after the matches of this scrape are stored, because the
+// summary is made from those. The checks know more: they also judge Shopware
+// packages that the package list does not name, or a shop without a list.
+func silenceRoutineAdvisories(ctx context.Context, q *queries.Queries, environmentID int32, res *scrapeResult) error {
+	t := res.transition
+	if t == nil || t.silent {
+		return nil
+	}
+	change := routineAdvisoryChange(res.decision.oldChecks, res.checks, res.decision.ignores, t.degraded)
+	if !change.only {
+		return nil
+	}
+	if change.fixed {
+		// Without a package list the status message announced them.
+		state, err := q.GetEnvironmentSbomState(ctx, environmentID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("read sbom state: %w", err)
+		}
+		t.silent = state.ComponentCount > 0
+		return nil
+	}
+	if len(change.appeared) > 0 {
+		rows, err := q.ListEnvironmentMatchedAdvisories(ctx, environmentID)
+		if err != nil {
+			return fmt.Errorf("list matched advisories: %w", err)
+		}
+		matched := make(map[string]bool, len(rows))
+		for _, row := range rows {
+			matched[checker.SecurityCheckID(stringValue(row.Cve), stringValue(row.GhsaID), row.AdvisoryID)] = true
+		}
+		for _, id := range change.appeared {
+			if !matched[id] {
+				return nil
+			}
+		}
+	}
+	t.silent = true
+	return nil
+}
+
+func stringValue(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// advisoryChange describes the part that advisories have in a status change.
+type advisoryChange struct {
+	// only is true when nothing but advisories that are not urgent explains it.
+	only bool
+	// appeared lists the checks of new ones.
+	appeared []string
+	// fixed is true when one is gone, rather than only rated lower.
+	fixed bool
+}
+
+func routineAdvisoryChange(oldChecks []queries.EnvironmentCheck, newChecks []checker.Check, ignores []string, degraded bool) advisoryChange {
 	oldLevel := make(map[string]string, len(oldChecks))
 	newLevel := make(map[string]string, len(newChecks))
 	ids := make(map[string]bool, len(oldChecks)+len(newChecks))
@@ -157,7 +215,7 @@ func quietAdvisoryChange(oldChecks []queries.EnvironmentCheck, newChecks []check
 		ids[c.ID] = true
 	}
 
-	quiet := false
+	var change advisoryChange
 	for id := range ids {
 		before, after := checkWeight(oldLevel[id]), checkWeight(newLevel[id])
 		if slices.Contains(ignores, id) || before == after || (after > before) != degraded {
@@ -165,11 +223,17 @@ func quietAdvisoryChange(oldChecks []queries.EnvironmentCheck, newChecks []check
 		}
 		routine := newLevel[id] == "yellow" || (!degraded && oldLevel[id] == "yellow")
 		if !checker.IsAdvisoryCheck(id) || !routine {
-			return false
+			return advisoryChange{}
 		}
-		quiet = true
+		change.only = true
+		switch {
+		case degraded:
+			change.appeared = append(change.appeared, id)
+		case newLevel[id] != "yellow":
+			change.fixed = true
+		}
 	}
-	return quiet
+	return change
 }
 
 // dispatchStatusTransition sends the degraded or recovered notification for

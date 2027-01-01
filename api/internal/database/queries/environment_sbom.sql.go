@@ -236,6 +236,14 @@ func (q *Queries) DeleteEnvironmentSbomComponentsNotIn(ctx context.Context, arg 
 }
 
 const deleteStaleEnvironmentAdvisoryNotifications = `-- name: DeleteStaleEnvironmentAdvisoryNotifications :exec
+WITH deliveries AS (
+  DELETE FROM environment_advisory_delivery d
+  WHERE d.environment_id = $1
+    AND NOT EXISTS (
+      SELECT 1 FROM environment_advisory_match m
+      WHERE m.environment_id = d.environment_id AND m.advisory_id = d.advisory_id
+    )
+)
 DELETE FROM environment_advisory_notified n
 WHERE n.environment_id = $1
   AND NOT EXISTS (
@@ -379,6 +387,44 @@ func (q *Queries) GetEnvironmentSbomState(ctx context.Context, environmentID int
 		&i.LastError,
 	)
 	return i, err
+}
+
+const listAdvisoryDeliveries = `-- name: ListAdvisoryDeliveries :many
+SELECT d.environment_id, d.advisory_id, d.target
+FROM environment_advisory_delivery d
+JOIN environment e ON e.id = d.environment_id
+WHERE e.organization_id = $1 AND d.kind = $2
+`
+
+type ListAdvisoryDeliveriesParams struct {
+	OrganizationID string `json:"organization_id"`
+	Kind           string `json:"kind"`
+}
+
+type ListAdvisoryDeliveriesRow struct {
+	EnvironmentID int32  `json:"environment_id"`
+	AdvisoryID    string `json:"advisory_id"`
+	Target        string `json:"target"`
+}
+
+func (q *Queries) ListAdvisoryDeliveries(ctx context.Context, arg ListAdvisoryDeliveriesParams) ([]ListAdvisoryDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, listAdvisoryDeliveries, arg.OrganizationID, arg.Kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAdvisoryDeliveriesRow{}
+	for rows.Next() {
+		var i ListAdvisoryDeliveriesRow
+		if err := rows.Scan(&i.EnvironmentID, &i.AdvisoryID, &i.Target); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAffectedEnvironmentsForAdvisory = `-- name: ListAffectedEnvironmentsForAdvisory :many
@@ -737,6 +783,68 @@ func (q *Queries) ListEnvironmentIDsWithSbom(ctx context.Context) ([]int32, erro
 	return items, nil
 }
 
+const listEnvironmentMatchedAdvisories = `-- name: ListEnvironmentMatchedAdvisories :many
+SELECT DISTINCT a.advisory_id, a.cve, a.ghsa_id
+FROM environment_advisory_match m
+JOIN composer_advisory a ON a.advisory_id = m.advisory_id
+WHERE m.environment_id = $1 AND a.is_visible
+`
+
+type ListEnvironmentMatchedAdvisoriesRow struct {
+	AdvisoryID string  `json:"advisory_id"`
+	Cve        *string `json:"cve"`
+	GhsaID     *string `json:"ghsa_id"`
+}
+
+// What the alerts and the summary can tell people about an environment.
+func (q *Queries) ListEnvironmentMatchedAdvisories(ctx context.Context, environmentID int32) ([]ListEnvironmentMatchedAdvisoriesRow, error) {
+	rows, err := q.db.Query(ctx, listEnvironmentMatchedAdvisories, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEnvironmentMatchedAdvisoriesRow{}
+	for rows.Next() {
+		var i ListEnvironmentMatchedAdvisoriesRow
+		if err := rows.Scan(&i.AdvisoryID, &i.Cve, &i.GhsaID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrganizationsWithRecentAdvisorySummary = `-- name: ListOrganizationsWithRecentAdvisorySummary :many
+SELECT DISTINCT e.organization_id
+FROM environment_advisory_notified n
+JOIN environment e ON e.id = n.environment_id
+WHERE n.kind = 'summary' AND n.notified_at > NOW() - INTERVAL '3 days'
+`
+
+// The summary runs several times on its day, to catch up after an outage.
+func (q *Queries) ListOrganizationsWithRecentAdvisorySummary(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listOrganizationsWithRecentAdvisorySummary)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var organization_id string
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUntoldEnvironmentAdvisories = `-- name: ListUntoldEnvironmentAdvisories :many
 SELECT e.organization_id, e.id AS environment_id, e.name AS environment_name,
        COALESCE(s.name, '')::text AS shop_name,
@@ -752,7 +860,14 @@ FROM environment_advisory_match m
 JOIN environment e ON e.id = m.environment_id
 JOIN composer_advisory a ON a.advisory_id = m.advisory_id
 LEFT JOIN shop s ON s.id = e.shop_id
-LEFT JOIN environment_extension x ON x.environment_id = e.id AND x.name = 'SwagPlatformSecurity'
+LEFT JOIN LATERAL (
+  SELECT version, active, installed FROM environment_store_extension
+  WHERE environment_id = e.id AND extension_name = 'SwagPlatformSecurity'
+  UNION ALL
+  SELECT version, active, installed FROM environment_extension
+  WHERE environment_id = e.id AND name = 'SwagPlatformSecurity'
+  LIMIT 1
+) x ON true
 LEFT JOIN environment_advisory_notified r ON r.environment_id = e.id AND r.advisory_id = a.advisory_id AND r.kind = 'routine'
 LEFT JOIN environment_advisory_notified w ON w.environment_id = e.id AND w.advisory_id = a.advisory_id AND w.kind = 'summary'
 WHERE a.is_visible
@@ -844,19 +959,51 @@ func (q *Queries) ListUntoldEnvironmentAdvisories(ctx context.Context) ([]ListUn
 }
 
 const markEnvironmentAdvisoriesNotified = `-- name: MarkEnvironmentAdvisoriesNotified :exec
+WITH told AS (
+  SELECT DISTINCT unnest($2::int[]) AS environment_id, unnest($3::text[]) AS advisory_id
+), delivered AS (
+  DELETE FROM environment_advisory_delivery d USING told
+  WHERE d.environment_id = told.environment_id AND d.advisory_id = told.advisory_id AND d.kind = $1
+)
 INSERT INTO environment_advisory_notified (environment_id, advisory_id, notified_at, kind)
-SELECT $1, unnest($2::text[]), NOW(), $3
+SELECT environment_id, advisory_id, NOW(), $1 FROM told
 ON CONFLICT (environment_id, advisory_id, kind) DO NOTHING
 `
 
 type MarkEnvironmentAdvisoriesNotifiedParams struct {
-	EnvironmentID int32    `json:"environment_id"`
-	AdvisoryIds   []string `json:"advisory_ids"`
-	Kind          string   `json:"kind"`
+	Kind           string   `json:"kind"`
+	EnvironmentIds []int32  `json:"environment_ids"`
+	AdvisoryIds    []string `json:"advisory_ids"`
 }
 
+// Records everything one message was about in a single statement: a part of it
+// would make the retry a different message. Takes pairs of environment and
+// advisory.
 func (q *Queries) MarkEnvironmentAdvisoriesNotified(ctx context.Context, arg MarkEnvironmentAdvisoriesNotifiedParams) error {
-	_, err := q.db.Exec(ctx, markEnvironmentAdvisoriesNotified, arg.EnvironmentID, arg.AdvisoryIds, arg.Kind)
+	_, err := q.db.Exec(ctx, markEnvironmentAdvisoriesNotified, arg.Kind, arg.EnvironmentIds, arg.AdvisoryIds)
+	return err
+}
+
+const recordAdvisoryDeliveries = `-- name: RecordAdvisoryDeliveries :exec
+INSERT INTO environment_advisory_delivery (environment_id, advisory_id, kind, target)
+SELECT unnest($1::int[]), unnest($2::text[]), $3, $4
+ON CONFLICT DO NOTHING
+`
+
+type RecordAdvisoryDeliveriesParams struct {
+	EnvironmentIds []int32  `json:"environment_ids"`
+	AdvisoryIds    []string `json:"advisory_ids"`
+	Kind           string   `json:"kind"`
+	Target         string   `json:"target"`
+}
+
+func (q *Queries) RecordAdvisoryDeliveries(ctx context.Context, arg RecordAdvisoryDeliveriesParams) error {
+	_, err := q.db.Exec(ctx, recordAdvisoryDeliveries,
+		arg.EnvironmentIds,
+		arg.AdvisoryIds,
+		arg.Kind,
+		arg.Target,
+	)
 	return err
 }
 

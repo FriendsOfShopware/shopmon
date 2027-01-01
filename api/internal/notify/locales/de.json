@@ -27,7 +27,7 @@
   "notification.advisorySummary.message": "Neue Meldungen seit der letzten Übersicht: {count}. Keine davon ist dringend. Diese Updates stehen an:",
   "check.security.advisoryAlertShops": "{severity}: {title} ({id}) — {package} in {shops}",
   "check.security.advisoryAlertShopsShopmon": "{severity}: Shopmon-Meldung: {title} ({id}) — {package} in {shops}",
-  "check.security.advisoryUpdate": "{subject} auf {target} oder neuer aktualisieren. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
+  "check.security.advisoryUpdate": "{subject} auf {target} aktualisieren. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
   "check.security.advisoryUpdateUnknown": "{subject} {line} auf eine korrigierte Version aktualisieren. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
   "check.security.advisoryMore": "{count} weitere, siehe Details",
   "email.advisoryIntro": "Es gibt eine Meldung zu mehreren Umgebungen:",

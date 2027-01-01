@@ -153,8 +153,8 @@ func TestUrgentAlertAndWeeklySummary(t *testing.T) {
 	summary := f.lastMail(t)
 	assert.Contains(t, summary, "security summary for")
 	assert.Contains(t, summary, "New advisories since the last summary: 3.")
-	assert.Contains(t, summary, "Update twig/twig to 3.32.1 or newer. Advisories: 2, highest severity: High, affected: Alpha · Production")
-	assert.Contains(t, summary, "Update Shopware to 6.7.10.1 or newer. Advisories: 1, highest severity: Medium, affected: Alpha · Production, Beta · Production")
+	assert.Contains(t, summary, "Update twig/twig to 3.32.1. Advisories: 2, highest severity: High, affected: Alpha · Production")
+	assert.Contains(t, summary, "Update Shopware to 6.7.10.1. Advisories: 1, highest severity: Medium, affected: Alpha · Production, Beta · Production")
 	assert.NotContains(t, summary, "CRITICAL")
 	require.Len(t, f.inbox(t), 2)
 
@@ -203,8 +203,15 @@ func TestSecurityPluginAndIgnoresStopAlerts(t *testing.T) {
 	require.NoError(t, f.svc.SendSummary(context.Background()))
 	mailertest.AssertEmailCount(t, f.mails, 0)
 
+	// The store knows the plugin once its catalog is synced.
+	f.exec(t, `DELETE FROM environment_extension`)
+	f.exec(t, `INSERT INTO store_extension (name) VALUES ('SwagPlatformSecurity')`)
+	f.exec(t, `INSERT INTO environment_store_extension (environment_id, extension_name, label, active, version, installed) VALUES ($1, 'SwagPlatformSecurity', 'Security', true, '4.0.9', true)`, a)
+	f.rematch(t)
+	mailertest.AssertEmailCount(t, f.mails, 0)
+
 	// An older plugin does not have the fix.
-	f.exec(t, `UPDATE environment_extension SET version = '4.0.8'`)
+	f.exec(t, `UPDATE environment_store_extension SET version = '4.0.8'`)
 	f.rematch(t)
 	mailertest.AssertEmailCount(t, f.mails, 1)
 	assert.Contains(t, f.lastMail(t), "CVE-FIXED")
@@ -276,7 +283,7 @@ func TestDestinationsGetTheirShopsOnce(t *testing.T) {
 	}
 	f.core(t, "CVE-1", "high", f.shops[0], f.shops[1])
 
-	f.svc.queries = queries.New(subscriberFailureDB{f.Pool})
+	f.svc.queries = queries.New(failingDB{f.Pool, "GetEnvironmentNotificationSubscribers"})
 	_, err := f.svc.rematchEnvironments(ctx)
 	require.ErrorIs(t, err, assert.AnError)
 	require.Len(t, f.poster.Posts, 2)
@@ -298,6 +305,81 @@ func TestDestinationsGetTheirShopsOnce(t *testing.T) {
 	}
 }
 
+// One broken webhook must not repeat an alert for everybody else when the next
+// advisory comes.
+func TestFailedDestinationDoesNotRepeatAlerts(t *testing.T) {
+	f := newAlertFixture(t)
+	ctx := context.Background()
+	_, err := f.Queries.CreateNotificationDestination(ctx, queries.CreateNotificationDestinationParams{ID: "broken", Name: "broken", OrganizationID: "org-1", Dsn: "not encrypted"})
+	require.NoError(t, err)
+
+	f.core(t, "CVE-1", "high", f.shops[0])
+	_, err = f.svc.rematchEnvironments(ctx)
+	require.Error(t, err)
+	f.core(t, "CVE-2", "high", f.shops[0])
+	_, err = f.svc.rematchEnvironments(ctx)
+	require.Error(t, err)
+	mailertest.AssertEmailCount(t, f.mails, 2)
+	assert.Contains(t, f.lastMail(t), "CVE-2")
+	assert.NotContains(t, f.lastMail(t), "CVE-1")
+	assert.Empty(t, f.NotifiedAdvisories(t, f.shops[0]))
+
+	f.exec(t, `DELETE FROM notification_destination`)
+	f.rematch(t)
+	mailertest.AssertEmailCount(t, f.mails, 2)
+	assert.Equal(t, []string{"CVE-1", "CVE-2"}, f.NotifiedAdvisories(t, f.shops[0]))
+	var left int
+	require.NoError(t, f.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM environment_advisory_delivery`).Scan(&left))
+	assert.Zero(t, left)
+}
+
+// Somebody who asked for every advisory must not miss one because their
+// settings could not be read.
+func TestUnreadablePreferencesAreRetried(t *testing.T) {
+	f := newAlertFixture(t)
+	f.prefer(t, "advisory_routine", "email", true)
+	f.twig(t, "CVE-1", "low", f.shops[0])
+	working := f.svc.notifier
+	sender, err := mail.NewServiceWithTransport(f.mails, "noreply@shopmon.test", "", "https://app.shopmon.test")
+	require.NoError(t, err)
+	f.svc.notifier = notify.NewDispatcher(queries.New(failingDB{f.Pool, "ListNotificationPreferences"}), sender, notify.DestinationConfig{})
+	_, err = f.svc.rematchEnvironments(context.Background())
+	require.Error(t, err)
+	mailertest.AssertEmailCount(t, f.mails, 0)
+
+	f.svc.notifier = working
+	f.rematch(t)
+	mailertest.AssertEmailCount(t, f.mails, 1)
+}
+
+// Each shop is listed with the package it has, and a library that the same
+// urgent advisory affects belongs into the alert too.
+func TestAlertNamesThePackagesOfEachShop(t *testing.T) {
+	f := newAlertFixture(t)
+	a, b := f.shops[0], f.shops[1]
+	f.core(t, "CVE-1", "high", a)
+	for pkg, shop := range map[string]int32{"shopware/storefront": b, "acme/library": a} {
+		f.exec(t, `INSERT INTO composer_advisory_package (advisory_id, package_name, affected_versions) VALUES ('CVE-1', $1, '<6.7.10.1')`, pkg)
+		f.exec(t, `INSERT INTO environment_sbom_component (environment_id, package_name, version) VALUES ($1, $2, '6.7.8.0')`, shop, pkg)
+	}
+	f.rematch(t)
+	body := f.lastMail(t)
+	assert.Contains(t, body, "New urgent advisories: 1.")
+	assert.Regexp(t, `shopware/core in Alpha · Production\s*[<\r\n]`, body)
+	assert.Regexp(t, `shopware/storefront in Beta · Production\s*[<\r\n]`, body)
+	assert.Regexp(t, `acme/library in Alpha · Production\s*[<\r\n]`, body)
+}
+
+// GitHub's fixed version does not have to fix every package.
+func TestSummaryOnlyNamesVersionsThatFixEverything(t *testing.T) {
+	f := newAlertFixture(t)
+	f.core(t, "CVE-1", "medium", f.shops[0])
+	f.exec(t, `UPDATE composer_advisory_package SET affected_versions = '<6.7.10.2'`)
+	f.rematch(t)
+	require.NoError(t, f.svc.SendSummary(context.Background()))
+	assert.Contains(t, f.lastMail(t), "Update Shopware 6.7 to a fixed version.")
+}
+
 // unfoldQuotedPrintable strips MIME quoted-printable soft line breaks so
 // assertions can match readable phrases in a captured raw message.
 func unfoldQuotedPrintable(raw []byte) string {
@@ -306,10 +388,14 @@ func unfoldQuotedPrintable(raw []byte) string {
 	return strings.NewReplacer("=C2=B7", "·", "=E2=80=94", "—").Replace(s)
 }
 
-type subscriberFailureDB struct{ queries.DBTX }
+// failingDB fails one named query.
+type failingDB struct {
+	queries.DBTX
+	name string
+}
 
-func (db subscriberFailureDB) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
-	if strings.Contains(sql, "-- name: GetEnvironmentNotificationSubscribers") {
+func (db failingDB) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if strings.Contains(sql, "-- name: "+db.name+" ") {
 		return nil, assert.AnError
 	}
 	return db.DBTX.Query(ctx, sql, args...)
