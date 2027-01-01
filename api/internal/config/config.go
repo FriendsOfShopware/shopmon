@@ -154,6 +154,10 @@ type QueueAMQPConfig struct {
 // An unparseable or out-of-range value is an error rather than a silent
 // fallback, so a typo cannot start the process with a setting the operator
 // never asked for.
+// MaxUptimeInterval is the longest UPTIME_INTERVAL, the same as the longest
+// interval an environment can choose.
+const MaxUptimeInterval = 10 * time.Minute
+
 func Load() (*Config, error) {
 	_ = godotenv.Load()
 
@@ -207,6 +211,11 @@ func (c *Config) validate() error {
 	}
 	if c.DeploymentScrapeDelay < 0 {
 		errs = append(errs, fmt.Errorf("DEPLOYMENT_SCRAPE_DELAY must not be negative, got %s", c.DeploymentScrapeDelay))
+	}
+	// A monitor whose last check is older than uptime.StaleAfter (30 min)
+	// counts as paused, so checks must come well within that.
+	if c.UptimeInterval <= 0 || c.UptimeInterval > MaxUptimeInterval {
+		errs = append(errs, fmt.Errorf("UPTIME_INTERVAL must be between 1s and %s, got %s", MaxUptimeInterval, c.UptimeInterval))
 	}
 	if c.AuthRateLimitMax <= 0 {
 		errs = append(errs, fmt.Errorf("AUTH_RATE_LIMIT_MAX must be greater than 0, got %d", c.AuthRateLimitMax))

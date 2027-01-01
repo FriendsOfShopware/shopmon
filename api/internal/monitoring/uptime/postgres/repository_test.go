@@ -238,6 +238,42 @@ func TestRecordClosesAnOutageAtTheLastCheckBeforeAGap(t *testing.T) {
 	assert.Equal(t, string(uptime.StatusUnknown), state.Status)
 }
 
+func TestRecordKeepsTheDownFindingAfterAGapUntilACheckDecides(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, Transition: uptime.TransitionDown,
+		State:  uptime.State{Status: uptime.StatusDown, Failures: 3},
+		Result: uptime.Result{StatusCode: 503, Err: "HTTP 503"},
+	}))
+	hasDown := func() bool {
+		var n int
+		require.NoError(t, pool.QueryRow(ctx,
+			`SELECT count(*) FROM environment_check WHERE environment_id = $1 AND check_id = 'uptime.down'`, env).Scan(&n))
+		return n == 1
+	}
+	require.True(t, hasDown())
+
+	// The first check after the gap is skipped (Shopmon is behind after a
+	// restart): the outage is closed at the last check, the finding stays.
+	gapSince := now
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(72 * time.Hour), GapSince: &gapSince, Skipped: true,
+		State:  uptime.State{Status: uptime.StatusUnknown},
+		Result: uptime.Result{Err: "timeout"},
+	}))
+	assert.True(t, hasDown(), "nothing showed the shop is back")
+
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(72*time.Hour + time.Minute),
+		State:  uptime.State{Status: uptime.StatusUp, Successes: 2},
+		Result: uptime.Result{OK: true, StatusCode: 200},
+	}))
+	assert.False(t, hasDown())
+}
+
 func TestRecordOnlyPullsNextCheckForward(t *testing.T) {
 	repo, pool, ids := setup(t, 1)
 	ctx := context.Background()

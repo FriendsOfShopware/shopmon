@@ -90,11 +90,18 @@
               v-model="startsAt"
               type="datetime-local"
               required
+              :disabled="adding"
             />
           </div>
           <div class="space-y-1">
             <Label for="uptime-maintenance-end">{{ $t("uptime.maintenanceEnd") }}</Label>
-            <Input id="uptime-maintenance-end" v-model="endsAt" type="datetime-local" required />
+            <Input
+              id="uptime-maintenance-end"
+              v-model="endsAt"
+              type="datetime-local"
+              required
+              :disabled="adding"
+            />
           </div>
           <div class="space-y-1">
             <Label for="uptime-maintenance-reason">{{ $t("uptime.maintenanceReason") }}</Label>
@@ -102,6 +109,7 @@
               id="uptime-maintenance-reason"
               v-model="reason"
               maxlength="200"
+              :disabled="adding"
               :placeholder="$t('uptime.maintenanceReasonPlaceholder')"
             />
           </div>
