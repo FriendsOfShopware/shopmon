@@ -360,3 +360,22 @@ func TestWebAuthnDerivedFromFrontendURL(t *testing.T) {
 	assert.Equal(t, "Shopmon", cfg.WebAuthnRPName)
 	assert.Equal(t, []string{"https://shopmon.example.com"}, cfg.WebAuthnRPOrigins)
 }
+
+func TestUptimeIntervalIsCapped(t *testing.T) {
+	tests := []struct {
+		env  string
+		want time.Duration
+	}{
+		{env: "1m", want: time.Minute},
+		{env: "15m", want: MaxUptimeInterval},
+	}
+	for _, tt := range tests {
+		t.Run(tt.env, func(t *testing.T) {
+			t.Setenv("UPTIME_INTERVAL", tt.env)
+
+			cfg, err := Load()
+			require.NoError(t, err, "a long interval must not stop the server or migrations")
+			assert.Equal(t, tt.want, cfg.UptimeInterval)
+		})
+	}
+}

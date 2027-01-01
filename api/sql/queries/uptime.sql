@@ -61,11 +61,11 @@ RETURNING started_at;
 
 -- name: CloseUptimeIncidentAt :many
 -- Closes the open incident at the given time (never before it started).
--- Returns the closed incident's id.
+-- Returns the closed incident.
 UPDATE environment_uptime_incident
 SET resolved_at = GREATEST(started_at, sqlc.arg(resolved_at)::timestamp)
 WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL
-RETURNING id;
+RETURNING id, status_code, error;
 
 -- name: ListUptimeIncidentsForAlerts :many
 -- Incidents whose alert may still be owed: open ones that started after

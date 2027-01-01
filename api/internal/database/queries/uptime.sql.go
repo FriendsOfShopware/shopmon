@@ -159,7 +159,7 @@ const closeUptimeIncidentAt = `-- name: CloseUptimeIncidentAt :many
 UPDATE environment_uptime_incident
 SET resolved_at = GREATEST(started_at, $1::timestamp)
 WHERE environment_id = $2 AND resolved_at IS NULL
-RETURNING id
+RETURNING id, status_code, error
 `
 
 type CloseUptimeIncidentAtParams struct {
@@ -167,21 +167,27 @@ type CloseUptimeIncidentAtParams struct {
 	EnvironmentID int32            `json:"environment_id"`
 }
 
+type CloseUptimeIncidentAtRow struct {
+	ID         int32   `json:"id"`
+	StatusCode *int32  `json:"status_code"`
+	Error      *string `json:"error"`
+}
+
 // Closes the open incident at the given time (never before it started).
-// Returns the closed incident's id.
-func (q *Queries) CloseUptimeIncidentAt(ctx context.Context, arg CloseUptimeIncidentAtParams) ([]int32, error) {
+// Returns the closed incident.
+func (q *Queries) CloseUptimeIncidentAt(ctx context.Context, arg CloseUptimeIncidentAtParams) ([]CloseUptimeIncidentAtRow, error) {
 	rows, err := q.db.Query(ctx, closeUptimeIncidentAt, arg.ResolvedAt, arg.EnvironmentID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []int32{}
+	items := []CloseUptimeIncidentAtRow{}
 	for rows.Next() {
-		var id int32
-		if err := rows.Scan(&id); err != nil {
+		var i CloseUptimeIncidentAtRow
+		if err := rows.Scan(&i.ID, &i.StatusCode, &i.Error); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
