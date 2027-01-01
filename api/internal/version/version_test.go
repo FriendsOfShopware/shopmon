@@ -90,3 +90,15 @@ func TestIsNewer(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstFixed(t *testing.T) {
+	const affected = "<3.2.6|>=4.0.0,<4.0.5"
+	for installed, want := range map[string]string{"3.1.0": "3.2.6", "v4.0.3": "4.0.5", "3.9.0": "", "4.0.5": "", "dev-main": ""} {
+		if got := FirstFixed(installed, affected); got != want {
+			t.Errorf("FirstFixed(%q) = %q, want %q", installed, got, want)
+		}
+	}
+	if got := FirstFixed("1.0.0", ">=1.0.0,<=1.4.0"); got != "" {
+		t.Errorf("an inclusive limit does not name the fix, got %q", got)
+	}
+}

@@ -310,7 +310,7 @@ async function loadDashboard() {
   const generation = loadGeneration;
   dashboardFailed.value = false;
   const data = await cachedLoad(
-    orgCacheKey(`dashboard:${shownId.value}`),
+    orgCacheKey(`dashboard-tasks:${shownId.value}`),
     () => getAccountDashboard({ query: dashboardQuery() }),
     (data) => {
       if (generation === loadGeneration) dashboard.value = data;
@@ -449,7 +449,7 @@ async function change(run: (organizationId: string) => Promise<DashboardChange>)
     dashboardList.value = { ...dashboardList.value, dashboards: apply(dashboards.value) };
     writeCache(orgCacheKey("dashboards"), dashboardList.value);
     // Cached widgets may be about shops that were just taken out.
-    removeCache(orgCacheKey(`dashboard:${id}`));
+    removeCache(orgCacheKey(`dashboard-tasks:${id}`));
     removeCache(orgCacheKey(`dashboard-changelogs:${id}`));
     // Don't pull people back who went elsewhere in the meantime.
     if ([route.name, requestedId.value].join() !== visit) return;

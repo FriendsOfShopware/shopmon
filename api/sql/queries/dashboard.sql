@@ -4,46 +4,23 @@
 -- narrows them to the shops of that saved dashboard.
 
 -- name: ListDashboardChecks :many
--- Open checks grouped across shops, most severe and most common first.
--- Security advisories are left out: ListDashboardAdvisories turns them into updates, and
--- ListDashboardOutages covers downtime. Overdue
--- tasks and account findings carry per-shop ids, so each kind is one group.
--- The current/recommended values differ per shop and would split a group.
-WITH open_check AS (
-  SELECT c.environment_id, c.level, c.message, c.message_key,
-         (CASE WHEN c.check_id LIKE 'task.%' THEN 'tasks'
-               WHEN c.check_id LIKE 'account.%' THEN 'accounts'
-               ELSE 'check' END)::text AS kind,
-         c.check_id,
-         c.params - 'current' - 'recommended' AS params
-  FROM shop s
-  JOIN member m ON m.organization_id = s.organization_id
-  JOIN environment e ON e.id = s.default_environment_id
-  JOIN environment_check c ON c.environment_id = e.id
-  WHERE m.user_id = sqlc.arg('user_id') AND s.organization_id = sqlc.arg('organization_id')
+-- Open checks per shop. Security advisories are left out: ListDashboardAdvisories
+-- turns them into updates, and ListDashboardOutages covers downtime.
+SELECT c.environment_id, c.check_id, (c.level = 'red')::bool AS is_red, c.message,
+       COALESCE(c.message_key, '')::text AS message_key, c.params
+FROM shop s
+JOIN member m ON m.organization_id = s.organization_id
+JOIN environment e ON e.id = s.default_environment_id
+JOIN environment_check c ON c.environment_id = e.id
+WHERE m.user_id = sqlc.arg('user_id') AND s.organization_id = sqlc.arg('organization_id')
   AND (sqlc.narg('dashboard_id')::text IS NULL OR EXISTS (
     SELECT 1 FROM dashboard d WHERE d.id = sqlc.narg('dashboard_id') AND d.organization_id = s.organization_id
       AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
-    AND c.level IN ('red', 'yellow')
-    AND c.check_id NOT LIKE 'security.%'
-    AND c.check_id <> 'uptime.down'
-    AND NOT jsonb_exists(e.ignores, c.check_id)
-), grouped AS (
-  SELECT environment_id, level, message, kind,
-         (CASE WHEN kind = 'check' THEN check_id ELSE '' END)::text AS check_id,
-         (CASE WHEN kind = 'check' THEN COALESCE(message_key, '') ELSE '' END)::text AS message_key,
-         (CASE WHEN kind = 'check' THEN params ELSE '{}'::jsonb END)::jsonb AS params,
-         -- Without a key the rendered text is all there is to tell checks apart.
-         CASE WHEN kind = 'check' AND message_key IS NULL THEN message END AS plain_message
-  FROM open_check
-)
-SELECT kind, check_id, message_key, params,
-       MIN(message)::text AS message,
-       BOOL_OR(level = 'red')::bool AS is_red,
-       ARRAY_AGG(DISTINCT environment_id ORDER BY environment_id)::int[] AS environment_ids
-FROM grouped
-GROUP BY kind, check_id, message_key, params, plain_message
-ORDER BY is_red DESC, COUNT(DISTINCT environment_id) DESC, kind, check_id, params::text;
+  AND c.level IN ('red', 'yellow')
+  AND c.check_id NOT LIKE 'security.%'
+  AND c.check_id <> 'uptime.down'
+  AND NOT jsonb_exists(e.ignores, c.check_id)
+ORDER BY c.environment_id, c.check_id;
 
 -- name: ListDashboardAdvisories :many
 -- Open advisories per shop with what resolves them. Reads the check results
@@ -58,12 +35,16 @@ SELECT e.id AS environment_id,
        COALESCE(c.params->>'package', '')::text AS package_name,
        COALESCE(c.params->>'securityPluginFixVersion', '')::text AS plugin_fix_version,
        e.shopware_version,
+       COALESCE(c.params->>'installedVersion', '')::text AS installed_version,
+       COALESCE(c.params->>'securityPluginVersion', '')::text AS plugin_version,
+       COALESCE(p.affected_versions, '')::text AS affected_versions,
        COALESCE(a.first_patched_versions, '{}')::jsonb AS first_patched_versions
 FROM shop s
 JOIN member m ON m.organization_id = s.organization_id
 JOIN environment e ON e.id = s.default_environment_id
 JOIN environment_check c ON c.environment_id = e.id
 LEFT JOIN composer_advisory a ON a.advisory_id = c.params->>'id'
+LEFT JOIN composer_advisory_package p ON p.advisory_id = a.advisory_id AND p.package_name = c.params->>'package'
 WHERE m.user_id = sqlc.arg('user_id') AND s.organization_id = sqlc.arg('organization_id')
   AND (sqlc.narg('dashboard_id')::text IS NULL OR EXISTS (
     SELECT 1 FROM dashboard d WHERE d.id = sqlc.narg('dashboard_id') AND d.organization_id = s.organization_id

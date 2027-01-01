@@ -95,3 +95,25 @@ func IsNewer(installed, available string) bool {
 func Satisfies(version, constraint string) (bool, error) {
 	return goversion.Satisfies(normalizeVersion(version), constraint)
 }
+
+// FirstFixed returns the version that ends the affected range installed is in:
+// "4.0.5" for 4.0.3 and "<3.2.6|>=4.0.0,<4.0.5". It is empty when the version is
+// not affected or the range does not name the release that follows it.
+func FirstFixed(installed, affected string) string {
+	for affectedRange := range strings.SplitSeq(affected, "|") {
+		affectedRange = strings.TrimSpace(affectedRange)
+		if affectedRange == "" {
+			continue
+		}
+		if ok, err := Satisfies(installed, affectedRange); err != nil || !ok {
+			continue
+		}
+		for limit := range strings.SplitSeq(affectedRange, ",") {
+			fixed, ok := strings.CutPrefix(strings.TrimSpace(limit), "<")
+			if ok && !strings.HasPrefix(fixed, "=") {
+				return strings.TrimSpace(fixed)
+			}
+		}
+	}
+	return ""
+}

@@ -406,21 +406,35 @@ type DashboardTask struct {
 	Subject string `json:"subject"`
 
 	// TargetVersion Lowest version that resolves every advisory of this task. Null when none is known.
-	TargetVersion  *string             `json:"targetVersion"`
-	Advisories     []DashboardAdvisory `json:"advisories"`
-	EnvironmentIds []int               `json:"environmentIds"`
+	TargetVersion *string             `json:"targetVersion"`
+	Advisories    []DashboardAdvisory `json:"advisories"`
 
-	// Extensions Technical names of the outdated extensions, for extensionUpdates.
-	Extensions []string `json:"extensions"`
+	// Details The affected shops, with what is wrong in each. A shop has several when more than one setting, extension or scheduled task is affected.
+	Details []DashboardTaskDetail `json:"details"`
 
 	// Since Start of the longest open outage.
 	Since *time.Time `json:"since"`
+
+	// Action What to do, for kind check. Empty when Shopmon has no advice beyond the message of the check.
+	Action string `json:"action"`
 
 	// The failing check, for kind check.
 	CheckId    string         `json:"checkId"`
 	Message    string         `json:"message"`
 	MessageKey *string        `json:"messageKey"`
 	Params     map[string]any `json:"params"`
+}
+
+// DashboardTaskDetail is one finding of a task in one shop.
+type DashboardTaskDetail struct {
+	EnvironmentId int `json:"environmentId"`
+
+	// Name Setting, extension or scheduled task, when the task covers several.
+	Name string `json:"name"`
+
+	// Current Value or version found in the shop.
+	Current     string `json:"current"`
+	Recommended string `json:"recommended"`
 }
 
 // DashboardAdvisory is a security advisory that a task resolves.

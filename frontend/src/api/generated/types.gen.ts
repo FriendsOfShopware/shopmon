@@ -851,10 +851,10 @@ export type DashboardList = {
 };
 
 export type DashboardTask = {
+    action: string;
     advisories: Array<DashboardAdvisory>;
     checkId: string;
-    environmentIds: Array<number>;
-    extensions: Array<string>;
+    details: Array<DashboardTaskDetail>;
     kind: 'outage' | 'connection' | 'shopwareUpdate' | 'securityPluginInstall' | 'securityPluginUpdate' | 'packageUpdate' | 'check' | 'tasks' | 'accounts' | 'extensionUpdates';
     message: string;
     messageKey: string | null;
@@ -865,6 +865,13 @@ export type DashboardTask = {
     subject: string;
     targetVersion: string | null;
     urgency: 'today' | 'soon' | 'later';
+};
+
+export type DashboardTaskDetail = {
+    current: string;
+    environmentId: number;
+    name: string;
+    recommended: string;
 };
 
 export type DashboardWidget = {
