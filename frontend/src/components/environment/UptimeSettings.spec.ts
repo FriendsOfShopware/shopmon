@@ -131,4 +131,21 @@ describe("UptimeSettings", () => {
     // The window was saved, so submitting again would add it twice.
     expect((wrapper.get("#uptime-maintenance-start").element as HTMLInputElement).value).toBe("");
   });
+
+  it("locks the form while a window is saved, so a new draft is not lost", async () => {
+    let finish: (v: unknown) => void = () => {};
+    createUptimeMaintenance.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const wrapper = mountSettings();
+    await wrapper.get("#uptime-maintenance-start").setValue("2027-01-12T22:00");
+    await wrapper.get("#uptime-maintenance-end").setValue("2027-01-13T01:00");
+    await wrapper.get("form").trigger("submit");
+    for (const id of ["start", "end", "reason"]) {
+      expect(wrapper.get(`#uptime-maintenance-${id}`).attributes("disabled")).toBeDefined();
+    }
+    finish({ data: { id: 2 } });
+    await flushPromises();
+    expect(wrapper.get("#uptime-maintenance-start").attributes("disabled")).toBeUndefined();
+  });
 });

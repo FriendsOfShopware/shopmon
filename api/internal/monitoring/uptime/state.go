@@ -44,7 +44,8 @@ type Rules struct {
 // failures in a row, up after two successes, rechecks after 15 seconds.
 // StaleAfter is how long after its last check a monitor counts as not
 // watched any more, for example because the worker's checks were switched
-// off. It is well above the longest interval plus rechecks. An open outage
+// off. It is well above the longest interval (10 minutes, also the limit
+// for UPTIME_INTERVAL) plus rechecks. An open outage
 // does not grow over such a gap.
 const StaleAfter = 30 * time.Minute
 
