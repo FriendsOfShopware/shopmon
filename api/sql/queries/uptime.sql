@@ -40,10 +40,16 @@ RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecuti
 -- the outage's last failure: it is not evidence of the outage. If the last
 -- stored check was a success (one of the two needed to recover), the open
 -- incident's failure is used instead. The first check also marks when
--- history starts, in the same transaction as its rollup.
+-- history starts, in the same transaction as its rollup. When the check
+-- before it is older than stale_before (the worker was paused over the
+-- upgrade), history starts at that older check, so the pause counts as not
+-- monitored instead of as time from before history existed.
 UPDATE environment_uptime
 SET status = sqlc.arg(status),
-    history_since = COALESCE(history_since, sqlc.arg(checked_at)::timestamp),
+    history_since = COALESCE(history_since, CASE
+      WHEN last_checked_at < sqlc.arg(stale_before)::timestamp THEN last_checked_at
+      ELSE sqlc.arg(checked_at)::timestamp
+    END),
     consecutive_blocked = CASE
       WHEN sqlc.arg(blocked)::boolean THEN consecutive_blocked + 1
       WHEN sqlc.arg(answered)::boolean THEN 0

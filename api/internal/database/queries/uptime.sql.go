@@ -791,39 +791,43 @@ func (q *Queries) OpenUptimeIncident(ctx context.Context, arg OpenUptimeIncident
 const recordUptimeCheck = `-- name: RecordUptimeCheck :one
 UPDATE environment_uptime
 SET status = $1,
-    history_since = COALESCE(history_since, $2::timestamp),
+    history_since = COALESCE(history_since, CASE
+      WHEN last_checked_at < $2::timestamp THEN last_checked_at
+      ELSE $3::timestamp
+    END),
     consecutive_blocked = CASE
-      WHEN $3::boolean THEN consecutive_blocked + 1
-      WHEN $4::boolean THEN 0
+      WHEN $4::boolean THEN consecutive_blocked + 1
+      WHEN $5::boolean THEN 0
       ELSE consecutive_blocked
     END,
-    consecutive_failures = $5,
-    consecutive_successes = $6,
-    last_checked_at = $2::timestamp,
+    consecutive_failures = $6,
+    consecutive_successes = $7,
+    last_checked_at = $3::timestamp,
     last_status_code = CASE
-      WHEN $3::boolean AND $1 = 'down' AND last_error IS NOT NULL THEN last_status_code
-      WHEN $3::boolean AND $1 = 'down' THEN (
+      WHEN $4::boolean AND $1 = 'down' AND last_error IS NOT NULL THEN last_status_code
+      WHEN $4::boolean AND $1 = 'down' THEN (
         SELECT i.status_code FROM environment_uptime_incident i
-        WHERE i.environment_id = $7 AND i.resolved_at IS NULL)
-      WHEN NOT $4::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_status_code
-      ELSE $8
+        WHERE i.environment_id = $8 AND i.resolved_at IS NULL)
+      WHEN NOT $5::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_status_code
+      ELSE $9
     END,
-    last_latency_ms = $9,
+    last_latency_ms = $10,
     last_error = CASE
-      WHEN $3::boolean AND $1 = 'down' THEN COALESCE(last_error, (
+      WHEN $4::boolean AND $1 = 'down' THEN COALESCE(last_error, (
         SELECT i.error FROM environment_uptime_incident i
-        WHERE i.environment_id = $7 AND i.resolved_at IS NULL))
-      WHEN NOT $4::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_error
-      ELSE $10
+        WHERE i.environment_id = $8 AND i.resolved_at IS NULL))
+      WHEN NOT $5::boolean AND consecutive_blocked > 0 AND $1 <> 'down' THEN last_error
+      ELSE $11
     END,
-    status_changed_at = CASE WHEN status <> $1 THEN $2::timestamp ELSE status_changed_at END,
-    next_check_at = LEAST(next_check_at, COALESCE($11::timestamp, next_check_at))
-WHERE environment_id = $7
+    status_changed_at = CASE WHEN status <> $1 THEN $3::timestamp ELSE status_changed_at END,
+    next_check_at = LEAST(next_check_at, COALESCE($12::timestamp, next_check_at))
+WHERE environment_id = $8
 RETURNING consecutive_blocked
 `
 
 type RecordUptimeCheckParams struct {
 	Status               string           `json:"status"`
+	StaleBefore          pgtype.Timestamp `json:"stale_before"`
 	CheckedAt            pgtype.Timestamp `json:"checked_at"`
 	Blocked              bool             `json:"blocked"`
 	Answered             bool             `json:"answered"`
@@ -845,10 +849,14 @@ type RecordUptimeCheckParams struct {
 // the outage's last failure: it is not evidence of the outage. If the last
 // stored check was a success (one of the two needed to recover), the open
 // incident's failure is used instead. The first check also marks when
-// history starts, in the same transaction as its rollup.
+// history starts, in the same transaction as its rollup. When the check
+// before it is older than stale_before (the worker was paused over the
+// upgrade), history starts at that older check, so the pause counts as not
+// monitored instead of as time from before history existed.
 func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckParams) (int32, error) {
 	row := q.db.QueryRow(ctx, recordUptimeCheck,
 		arg.Status,
+		arg.StaleBefore,
 		arg.CheckedAt,
 		arg.Blocked,
 		arg.Answered,

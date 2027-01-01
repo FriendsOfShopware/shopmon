@@ -127,6 +127,7 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 		ConsecutiveFailures:  record.State.Failures,
 		ConsecutiveSuccesses: record.State.Successes,
 		CheckedAt:            timestamp(record.CheckedAt),
+		StaleBefore:          timestamp(record.CheckedAt.Add(-uptime.StaleAfter)),
 		LastStatusCode:       statusCode,
 		LastLatencyMs:        &latency,
 		LastError:            errText,
