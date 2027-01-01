@@ -129,8 +129,10 @@ func TestPersistSendsNoRecoveryWhenTheLoopIsOffAndChecksGotWorse(t *testing.T) {
 	h.cfg.UptimeEnabled = true
 
 	// Only the outage is red; everything else is green.
-	_, err := pool.Exec(ctx, `INSERT INTO environment_check (environment_id, check_id, level, message, source)
-		VALUES ($1, 'uptime.down', 'red', 'x', 'Uptime')`, env.ID)
+	_, err := h.queries.InsertUptimeDownCheck(ctx, queries.InsertUptimeDownCheckParams{
+		EnvironmentID: env.ID,
+		Params:        []byte(`{"reason":"x"}`),
+	})
 	require.NoError(t, err)
 	res := baseScrapeResult()
 	res.checks = res.checks[:1]
