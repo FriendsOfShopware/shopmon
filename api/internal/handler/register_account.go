@@ -74,7 +74,7 @@ func registerAccount(api huma.API, h *Handler) {
 		OperationID: "getAccountDashboard",
 		Method:      http.MethodGet,
 		Path:        "/account/dashboard",
-		Summary:     "Get problems, advisories and status history across the organization's shops",
+		Summary:     "List what needs doing across the organization's shops",
 		Tags:        []string{"Account"},
 		Errors:      []int{http.StatusUnauthorized},
 	}, h.GetAccountDashboard)

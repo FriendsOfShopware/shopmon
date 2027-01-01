@@ -7,6 +7,7 @@ import (
 	"github.com/friendsofshopware/shopmon/api/internal/access"
 	"github.com/friendsofshopware/shopmon/api/internal/auth"
 	"github.com/friendsofshopware/shopmon/api/internal/catalog"
+	"github.com/friendsofshopware/shopmon/api/internal/dashboard"
 	"github.com/friendsofshopware/shopmon/api/internal/deployment"
 	"github.com/friendsofshopware/shopmon/api/internal/httputil"
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring"
@@ -53,6 +54,7 @@ type Dependencies struct {
 	Catalog       *catalog.Service
 	SSO           *organizationsso.Service
 	Destinations  *destination.Service
+	Dashboards    *dashboard.Service
 	Account       *accountread.Service
 	Admin         *adminread.Service
 	Environments  *environmentread.Service
@@ -71,6 +73,7 @@ type Handler struct {
 	catalog       *catalog.Service
 	sso           *organizationsso.Service
 	destinations  *destination.Service
+	dashboards    *dashboard.Service
 	account       *accountread.Service
 	admin         *adminread.Service
 	environments  *environmentread.Service
@@ -90,6 +93,7 @@ func New(dependencies Dependencies) *Handler {
 		catalog:       dependencies.Catalog,
 		sso:           dependencies.SSO,
 		destinations:  dependencies.Destinations,
+		dashboards:    dependencies.Dashboards,
 		account:       dependencies.Account,
 		admin:         dependencies.Admin,
 		environments:  dependencies.Environments,

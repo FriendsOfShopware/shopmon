@@ -435,12 +435,13 @@ func (s *Service) Shops(ctx context.Context, userID string, activeOrgID *string)
 	return result, nil
 }
 
-func (s *Service) Changelogs(ctx context.Context, userID string, activeOrgID *string) ([]api.AccountChangelog, error) {
+func (s *Service) Changelogs(ctx context.Context, userID string, activeOrgID, dashboardID *string) ([]api.AccountChangelog, error) {
 	if activeOrgID == nil {
 		return []api.AccountChangelog{}, nil
 	}
 
 	rows, err := s.queries.GetUserChangelogsByOrg(ctx, queries.GetUserChangelogsByOrgParams{
+		DashboardID:    dashboardID,
 		UserID:         userID,
 		OrganizationID: *activeOrgID,
 	})
