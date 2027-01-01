@@ -2,8 +2,8 @@
 -- Creates the state row for every environment that has none yet. The first
 -- check is spread randomly over one interval so a fresh install or a batch of
 -- new shops does not get checked in the same second.
-INSERT INTO environment_uptime (environment_id, next_check_at)
-SELECT e.id, sqlc.arg(now)::timestamp + make_interval(secs => random() * sqlc.arg(spread_seconds)::double precision)
+INSERT INTO environment_uptime (environment_id, next_check_at, history_since)
+SELECT e.id, sqlc.arg(now)::timestamp + make_interval(secs => random() * sqlc.arg(spread_seconds)::double precision), sqlc.arg(now)::timestamp
 FROM environment e
 ON CONFLICT (environment_id) DO NOTHING;
 

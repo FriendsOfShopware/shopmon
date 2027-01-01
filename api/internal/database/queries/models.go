@@ -382,6 +382,7 @@ type EnvironmentUptime struct {
 	LastLatencyMs        *int32           `json:"last_latency_ms"`
 	LastError            *string          `json:"last_error"`
 	StatusChangedAt      pgtype.Timestamp `json:"status_changed_at"`
+	HistorySince         pgtype.Timestamp `json:"history_since"`
 	IntervalSeconds      *int32           `json:"interval_seconds"`
 }
 

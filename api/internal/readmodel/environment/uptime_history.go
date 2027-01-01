@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/bits"
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/api"
@@ -74,11 +73,14 @@ func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentI
 	var intervalSeconds *int
 	// While nobody checks (switched off here, or the worker's checks stopped
 	// or were switched off), nothing closes an open outage, so it ends at
-	// the last check instead of growing until now. The worker closes it at
-	// that check too when checks resume.
+	// the last check instead of growing until now.
 	openUntil := now
+	historySince := now
 	enabled := s.config.UptimeEnabled
 	state, err := s.queries.GetEnvironmentUptime(ctx, environmentID)
+	if err == nil {
+		historySince = state.HistorySince.Time.UTC()
+	}
 	switch {
 	case err == nil:
 		intervalSeconds = int32PointerToInt(state.IntervalSeconds)
@@ -93,7 +95,7 @@ func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentI
 		return nil, fmt.Errorf("get environment uptime: %w", err)
 	}
 
-	history := buildUptimeHistory(now, openUntil, days, hours, incidents)
+	history := buildUptimeHistory(now, openUntil, historySince, days, hours, incidents)
 	history.ServerTime = now
 	history.Enabled = enabled
 	history.IntervalSeconds = intervalSeconds
@@ -123,26 +125,19 @@ func (s *Service) UptimeHistory(ctx context.Context, userID string, environmentI
 // buildUptimeHistory turns the stored rows into the response. Downtime comes
 // from incidents, not from failed checks: a failure only counts once three in
 // a row agree, and rechecks would skew a plain ratio of checks. Open
-// incidents run until openUntil.
-func buildUptimeHistory(now, openUntil time.Time, dayRows []queries.ListUptimeDailyRow, hourRows []queries.ListUptimeHourlyRow, incidentRows []queries.ListUptimeIncidentsRow) *api.EnvironmentUptimeHistory {
+// incidents run until openUntil. historySince is when rollups started: before
+// it an outage's time counts as observed, after it only checked hours do.
+func buildUptimeHistory(now, openUntil, historySince time.Time, dayRows []queries.ListUptimeDailyRow, hourRows []queries.ListUptimeHourlyRow, incidentRows []queries.ListUptimeIncidentsRow) *api.EnvironmentUptimeHistory {
 	now = now.UTC()
 	today := startOfDay(now)
 	firstDay := today.AddDate(0, 0, -(uptimeHistoryDays - 1))
 
 	byDay := make(map[time.Time]queries.ListUptimeDailyRow, len(dayRows))
-	// Rollups are only written since history exists. Before the first one,
-	// an outage's time counts as observed (it was, but nothing was rolled
-	// up); after it, only hours with a conclusive check do.
-	rollupsSince := now
 	for _, row := range dayRows {
 		if !row.Day.Valid {
 			continue
 		}
-		day := startOfDay(row.Day.Time)
-		byDay[day] = row
-		if first := firstRollupHour(day, row.MonitoredHoursMask); first.Before(rollupsSince) {
-			rollupsSince = first
-		}
+		byDay[startOfDay(row.Day.Time)] = row
 	}
 
 	spans := make([]span, 0, len(incidentRows))
@@ -188,7 +183,7 @@ func buildUptimeHistory(now, openUntil time.Time, dayRows []queries.ListUptimeDa
 		// Time after the last check (checks switched off) and hours without
 		// a conclusive check were never observed, so they are neither uptime
 		// nor downtime, also while an outage was open.
-		length, downtime := observedTime(d, minTime(dayEnd, openUntil.UTC()), row.MonitoredHoursMask, spans, rollupsSince)
+		length, downtime := observedTime(d, minTime(dayEnd, openUntil.UTC()), row.MonitoredHoursMask, spans, historySince.UTC())
 		day := api.UptimeDay{
 			Date:            d.Format(time.DateOnly),
 			Checks:          checks,
@@ -246,10 +241,10 @@ type span struct{ from, to time.Time }
 
 // observedTime returns the part of [from, to) that was watched and the
 // outage time within it. Watched are the hours with a conclusive check, and
-// before rollupsSince (no rollups yet) the outage time itself. An hour with no
-// conclusive check after that (checks paused, or every check skipped) counts
+// before historySince (no rollups yet) the outage time itself. An hour with no
+// conclusive check after it (checks paused, or every check skipped) counts
 // as neither uptime nor downtime, even inside an open outage.
-func observedTime(from, to time.Time, mask int32, spans []span, rollupsSince time.Time) (watched, down time.Duration) {
+func observedTime(from, to time.Time, mask int32, spans []span, historySince time.Time) (watched, down time.Duration) {
 	for h := range 24 {
 		hourStart := from.Add(time.Duration(h) * time.Hour)
 		hourEnd := minTime(hourStart.Add(time.Hour), to)
@@ -257,7 +252,7 @@ func observedTime(from, to time.Time, mask int32, spans []span, rollupsSince tim
 			break
 		}
 		checked := mask&(1<<h) != 0
-		legacy := hourStart.Before(rollupsSince)
+		legacy := hourStart.Before(historySince)
 		if !checked && !legacy {
 			continue
 		}
@@ -277,15 +272,6 @@ func observedTime(from, to time.Time, mask int32, spans []span, rollupsSince tim
 		}
 	}
 	return watched, down
-}
-
-// firstRollupHour is the first hour of a stored day with a conclusive check,
-// or the start of the day when it only had skipped checks.
-func firstRollupHour(day time.Time, mask int32) time.Time {
-	if mask == 0 {
-		return day
-	}
-	return day.Add(time.Duration(bits.TrailingZeros32(uint32(mask))) * time.Hour) //nolint:gosec // a bit mask, not a number
 }
 
 func ratioUp(monitored, down time.Duration) *float64 {
