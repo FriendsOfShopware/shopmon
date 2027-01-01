@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -115,6 +116,13 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 
 	log := slog.With("environmentId", env.ID, "name", env.Name)
 
+	// While the uptime check says the shop is down, the owner already got
+	// that alert: refresh problems are the same outage said twice.
+	shopDown := h.uptimeDown(ctx, env.ID)
+	if shopDown {
+		span.SetAttributes(attribute.Bool("environment.uptime_down", true))
+	}
+
 	log.Info("decrypting client secret")
 	client, err := environment.NewClientFromEncrypted(env.Url, env.ClientID, env.ClientSecret, env.EnvironmentToken, h.cfg.AppSecret)
 	if err != nil {
@@ -139,7 +147,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 			}); err != nil {
 				slog.Error("failed to update environment scrape error", "environmentId", env.ID, "error", err)
 			}
-			h.handleTotalScrapeFailure(ctx, env, datasetAuth, err, map[string]bool{})
+			h.handleTotalScrapeFailure(ctx, env, datasetAuth, err, map[string]bool{}, shopDown)
 			outcome = metrics.OutcomeAuthError
 			return nil
 		}
@@ -230,7 +238,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		// Authentication succeeded to get here, so a stored auth issue may
 		// resolve; the other datasets were fetched in parallel but their
 		// results are discarded with the scrape, so their issues must not.
-		h.handleTotalScrapeFailure(ctx, env, datasetConfig, fr.configErr, map[string]bool{datasetAuth: true})
+		h.handleTotalScrapeFailure(ctx, env, datasetConfig, fr.configErr, map[string]bool{datasetAuth: true}, shopDown)
 		outcome = metrics.OutcomeDataFetchError
 		return nil
 	}
@@ -426,8 +434,10 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	// SBOM: FroshTools-only endpoint, every failure non-fatal.
 	accountRes := h.fetchAccounts(ctx, env, client, extensions)
 
+	skipAIBots := shopDown || h.aiBotsCheckedRecently(ctx, env.ID)
 	checkerInput := checker.Input{
 		URL:        env.Url,
+		SkipAIBots: skipAIBots,
 		Extensions: checkerExtensions,
 		Config: checker.ShopConfig{
 			Version: shopConfig.Version,
@@ -467,6 +477,10 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	}
 	checkSpan.End()
 
+	if !skipAIBots && !slices.Contains(checkerResult.Unavailable, checker.AIBotChecks) {
+		h.markAIBotsChecked(ctx, env.ID)
+	}
+
 	for _, fe := range checkerResult.FetchErrors {
 		fetchErrByDataset[fe.Dataset] = fe.Err
 	}
@@ -485,7 +499,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		// stored checks once the open-events read has failed, so losing both
 		// reads in one scrape would prune them and mail out that same false
 		// recovery.
-		if len(checkerResult.Unavailable) > 0 || accountRes.unevaluated {
+		if len(checkerResult.Unavailable) > 0 || accountRes.unevaluated || shopDown {
 			span.RecordError(err)
 			span.SetStatus(codes.Error, err.Error())
 			return fmt.Errorf("load previous checks while %v unavailable (accounts unevaluated: %t): %w",
@@ -501,11 +515,21 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	if len(checkerResult.Unavailable) > 0 {
 		carried := carryOverChecks(oldChecks, checkerResult.Checks, checkerResult.Unavailable)
 		if len(carried) > 0 {
-			log.Warn("check sources unavailable, keeping last known checks",
+			// A skipped AI bot check is routine, not worth a warning.
+			level := slog.LevelWarn
+			if skipAIBots && len(checkerResult.Unavailable) == 1 && checkerResult.Unavailable[0] == checker.AIBotChecks {
+				level = slog.LevelDebug
+			}
+			log.Log(ctx, level, "check sources unavailable, keeping last known checks",
 				"sources", unavailableNames, "checks", len(carried))
 			finalChecks = append(finalChecks, carried...)
 		}
 	}
+
+	// The uptime loop owns the uptime checks, so a scrape keeps them as they
+	// are. Without this a scrape would drop the red check of a shop that is
+	// down and send a false recovery.
+	finalChecks = append(finalChecks, carryOverChecks(oldChecks, finalChecks, []checker.UnavailableSource{checker.UptimeChecks})...)
 
 	// Account findings are appended rather than produced by a checker: they
 	// come from stored events, so they survive a run in which the endpoint was
@@ -613,7 +637,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		outcome = metrics.OutcomePartialError
 		span.SetAttributes(attribute.Int("scrape.issue_count", len(currentIssues)))
 	}
-	if len(recorded.toNotify) > 0 {
+	if len(recorded.toNotify) > 0 && !shopDown {
 		h.dispatchScrapeIssues(ctx, env, recorded.toNotify)
 	}
 	if recorded.recoveredNotified && len(currentIssues) == 0 {

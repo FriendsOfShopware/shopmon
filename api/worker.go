@@ -168,6 +168,10 @@ func runWorker(cmd *cobra.Command, args []string) error {
 	var uptimeLoop *uptime.Loop
 	if cfg.UptimeEnabled {
 		const uptimeTimeout = 10 * time.Second
+		var uptimeAlerter uptime.Alerter
+		if cfg.UptimeAlertsEnabled {
+			uptimeAlerter = uptimepostgres.NewAlerter(q, notify.NewDispatcher(q, mailSvc, notify.NewDestinationConfig(cfg.AppSecret, cfg.FrontendURL)))
+		}
 		uptimeLoop = uptime.NewLoop(uptime.Config{
 			Interval:         cfg.UptimeInterval,
 			Timeout:          uptimeTimeout,
@@ -177,6 +181,7 @@ func runWorker(cmd *cobra.Command, args []string) error {
 			uptimepostgres.NewRepository(pool, q),
 			uptime.NewHTTPProber(shopware.NewUntracedHTTPClient(uptimeTimeout), uptimeTimeout),
 			uptime.NewHTTPCanaries(uptime.CanaryURLs(cfg.UptimeCanaryURLs), httputil.NewSecretHTTPClient(5*time.Second), 30*time.Second),
+			uptimeAlerter,
 		)
 		uptimeLoop.Start(ctx)
 	}

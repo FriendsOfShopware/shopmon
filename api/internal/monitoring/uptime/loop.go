@@ -42,8 +42,22 @@ type Repository interface {
 	// one interval ahead, atomically.
 	ClaimDue(ctx context.Context, now time.Time, interval time.Duration, limit int) ([]Monitor, error)
 	// Record stores a check result, opening or resolving the incident on a
-	// transition in the same transaction.
-	Record(ctx context.Context, record CheckRecord) error
+	// transition and keeping the environment status in step, all in one
+	// transaction.
+	Record(ctx context.Context, record CheckRecord) (RecordResult, error)
+}
+
+// RecordResult reports what Record changed beyond the state row.
+type RecordResult struct {
+	// IncidentStartedAt is the start of the incident a TransitionUp closed.
+	IncidentStartedAt *time.Time
+}
+
+// Alerter tells people about transitions. It runs after the transition is
+// stored, so a failed delivery never loses the incident.
+type Alerter interface {
+	Down(ctx context.Context, environmentID int32, res Result, at time.Time)
+	Recovered(ctx context.Context, environmentID int32, downSince *time.Time, at time.Time)
 }
 
 // Config tunes the loop.
@@ -93,13 +107,14 @@ func (c Config) withDefaults() Config {
 }
 
 // Loop claims due monitors, checks them with bounded concurrency and records
-// the results. Phase 1 sends no notifications: transitions are logged,
-// counted in metrics and stored as incidents.
+// the results. Transitions are stored as incidents, turn the environment red
+// while it is down, and are passed to the Alerter.
 type Loop struct {
 	cfg      Config
 	repo     Repository
 	prober   Prober
 	canaries Canaries
+	alerter  Alerter
 	now      func() time.Time
 
 	sem      chan struct{}
@@ -114,13 +129,16 @@ type Loop struct {
 	tickDone    chan struct{}
 }
 
-func NewLoop(cfg Config, repo Repository, prober Prober, canaries Canaries) *Loop {
+// NewLoop builds the loop. alerter may be nil to store transitions without
+// telling anyone.
+func NewLoop(cfg Config, repo Repository, prober Prober, canaries Canaries, alerter Alerter) *Loop {
 	cfg = cfg.withDefaults()
 	return &Loop{
 		cfg:      cfg,
 		repo:     repo,
 		prober:   prober,
 		canaries: canaries,
+		alerter:  alerter,
 		now:      time.Now,
 		sem:      make(chan struct{}, cfg.MaxConcurrent),
 	}
@@ -257,7 +275,8 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 		metrics.RecordUptimeCheck(ctx, metrics.OutcomeSkipped)
 	}
 
-	if err := l.repo.Record(ctx, record); err != nil {
+	result, err := l.repo.Record(ctx, record)
+	if err != nil {
 		slog.Error("uptime: failed to record check", "environmentId", mon.EnvironmentID, "error", err)
 		return
 	}
@@ -267,9 +286,15 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 		metrics.RecordUptimeTransition(ctx, metrics.UptimeTransitionDown)
 		slog.Warn("uptime: environment is down",
 			"environmentId", mon.EnvironmentID, "statusCode", res.StatusCode, "error", res.Err)
+		if l.alerter != nil {
+			l.alerter.Down(ctx, mon.EnvironmentID, res, checkedAt)
+		}
 	case TransitionUp:
 		metrics.RecordUptimeTransition(ctx, metrics.UptimeTransitionUp)
 		slog.Info("uptime: environment is up again", "environmentId", mon.EnvironmentID)
+		if l.alerter != nil {
+			l.alerter.Recovered(ctx, mon.EnvironmentID, result.IncidentStartedAt, checkedAt)
+		}
 	}
 }
 

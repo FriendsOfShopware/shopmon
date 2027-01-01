@@ -70,6 +70,11 @@ const (
 	// EventScrapePaused fires when repeated total refresh failures demote an
 	// environment from hourly to daily retries.
 	EventScrapePaused EventType = "scrape_paused"
+	// EventUptimeDown fires when an environment's API health check failed
+	// several times in a row. One per incident.
+	EventUptimeDown EventType = "uptime_down"
+	// EventUptimeRecovered fires when that incident ends.
+	EventUptimeRecovered EventType = "uptime_recovered"
 )
 
 // Link is a frontend route reference attached to a notification.

@@ -114,9 +114,9 @@ func TestRecordOpensAndResolvesOneIncident(t *testing.T) {
 		State:  uptime.State{Status: uptime.StatusDown, Failures: 3},
 		Result: uptime.Result{StatusCode: 503, Latency: 120 * time.Millisecond, Err: "HTTP 503"},
 	}
-	require.NoError(t, repo.Record(ctx, down))
+	require.NoError(t, record(repo, ctx, down))
 	// A second worker seeing the same third failure must not open another.
-	require.NoError(t, repo.Record(ctx, down))
+	require.NoError(t, record(repo, ctx, down))
 
 	var status, lastErr string
 	var code, latency int32
@@ -140,7 +140,7 @@ func TestRecordOpensAndResolvesOneIncident(t *testing.T) {
 		State:  uptime.State{Status: uptime.StatusUp, Successes: 2},
 		Result: uptime.Result{OK: true, StatusCode: 200},
 	}
-	require.NoError(t, repo.Record(ctx, up))
+	require.NoError(t, record(repo, ctx, up))
 	var resolved time.Time
 	require.NoError(t, pool.QueryRow(ctx,
 		`SELECT resolved_at FROM environment_uptime_incident WHERE environment_id = $1`, env).Scan(&resolved))
@@ -159,7 +159,7 @@ func TestRecordOnlyPullsNextCheckForward(t *testing.T) {
 	require.NoError(t, err)
 
 	recheck := now.Add(15 * time.Second)
-	require.NoError(t, repo.Record(ctx, uptime.CheckRecord{
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
 		EnvironmentID: env, CheckedAt: now, NextCheckAt: &recheck,
 		State: uptime.State{Status: uptime.StatusUp, Failures: 1}, Result: uptime.Result{Err: "timeout"},
 	}))
@@ -168,14 +168,14 @@ func TestRecordOnlyPullsNextCheckForward(t *testing.T) {
 	assert.True(t, next.Equal(recheck))
 
 	later := now.Add(time.Hour)
-	require.NoError(t, repo.Record(ctx, uptime.CheckRecord{
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
 		EnvironmentID: env, CheckedAt: now, NextCheckAt: &later,
 		State: uptime.State{Status: uptime.StatusUp}, Result: uptime.Result{OK: true},
 	}))
 	require.NoError(t, pool.QueryRow(ctx, `SELECT next_check_at FROM environment_uptime WHERE environment_id = $1`, env).Scan(&next))
 	assert.True(t, next.Equal(recheck), "a later time never pushes the schedule back")
 
-	require.NoError(t, repo.Record(ctx, uptime.CheckRecord{
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
 		EnvironmentID: env, CheckedAt: now,
 		State: uptime.State{Status: uptime.StatusUp}, Result: uptime.Result{OK: true},
 	}))
@@ -187,7 +187,7 @@ func TestEnvironmentDeleteCascades(t *testing.T) {
 	repo, pool, ids := setup(t, 1)
 	ctx := context.Background()
 	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
-	require.NoError(t, repo.Record(ctx, uptime.CheckRecord{
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
 		EnvironmentID: ids[0], CheckedAt: now, Transition: uptime.TransitionDown,
 		State: uptime.State{Status: uptime.StatusDown, Failures: 3}, Result: uptime.Result{Err: "timeout"},
 	}))
@@ -197,4 +197,103 @@ func TestEnvironmentDeleteCascades(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx,
 		`SELECT (SELECT count(*) FROM environment_uptime) + (SELECT count(*) FROM environment_uptime_incident)`).Scan(&n))
 	assert.Zero(t, n)
+}
+
+func record(repo *Repository, ctx context.Context, r uptime.CheckRecord) error {
+	_, err := repo.Record(ctx, r)
+	return err
+}
+
+func environmentStatus(t *testing.T, pool *pgxpool.Pool, env int32) string {
+	t.Helper()
+	var status string
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT status FROM environment WHERE id = $1`, env).Scan(&status))
+	return status
+}
+
+func TestRecordTurnsStatusRedWhileDown(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	// A yellow finding from the scrape must come back once the shop is up.
+	_, err := pool.Exec(ctx, `UPDATE environment SET status = 'yellow' WHERE id = $1`, env)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO environment_check (environment_id, check_id, level, message, source)
+		VALUES ($1, 'aibots.blocked', 'yellow', 'x', 'Hosting')`, env)
+	require.NoError(t, err)
+
+	down := uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, Transition: uptime.TransitionDown,
+		State: uptime.State{Status: uptime.StatusDown, Failures: 3}, Result: uptime.Result{Err: "timeout"},
+	}
+	require.NoError(t, record(repo, ctx, down))
+	assert.Equal(t, "red", environmentStatus(t, pool, env))
+
+	var key, source string
+	var params map[string]any
+	require.NoError(t, pool.QueryRow(ctx, `SELECT message_key, source, params FROM environment_check
+		WHERE environment_id = $1 AND check_id = 'uptime.down'`, env).Scan(&key, &source, &params))
+	assert.Equal(t, "check.uptime.down", key)
+	assert.Equal(t, "Uptime", source)
+	assert.Equal(t, "timeout", params["reason"])
+
+	// Later checks while down change nothing and record no new status event.
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(5 * time.Minute),
+		State: uptime.State{Status: uptime.StatusDown, Failures: 4}, Result: uptime.Result{Err: "timeout"},
+	}))
+	var events int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM environment_status_event WHERE environment_id = $1`, env).Scan(&events))
+	assert.Equal(t, 1, events)
+
+	start := now
+	result, err := repo.Record(ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(20 * time.Minute), Transition: uptime.TransitionUp,
+		State: uptime.State{Status: uptime.StatusUp, Successes: 2}, Result: uptime.Result{OK: true, StatusCode: 200},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.IncidentStartedAt)
+	assert.True(t, result.IncidentStartedAt.Equal(start))
+	assert.Equal(t, "yellow", environmentStatus(t, pool, env), "the scrape's finding is back in charge")
+
+	var oldStatus, newStatus string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT old_status, new_status FROM environment_status_event
+		WHERE environment_id = $1 ORDER BY id DESC LIMIT 1`, env).Scan(&oldStatus, &newStatus))
+	assert.Equal(t, "red", oldStatus)
+	assert.Equal(t, "yellow", newStatus)
+}
+
+func TestRecordHealsStatusAfterARacingScrape(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	// A scrape that ran on stale state left the red check behind.
+	_, err := pool.Exec(ctx, `UPDATE environment SET status = 'red' WHERE id = $1`, env)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO environment_check (environment_id, check_id, level, message, source)
+		VALUES ($1, 'uptime.down', 'red', 'x', 'Uptime')`, env)
+	require.NoError(t, err)
+
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now,
+		State: uptime.State{Status: uptime.StatusUp, Successes: 5}, Result: uptime.Result{OK: true},
+	}))
+	assert.Equal(t, "green", environmentStatus(t, pool, env))
+}
+
+func TestRecordRespectsIgnoredUptimeCheck(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	_, err := pool.Exec(ctx, `UPDATE environment SET ignores = '["uptime.down"]' WHERE id = $1`, env)
+	require.NoError(t, err)
+
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, Transition: uptime.TransitionDown,
+		State: uptime.State{Status: uptime.StatusDown, Failures: 3}, Result: uptime.Result{Err: "timeout"},
+	}))
+	assert.Equal(t, "green", environmentStatus(t, pool, env))
 }

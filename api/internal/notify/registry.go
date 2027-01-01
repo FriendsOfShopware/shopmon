@@ -88,6 +88,20 @@ var registry = map[EventType]eventMeta{
 		emailSubjectKey:    "email.scrapePaused.subject",
 		emailDedupTTL:      time.Hour,
 	},
+	// Uptime events carry one dedup key per incident, so the lock only
+	// guards against sending the same incident twice.
+	EventUptimeDown: {
+		destinationEnabled: true,
+		defaultChannels:    []ChannelName{ChannelInApp, ChannelEmail},
+		emailSubjectKey:    "email.uptimeDown.subject",
+		emailDedupTTL:      time.Hour,
+	},
+	EventUptimeRecovered: {
+		destinationEnabled: true,
+		defaultChannels:    []ChannelName{ChannelInApp, ChannelEmail},
+		emailSubjectKey:    "email.uptimeRecovered.subject",
+		emailDedupTTL:      time.Hour,
+	},
 }
 
 // metaFor returns the registry entry for an event type, falling back to a safe
@@ -107,6 +121,8 @@ func metaFor(t EventType) eventMeta {
 var orderedEventTypes = []EventType{
 	EventStatusDegraded,
 	EventStatusRecovered,
+	EventUptimeDown,
+	EventUptimeRecovered,
 	EventCertificateExpiring,
 	EventScrapeIssue,
 	EventScrapeRecovered,

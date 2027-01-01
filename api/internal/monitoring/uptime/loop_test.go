@@ -17,6 +17,8 @@ type fakeRepo struct {
 	ensured  int
 	records  []CheckRecord
 	claimLim int
+
+	incidentStart *time.Time
 }
 
 func (f *fakeRepo) EnsureMonitors(context.Context, time.Time, time.Duration) error {
@@ -37,11 +39,35 @@ func (f *fakeRepo) ClaimDue(_ context.Context, _ time.Time, _ time.Duration, lim
 	return due, nil
 }
 
-func (f *fakeRepo) Record(_ context.Context, r CheckRecord) error {
+func (f *fakeRepo) Record(_ context.Context, r CheckRecord) (RecordResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.records = append(f.records, r)
-	return nil
+	return RecordResult{IncidentStartedAt: f.incidentStart}, nil
+}
+
+type alert struct {
+	kind      string
+	env       int32
+	reason    string
+	downSince *time.Time
+}
+
+type fakeAlerter struct {
+	mu     sync.Mutex
+	alerts []alert
+}
+
+func (a *fakeAlerter) Down(_ context.Context, env int32, res Result, _ time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.alerts = append(a.alerts, alert{kind: "down", env: env, reason: res.Err})
+}
+
+func (a *fakeAlerter) Recovered(_ context.Context, env int32, downSince *time.Time, _ time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.alerts = append(a.alerts, alert{kind: "up", env: env, downSince: downSince})
 }
 
 type fakeProber struct{ result Result }
@@ -65,7 +91,12 @@ var testNow = time.Date(2027, 1, 4, 10, 0, 0, 0, time.UTC)
 
 func runTick(t *testing.T, repo *fakeRepo, prober Prober, canaries Canaries, cfg Config) []CheckRecord {
 	t.Helper()
-	l := NewLoop(cfg, repo, prober, canaries)
+	return runTickWithAlerter(t, repo, prober, canaries, cfg, nil)
+}
+
+func runTickWithAlerter(t *testing.T, repo *fakeRepo, prober Prober, canaries Canaries, cfg Config, alerter Alerter) []CheckRecord {
+	t.Helper()
+	l := NewLoop(cfg, repo, prober, canaries, alerter)
 	l.now = func() time.Time { return testNow }
 	ctx := context.Background()
 	l.tick(ctx, ctx)
@@ -154,7 +185,7 @@ func TestTickSuccessIsAlwaysCounted(t *testing.T) {
 
 func TestTickClaimsOnlyFreeSlots(t *testing.T) {
 	repo := &fakeRepo{}
-	l := NewLoop(Config{MaxConcurrent: 4}, repo, fakeProber{}, nil)
+	l := NewLoop(Config{MaxConcurrent: 4}, repo, fakeProber{}, nil, nil)
 	l.now = func() time.Time { return testNow }
 	l.inFlight.Store(3)
 	ctx := context.Background()
@@ -164,11 +195,39 @@ func TestTickClaimsOnlyFreeSlots(t *testing.T) {
 
 func TestStartAndStop(t *testing.T) {
 	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 1}}}
-	l := NewLoop(Config{TickInterval: time.Hour}, repo, fakeProber{Result{OK: true, StatusCode: 200}}, nil)
+	l := NewLoop(Config{TickInterval: time.Hour}, repo, fakeProber{Result{OK: true, StatusCode: 200}}, nil, nil)
 	l.Start(context.Background())
 	l.Stop()
 	l.Stop()
 	repo.mu.Lock()
 	defer repo.mu.Unlock()
 	assert.Len(t, repo.records, 1, "the immediate first tick ran and was drained")
+}
+
+func TestTickAlertsOnTransitionsOnly(t *testing.T) {
+	alerter := &fakeAlerter{}
+
+	// A first failure alerts nobody.
+	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusUp}}}}
+	runTickWithAlerter(t, repo, fakeProber{Result{Err: "timeout"}}, &fakeCanaries{healthy: true}, Config{}, alerter)
+	assert.Empty(t, alerter.alerts)
+
+	// The third failure alerts once.
+	repo = &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusUp, Failures: 2}}}}
+	runTickWithAlerter(t, repo, fakeProber{Result{Err: "timeout"}}, &fakeCanaries{healthy: true}, Config{}, alerter)
+	require.Len(t, alerter.alerts, 1)
+	assert.Equal(t, alert{kind: "down", env: 7, reason: "timeout"}, alerter.alerts[0])
+
+	// A failure the canaries explain alerts nobody.
+	repo = &fakeRepo{due: []Monitor{{EnvironmentID: 8, State: State{Status: StatusUp, Failures: 2}}}}
+	runTickWithAlerter(t, repo, fakeProber{Result{Err: "timeout"}}, &fakeCanaries{healthy: false}, Config{}, alerter)
+	assert.Len(t, alerter.alerts, 1)
+
+	// Recovery passes on when the incident started.
+	started := testNow.Add(-20 * time.Minute)
+	repo = &fakeRepo{incidentStart: &started, due: []Monitor{{EnvironmentID: 7, State: State{Status: StatusDown, Successes: 1}}}}
+	runTickWithAlerter(t, repo, fakeProber{Result{OK: true, StatusCode: 200}}, nil, Config{}, alerter)
+	require.Len(t, alerter.alerts, 2)
+	assert.Equal(t, "up", alerter.alerts[1].kind)
+	assert.Equal(t, &started, alerter.alerts[1].downSince)
 }

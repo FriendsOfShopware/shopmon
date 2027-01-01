@@ -3,12 +3,15 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
+	"github.com/friendsofshopware/shopmon/api/internal/notify"
+	"github.com/friendsofshopware/shopmon/api/internal/shopware/checker"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -67,10 +70,10 @@ func (r *Repository) ClaimDue(ctx context.Context, now time.Time, interval time.
 	return monitors, nil
 }
 
-func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (err error) {
+func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (result uptime.RecordResult, err error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin uptime record: %w", err)
+		return result, fmt.Errorf("begin uptime record: %w", err)
 	}
 	defer func() {
 		if err != nil {
@@ -102,7 +105,7 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (err
 		NextCheckAt:          database.TimestampFromPtr(record.NextCheckAt),
 		EnvironmentID:        record.EnvironmentID,
 	}); err != nil {
-		return fmt.Errorf("record uptime check: %w", err)
+		return result, fmt.Errorf("record uptime check: %w", err)
 	}
 
 	switch record.Transition {
@@ -113,21 +116,111 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (err
 			StatusCode:    statusCode,
 			Error:         errText,
 		}); err != nil {
-			return fmt.Errorf("open uptime incident: %w", err)
+			return result, fmt.Errorf("open uptime incident: %w", err)
 		}
 	case uptime.TransitionUp:
-		if err = q.ResolveUptimeIncident(ctx, queries.ResolveUptimeIncidentParams{
+		var started []pgtype.Timestamp
+		started, err = q.ResolveUptimeIncident(ctx, queries.ResolveUptimeIncidentParams{
 			ResolvedAt:    timestamp(record.CheckedAt),
 			EnvironmentID: record.EnvironmentID,
-		}); err != nil {
-			return fmt.Errorf("resolve uptime incident: %w", err)
+		})
+		if err != nil {
+			return result, fmt.Errorf("resolve uptime incident: %w", err)
+		}
+		if len(started) > 0 {
+			result.IncidentStartedAt = database.TimePtr(started[0])
 		}
 	}
 
+	if err = syncStatus(ctx, q, record); err != nil {
+		return result, err
+	}
+
 	if err = tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit uptime record: %w", err)
+		return result, fmt.Errorf("commit uptime record: %w", err)
+	}
+	return result, nil
+}
+
+// syncStatus keeps the red uptime check and the environment status in step
+// with the uptime state. It runs on every check, not only on transitions, so
+// a scrape that raced a transition is corrected by the next check. Both
+// statements are no-ops when nothing changed, so the status is only recounted
+// when the check was added or removed.
+func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) error {
+	var changed []string
+	var err error
+	if record.State.Status == uptime.StatusDown {
+		params, _ := json.Marshal(map[string]any{"reason": record.Result.Err})
+		changed, err = q.InsertUptimeDownCheck(ctx, queries.InsertUptimeDownCheckParams{
+			EnvironmentID: record.EnvironmentID,
+			Params:        params,
+		})
+	} else {
+		changed, err = q.DeleteUptimeDownCheck(ctx, record.EnvironmentID)
+	}
+	if err != nil {
+		return fmt.Errorf("update uptime check: %w", err)
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+
+	env, err := q.GetEnvironmentStatusInputs(ctx, record.EnvironmentID)
+	if err != nil {
+		return fmt.Errorf("load environment status: %w", err)
+	}
+	var ignores []string
+	if len(env.Ignores) > 0 {
+		if err := json.Unmarshal(env.Ignores, &ignores); err != nil {
+			return fmt.Errorf("decode environment ignores: %w", err)
+		}
+	}
+	rows, err := q.GetEnvironmentChecks(ctx, record.EnvironmentID)
+	if err != nil {
+		return fmt.Errorf("load environment checks: %w", err)
+	}
+	checks := make([]checker.Check, 0, len(rows))
+	for _, row := range rows {
+		checks = append(checks, checker.Check{ID: row.CheckID, Level: checker.Status(row.Level)})
+	}
+	newStatus := string(checker.AggregateStatus(checks, ignores))
+	if newStatus == env.Status {
+		return nil
+	}
+
+	if err := q.SetEnvironmentStatus(ctx, queries.SetEnvironmentStatusParams{Status: newStatus, ID: record.EnvironmentID}); err != nil {
+		return fmt.Errorf("set environment status: %w", err)
+	}
+	reasons, _ := json.Marshal([]notify.StatusReason{{
+		Level:  uptimeReasonLevel(record.State.Status),
+		Key:    uptimeReasonKey(record.State.Status),
+		Params: map[string]any{"reason": record.Result.Err},
+		Source: checker.SourceUptime,
+	}})
+	if err := q.InsertEnvironmentStatusEvent(ctx, queries.InsertEnvironmentStatusEventParams{
+		EnvironmentID: record.EnvironmentID,
+		OldStatus:     env.Status,
+		NewStatus:     newStatus,
+		Reasons:       reasons,
+	}); err != nil {
+		return fmt.Errorf("insert environment status event: %w", err)
 	}
 	return nil
+}
+
+func uptimeReasonLevel(status uptime.Status) string {
+	if status == uptime.StatusDown {
+		return string(checker.StatusRed)
+	}
+	return string(checker.StatusGreen)
+}
+
+func uptimeReasonKey(status uptime.Status) string {
+	if status == uptime.StatusDown {
+		return "check.uptime.down"
+	}
+	return "check.uptime.up"
 }
 
 func timestamp(t time.Time) pgtype.Timestamp {

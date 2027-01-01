@@ -30,7 +30,17 @@ const (
 	// from stored events rather than from a live fetch, so unlike every other
 	// source they are never reported unavailable.
 	SourceAccounts = "Accounts"
+	// SourceUptime holds the uptime check. The uptime loop writes it, not the
+	// scrape, so the scrape always carries it over unchanged.
+	SourceUptime = "Uptime"
 )
+
+// UptimeChecks marks the checks owned by the uptime loop. The scrape treats
+// them like an unavailable source: it keeps whatever the loop stored.
+var UptimeChecks = UnavailableSource{Source: SourceUptime, IDPrefix: "uptime."}
+
+// AIBotChecks are the checks checkAIBots owns.
+var AIBotChecks = UnavailableSource{Source: SourceHosting, IDPrefix: prefixAIBots}
 
 // Check ID prefixes. Each checker names its checks after the data set it reads,
 // which is what makes a prefix a precise handle on the checks a single checker
@@ -127,7 +137,11 @@ type MissingData struct {
 }
 
 type Input struct {
-	URL            string
+	URL string
+	// SkipAIBots keeps the last AI bot result instead of probing the
+	// storefront again. The scrape sets it while the shop is down and once
+	// the check already ran today.
+	SkipAIBots     bool
 	Extensions     []Extension
 	Config         ShopConfig
 	ScheduledTasks []ScheduledTask
