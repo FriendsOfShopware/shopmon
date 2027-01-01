@@ -527,3 +527,25 @@ func TestRecordMarksWhenHistoryStarts(t *testing.T) {
 	require.True(t, state.HistorySince.Valid)
 	assert.True(t, state.HistorySince.Time.Equal(now), "the first check, even a skipped one, and never moved later")
 }
+
+func TestRecordStartsHistoryAtTheLastCheckWhenTheWorkerWasPaused(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	q := queries.New(pool)
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	// The old worker checked last on Friday and wrote no history; the new one
+	// starts on Monday.
+	friday := now.Add(-72 * time.Hour)
+	_, err := pool.Exec(ctx, `UPDATE environment_uptime SET last_checked_at = $2 WHERE environment_id = $1`, env, friday)
+	require.NoError(t, err)
+
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now,
+		State: uptime.State{Status: uptime.StatusUp}, Result: uptime.Result{StatusCode: 200},
+	}))
+	state, err := q.GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	require.True(t, state.HistorySince.Valid)
+	assert.True(t, state.HistorySince.Time.Equal(friday), "the weekend without checks is not counted as before history")
+}

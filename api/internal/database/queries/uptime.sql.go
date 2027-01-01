@@ -543,20 +543,24 @@ func (q *Queries) OpenUptimeIncident(ctx context.Context, arg OpenUptimeIncident
 const recordUptimeCheck = `-- name: RecordUptimeCheck :exec
 UPDATE environment_uptime
 SET status = $1,
-    history_since = COALESCE(history_since, $2::timestamp),
-    consecutive_failures = $3,
-    consecutive_successes = $4,
-    last_checked_at = $2::timestamp,
-    last_status_code = $5,
-    last_latency_ms = $6,
-    last_error = $7,
-    status_changed_at = CASE WHEN status <> $1 THEN $2::timestamp ELSE status_changed_at END,
-    next_check_at = LEAST(next_check_at, COALESCE($8::timestamp, next_check_at))
-WHERE environment_id = $9
+    history_since = COALESCE(history_since, CASE
+      WHEN last_checked_at < $2::timestamp THEN last_checked_at
+      ELSE $3::timestamp
+    END),
+    consecutive_failures = $4,
+    consecutive_successes = $5,
+    last_checked_at = $3::timestamp,
+    last_status_code = $6,
+    last_latency_ms = $7,
+    last_error = $8,
+    status_changed_at = CASE WHEN status <> $1 THEN $3::timestamp ELSE status_changed_at END,
+    next_check_at = LEAST(next_check_at, COALESCE($9::timestamp, next_check_at))
+WHERE environment_id = $10
 `
 
 type RecordUptimeCheckParams struct {
 	Status               string           `json:"status"`
+	StaleBefore          pgtype.Timestamp `json:"stale_before"`
 	CheckedAt            pgtype.Timestamp `json:"checked_at"`
 	ConsecutiveFailures  int32            `json:"consecutive_failures"`
 	ConsecutiveSuccesses int32            `json:"consecutive_successes"`
@@ -569,10 +573,14 @@ type RecordUptimeCheckParams struct {
 
 // Stores one check result. next_check_at only moves when a recheck is wanted
 // sooner than the claimed schedule. The first check also marks when history
-// starts, in the same transaction as its rollup.
+// starts, in the same transaction as its rollup. When the check before it is
+// older than stale_before (the worker was paused over the upgrade), history
+// starts at that older check, so the pause counts as not monitored instead of
+// as time from before history existed.
 func (q *Queries) RecordUptimeCheck(ctx context.Context, arg RecordUptimeCheckParams) error {
 	_, err := q.db.Exec(ctx, recordUptimeCheck,
 		arg.Status,
+		arg.StaleBefore,
 		arg.CheckedAt,
 		arg.ConsecutiveFailures,
 		arg.ConsecutiveSuccesses,

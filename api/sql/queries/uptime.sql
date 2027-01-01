@@ -33,10 +33,16 @@ RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecuti
 -- name: RecordUptimeCheck :exec
 -- Stores one check result. next_check_at only moves when a recheck is wanted
 -- sooner than the claimed schedule. The first check also marks when history
--- starts, in the same transaction as its rollup.
+-- starts, in the same transaction as its rollup. When the check before it is
+-- older than stale_before (the worker was paused over the upgrade), history
+-- starts at that older check, so the pause counts as not monitored instead of
+-- as time from before history existed.
 UPDATE environment_uptime
 SET status = sqlc.arg(status),
-    history_since = COALESCE(history_since, sqlc.arg(checked_at)::timestamp),
+    history_since = COALESCE(history_since, CASE
+      WHEN last_checked_at < sqlc.arg(stale_before)::timestamp THEN last_checked_at
+      ELSE sqlc.arg(checked_at)::timestamp
+    END),
     consecutive_failures = sqlc.arg(consecutive_failures),
     consecutive_successes = sqlc.arg(consecutive_successes),
     last_checked_at = sqlc.arg(checked_at)::timestamp,
