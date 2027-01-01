@@ -9,6 +9,7 @@ import (
 
 	"github.com/friendsofshopware/shopmon/api/internal/database"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
+	"github.com/friendsofshopware/shopmon/api/internal/httputil"
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring/scrape"
 	"github.com/friendsofshopware/shopmon/api/internal/monitoring/uptime"
 	"github.com/friendsofshopware/shopmon/api/internal/notify"
@@ -104,7 +105,25 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 		errText = &res.Err
 	}
 
-	if err = q.RecordUptimeCheck(ctx, queries.RecordUptimeCheckParams{
+	// Before refusals counted as blocked, 401, 403 and 429 opened outages.
+	// Such an outage never closes on its own, because refusals are no
+	// longer counted, so the first refusal after it closes the incident at
+	// the last check before this one and leaves the state unknown. The
+	// downtime until then stays: some of it may be real. No "back up" alert
+	// goes out, because the shop was not seen recovering.
+	refusalOutageCleared := false
+	if record.Result.Blocked && record.State.Status == uptime.StatusDown {
+		if refusalOutageCleared, err = closeRefusalOpenedIncident(ctx, q, record); err != nil {
+			return result, err
+		}
+		if refusalOutageCleared {
+			record.State = uptime.State{Status: uptime.StatusUnknown}
+		}
+	}
+
+	blockedInARow, err := q.RecordUptimeCheck(ctx, queries.RecordUptimeCheckParams{
+		Blocked:              record.Result.Blocked,
+		Answered:             record.Result.StatusCode > 0,
 		Status:               string(record.State.Status),
 		ConsecutiveFailures:  record.State.Failures,
 		ConsecutiveSuccesses: record.State.Successes,
@@ -114,7 +133,8 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 		LastError:            errText,
 		NextCheckAt:          database.TimestampFromPtr(record.NextCheckAt),
 		EnvironmentID:        record.EnvironmentID,
-	}); err != nil {
+	})
+	if err != nil {
 		return result, fmt.Errorf("record uptime check: %w", err)
 	}
 
@@ -141,7 +161,7 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 		}
 	}
 
-	if err = syncStatus(ctx, q, record); err != nil {
+	if err = syncStatus(ctx, q, record, blockedInARow >= uptime.BlockedThreshold, refusalOutageCleared); err != nil {
 		return result, err
 	}
 
@@ -155,12 +175,46 @@ func (r *Repository) Record(ctx context.Context, record uptime.CheckRecord) (res
 	return result, nil
 }
 
+func closeRefusalOpenedIncident(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) (bool, error) {
+	closeAt := record.CheckedAt
+	state, err := q.GetEnvironmentUptime(ctx, record.EnvironmentID)
+	if err != nil {
+		return false, fmt.Errorf("load uptime state: %w", err)
+	}
+	if state.LastCheckedAt.Valid && state.LastCheckedAt.Time.Before(closeAt) {
+		closeAt = state.LastCheckedAt.Time
+	}
+	closed, err := q.CloseRefusalOpenedUptimeIncident(ctx, queries.CloseRefusalOpenedUptimeIncidentParams{
+		ResolvedAt:    timestamp(closeAt),
+		EnvironmentID: record.EnvironmentID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("close refusal-opened uptime incident: %w", err)
+	}
+	for _, id := range closed {
+		if err := q.AcquireLock(ctx, queries.AcquireLockParams{
+			Key:     alertSentKey(uptime.Alert{IncidentID: id, Kind: uptime.AlertRecovered}),
+			Expires: timestamp(time.Now().UTC().Add(alertSentTTL)),
+		}); err != nil {
+			return false, fmt.Errorf("suppress back-up alert: %w", err)
+		}
+	}
+	return len(closed) > 0, nil
+}
+
+func blockedPath(record uptime.CheckRecord) string {
+	if record.Path != "" {
+		return record.Path
+	}
+	return uptime.HealthCheckPath
+}
+
 // syncStatus keeps the red uptime check and the environment status in step
 // with the uptime state. It runs on every check, not only on transitions, so
 // a scrape that raced a transition is corrected by the next check. Both
 // statements are no-ops when nothing changed, so the status is only recounted
 // when the check was added or removed.
-func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) error {
+func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckRecord, blocked, refusalOutageCleared bool) error {
 	// Lock the environment row before touching the check: the scrape decides
 	// the status under the same lock, so neither writer works from the
 	// other's stale checks.
@@ -185,6 +239,44 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 	if err != nil {
 		return fmt.Errorf("update uptime check: %w", err)
 	}
+
+	// A shop that refuses the checks is yellow, not down: Shopmon cannot see
+	// whether it is up. A down shop only shows the red check.
+	var blockedChanged []string
+	unblocked := false
+	// Only a refusal writes or refreshes the warning; a timeout during the
+	// streak leaves the refusal reason as it is.
+	if blocked && record.Result.Blocked && record.State.Status != uptime.StatusDown {
+		params, merr := json.Marshal(map[string]any{
+			"reason":    record.Result.Err,
+			"userAgent": httputil.UserAgentString(),
+			"path":      blockedPath(record),
+		})
+		if merr != nil {
+			return fmt.Errorf("encode uptime check params: %w", merr)
+		}
+		var rows []queries.InsertUptimeBlockedCheckRow
+		rows, err = q.InsertUptimeBlockedCheck(ctx, queries.InsertUptimeBlockedCheckParams{
+			EnvironmentID: record.EnvironmentID,
+			Params:        params,
+		})
+		for _, row := range rows {
+			if row.Inserted {
+				blockedChanged = append(blockedChanged, row.CheckID)
+			}
+		}
+	} else if record.State.Status == uptime.StatusDown || (record.Result.StatusCode > 0 && !record.Result.Blocked) {
+		// Only a response that got through clears it. A timeout says
+		// nothing about the block, and a blocked check below the threshold
+		// leaves it as it is.
+		blockedChanged, err = q.DeleteUptimeBlockedCheck(ctx, record.EnvironmentID)
+		unblocked = len(blockedChanged) > 0 && record.State.Status != uptime.StatusDown
+	}
+	if err != nil {
+		return fmt.Errorf("update uptime blocked check: %w", err)
+	}
+	changed = append(changed, blockedChanged...)
+
 	// While down the status is recounted on every check, not only when the
 	// check was added: an ignore toggled during the outage must take effect
 	// without waiting for a scrape. Status events are still only written
@@ -217,12 +309,30 @@ func syncStatus(ctx context.Context, q *queries.Queries, record uptime.CheckReco
 	if err := q.SetEnvironmentStatus(ctx, queries.SetEnvironmentStatusParams{Status: newStatus, ID: record.EnvironmentID}); err != nil {
 		return fmt.Errorf("set environment status: %w", err)
 	}
-	reasons, err := json.Marshal([]notify.StatusReason{{
+	reason := notify.StatusReason{
 		Level:  uptimeReasonLevel(record.State.Status),
 		Key:    reasonKey(record),
 		Params: map[string]any{"reason": record.Result.Err},
 		Source: checker.SourceUptime,
-	}})
+	}
+	if blocked && record.State.Status != uptime.StatusDown {
+		reason.Level = string(checker.StatusYellow)
+		reason.Key = "check.uptime.blocked"
+		reason.Params["userAgent"] = httputil.UserAgentString()
+		reason.Params["path"] = blockedPath(record)
+	} else if refusalOutageCleared {
+		// Not a recovery either: the outage rested on refusals alone.
+		reason.Level = string(checker.StatusGreen)
+		reason.Key = "check.uptime.refusalCleared"
+		reason.Params = map[string]any{}
+	} else if unblocked {
+		// The warning went away because a response got through, which may
+		// still be an error below the failure threshold: not a recovery.
+		reason.Level = string(checker.StatusGreen)
+		reason.Key = "check.uptime.unblocked"
+		reason.Params = map[string]any{}
+	}
+	reasons, err := json.Marshal([]notify.StatusReason{reason})
 	if err != nil {
 		return fmt.Errorf("encode status reasons: %w", err)
 	}

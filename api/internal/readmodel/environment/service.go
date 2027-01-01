@@ -362,6 +362,7 @@ func (s *Service) mapEnvironmentUptime(row *queries.EnvironmentUptime) *api.Envi
 		LastLatencyMs:   int32PointerToInt(row.LastLatencyMs),
 		LastError:       row.LastError,
 		StatusChangedAt: database.TimePtr(row.StatusChangedAt),
+		Blocked:         row.ConsecutiveBlocked >= uptime.BlockedThreshold,
 	}
 }
 

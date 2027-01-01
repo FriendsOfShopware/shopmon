@@ -589,7 +589,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 
 	// Notify only after the commit, so nobody hears of a status that was
 	// rolled back.
-	if decision.transition != nil {
+	if decision.transition != nil && !decision.transition.silent {
 		h.dispatchStatusTransition(ctx, env, decision.transition)
 	}
 

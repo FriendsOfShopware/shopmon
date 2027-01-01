@@ -370,6 +370,7 @@ const currentStatusText = computed(() =>
 );
 const currentStatusIcon = computed(() => {
   const status = environment.value?.uptime?.status;
+  if (environment.value?.uptime?.blocked && status !== "down") return "yellow";
   if (status === "up") return "green";
   if (status === "down") return "red";
   return "info";

@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"math/bits"
 	"testing"
 	"time"
@@ -314,6 +316,270 @@ func statusEvents(t *testing.T, pool *pgxpool.Pool, env int32) []queries.Environ
 	events, err := queries.New(pool).ListEnvironmentStatusEvents(context.Background(), env)
 	require.NoError(t, err)
 	return events
+}
+
+func hasCheck(t *testing.T, pool *pgxpool.Pool, env int32, id string) bool {
+	t.Helper()
+	checks, err := queries.New(pool).GetEnvironmentChecks(context.Background(), env)
+	require.NoError(t, err)
+	for _, c := range checks {
+		if c.CheckID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// lastReasonKey is the message key of the newest status event's first reason.
+func lastReasonKey(t *testing.T, pool *pgxpool.Pool, env int32) string {
+	t.Helper()
+	events := statusEvents(t, pool, env)
+	require.NotEmpty(t, events)
+	newest := events[0]
+	for _, e := range events {
+		if e.ID > newest.ID {
+			newest = e
+		}
+	}
+	var reasons []struct {
+		MessageKey string `json:"messageKey"`
+	}
+	require.NoError(t, json.Unmarshal(newest.Reasons, &reasons))
+	require.NotEmpty(t, reasons)
+	return reasons[0].MessageKey
+}
+
+func checkParams(t *testing.T, pool *pgxpool.Pool, env int32, id string) map[string]any {
+	t.Helper()
+	checks, err := queries.New(pool).GetEnvironmentChecks(context.Background(), env)
+	require.NoError(t, err)
+	for _, c := range checks {
+		if c.CheckID == id {
+			var params map[string]any
+			require.NoError(t, json.Unmarshal(c.Params, &params))
+			return params
+		}
+	}
+	t.Fatalf("check %s missing", id)
+	return nil
+}
+
+// flagBlocked records enough refused checks to add the blocked warning.
+func flagBlocked(t *testing.T, repo *Repository, env int32, code int, path string) {
+	t.Helper()
+	for range uptime.BlockedThreshold {
+		require.NoError(t, record(repo, context.Background(), uptime.CheckRecord{
+			EnvironmentID: env, CheckedAt: now, State: uptime.State{Status: uptime.StatusUp}, Skipped: true, Path: path,
+			Result: uptime.Result{Err: fmt.Sprintf("HTTP %d", code), StatusCode: code, Blocked: true},
+		}))
+	}
+}
+
+func TestRecordKeepsTheBlockedWarningThroughInconclusiveChecks(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	require.NoError(t, queries.New(pool).SetEnvironmentStatus(ctx, queries.SetEnvironmentStatusParams{Status: "green", ID: env}))
+	flagBlocked(t, repo, env, 403, "/store/api/_info/health-check")
+	assert.Equal(t, "/store/api/_info/health-check", checkParams(t, pool, env, "uptime.blocked")["path"], "the shop's real request path")
+
+	up := uptime.State{Status: uptime.StatusUp}
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: up, Skipped: true, Result: uptime.Result{Err: "timeout"},
+	}))
+	assert.True(t, hasCheck(t, pool, env, "uptime.blocked"), "a timeout does not show the block is gone")
+	state, err := queries.New(pool).GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	assert.Equal(t, int32(uptime.BlockedThreshold), state.ConsecutiveBlocked)
+
+	// A different refusal refreshes the message without a new warning.
+	events := len(statusEvents(t, pool, env))
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: up, Skipped: true,
+		Result: uptime.Result{Err: "HTTP 429", StatusCode: 429, Blocked: true},
+	}))
+	assert.Equal(t, "HTTP 429", checkParams(t, pool, env, "uptime.blocked")["reason"])
+	assert.Len(t, statusEvents(t, pool, env), events)
+
+	// A 503 got through: the block is gone, but that is no recovery.
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: uptime.State{Status: uptime.StatusUp, Failures: 1},
+		Result: uptime.Result{Err: "HTTP 503", StatusCode: 503},
+	}))
+	assert.False(t, hasCheck(t, pool, env, "uptime.blocked"))
+	assert.Equal(t, "check.uptime.unblocked", lastReasonKey(t, pool, env))
+}
+
+func TestRecordKeepsTheOutageReasonWhenRefusedWhileDown(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	down := uptime.State{Status: uptime.StatusDown, Failures: 3}
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: down, Transition: uptime.TransitionDown,
+		Result: uptime.Result{Err: "HTTP 503", StatusCode: 503},
+	}))
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(time.Minute), State: down, Skipped: true,
+		Result: uptime.Result{Err: "HTTP 403", StatusCode: 403, Blocked: true},
+	}))
+	state, err := queries.New(pool).GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	require.NotNil(t, state.LastError)
+	assert.Equal(t, "HTTP 503", *state.LastError)
+	require.NotNil(t, state.LastStatusCode)
+	assert.Equal(t, int32(503), *state.LastStatusCode)
+}
+
+func TestRecordClosesAnOutageThatARefusalOpened(t *testing.T) {
+	// Before refusals counted as blocked, three 403s opened an outage.
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	q := queries.New(pool)
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	require.NoError(t, q.SetEnvironmentStatus(ctx, queries.SetEnvironmentStatusParams{Status: "green", ID: env}))
+	down := uptime.State{Status: uptime.StatusDown, Failures: 3}
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: down, Transition: uptime.TransitionDown,
+		Result: uptime.Result{Err: "HTTP 403", StatusCode: 403},
+	}))
+	assert.Equal(t, "red", environmentStatus(t, pool, env))
+
+	result, err := repo.Record(ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(10 * time.Minute), State: down, Skipped: true,
+		Result: uptime.Result{Err: "HTTP 403", StatusCode: 403, Blocked: true},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, result.Alerts, "the shop was not seen recovering, so no back-up alert")
+
+	incidents, err := q.ListUptimeIncidents(ctx, queries.ListUptimeIncidentsParams{
+		EnvironmentID: env, Since: pgtype.Timestamp{Time: now.Add(-time.Hour), Valid: true},
+	})
+	require.NoError(t, err)
+	require.Len(t, incidents, 1, "downtime already recorded stays, some of it may be real")
+	require.True(t, incidents[0].ResolvedAt.Valid)
+	assert.True(t, incidents[0].ResolvedAt.Time.Equal(now), "closed at the last check before the refusal")
+	state, err := q.GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	assert.Equal(t, string(uptime.StatusUnknown), state.Status)
+	assert.False(t, hasCheck(t, pool, env, "uptime.down"))
+	assert.Equal(t, "green", environmentStatus(t, pool, env))
+	assert.Equal(t, "check.uptime.refusalCleared", lastReasonKey(t, pool, env))
+}
+
+func TestRecordKeepsTheRefusalReasonThroughATimeout(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	q := queries.New(pool)
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	flagBlocked(t, repo, env, 403, "")
+	before := checkParams(t, pool, env, "uptime.blocked")
+
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(time.Minute), State: uptime.State{Status: uptime.StatusUp}, Skipped: true,
+		Result: uptime.Result{Err: "timeout"},
+	}))
+	assert.Equal(t, before, checkParams(t, pool, env, "uptime.blocked"), "a timeout is not a refusal")
+	state, err := q.GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	require.NotNil(t, state.LastError)
+	assert.Equal(t, "HTTP 403", *state.LastError)
+}
+
+func TestRecordUsesTheTimeoutWhenTimeoutsOpenAnOutage(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	flagBlocked(t, repo, env, 403, "")
+
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(time.Minute),
+		State: uptime.State{Status: uptime.StatusDown, Failures: 3}, Transition: uptime.TransitionDown,
+		Result: uptime.Result{Err: "timeout"},
+	}))
+	state, err := queries.New(pool).GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	require.NotNil(t, state.LastError)
+	assert.Equal(t, "timeout", *state.LastError, "the outage's reason, not the old refusal")
+	assert.Nil(t, state.LastStatusCode)
+}
+
+func TestRecordShowsTheOutageReasonWhenRefusedAfterOneSuccess(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: uptime.State{Status: uptime.StatusDown, Failures: 3}, Transition: uptime.TransitionDown,
+		Result: uptime.Result{Err: "HTTP 503", StatusCode: 503},
+	}))
+	// One success is not a recovery yet.
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(time.Minute), State: uptime.State{Status: uptime.StatusDown, Successes: 1},
+		Result: uptime.Result{OK: true, StatusCode: 200},
+	}))
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(2 * time.Minute), State: uptime.State{Status: uptime.StatusDown}, Skipped: true,
+		Result: uptime.Result{Err: "HTTP 403", StatusCode: 403, Blocked: true},
+	}))
+	state, err := queries.New(pool).GetEnvironmentUptime(ctx, env)
+	require.NoError(t, err)
+	require.NotNil(t, state.LastError)
+	assert.Equal(t, "HTTP 503", *state.LastError, "never \"Down: HTTP 200\"")
+	require.NotNil(t, state.LastStatusCode)
+	assert.Equal(t, int32(503), *state.LastStatusCode)
+}
+
+func TestRecordKeepsAConfirmedOutageThroughRefusals(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	down := uptime.State{Status: uptime.StatusDown, Failures: 3}
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: down, Transition: uptime.TransitionDown,
+		Result: uptime.Result{Err: "HTTP 503", StatusCode: 503},
+	}))
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now.Add(time.Minute), State: down, Skipped: true,
+		Result: uptime.Result{Err: "HTTP 403", StatusCode: 403, Blocked: true},
+	}))
+	assert.True(t, hasCheck(t, pool, env, "uptime.down"), "a refusal does not show the shop recovered")
+}
+
+func TestRecordFlagsAShopThatKeepsRefusingChecks(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	ctx := context.Background()
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	require.NoError(t, queries.New(pool).SetEnvironmentStatus(ctx, queries.SetEnvironmentStatusParams{Status: "green", ID: env}))
+
+	up := uptime.State{Status: uptime.StatusUp}
+	blocked := uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: up, Skipped: true,
+		Result: uptime.Result{Err: "HTTP 403", StatusCode: 403, Blocked: true},
+	}
+	for range uptime.BlockedThreshold - 1 {
+		require.NoError(t, record(repo, ctx, blocked))
+	}
+	assert.False(t, hasCheck(t, pool, env, "uptime.blocked"), "a few refused checks are not flagged yet")
+	assert.Equal(t, "green", environmentStatus(t, pool, env))
+
+	require.NoError(t, record(repo, ctx, blocked))
+	assert.True(t, hasCheck(t, pool, env, "uptime.blocked"))
+	assert.Equal(t, "yellow", environmentStatus(t, pool, env))
+	assert.Equal(t, "check.uptime.blocked", lastReasonKey(t, pool, env))
+
+	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+		EnvironmentID: env, CheckedAt: now, State: up, Result: uptime.Result{OK: true, StatusCode: 200},
+	}))
+	assert.False(t, hasCheck(t, pool, env, "uptime.blocked"), "a check that gets through clears it")
+	assert.Equal(t, "green", environmentStatus(t, pool, env))
 }
 
 func TestRecordTurnsStatusRedWhileDown(t *testing.T) {

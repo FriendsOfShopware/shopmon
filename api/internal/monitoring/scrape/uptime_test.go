@@ -3,7 +3,9 @@ package scrape
 import (
 	"context"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -55,6 +57,15 @@ func TestPersistCountsUptimeChecksUnderTheLock(t *testing.T) {
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE environment SET status = 'red' WHERE id = $1`, env.ID)
 	require.NoError(t, err)
+	_, err = h.queries.InsertUptimeBlockedCheck(ctx, queries.InsertUptimeBlockedCheckParams{EnvironmentID: env.ID, Params: []byte(`{}`)})
+	require.NoError(t, err)
+	require.NoError(t, h.queries.EnsureUptimeMonitors(ctx, queries.EnsureUptimeMonitorsParams{Now: pgtype.Timestamp{Time: time.Now(), Valid: true}}))
+	for range 3 {
+		_, err = h.queries.RecordUptimeCheck(ctx, queries.RecordUptimeCheckParams{
+			Status: "unknown", CheckedAt: pgtype.Timestamp{Time: time.Now(), Valid: true}, Blocked: true, Answered: true, EnvironmentID: env.ID,
+		})
+		require.NoError(t, err)
+	}
 
 	res := baseScrapeResult()
 	res.decision = &statusDecision{}
@@ -66,16 +77,23 @@ func TestPersistCountsUptimeChecksUnderTheLock(t *testing.T) {
 
 	// With the loop off the check is dropped and the status recovers.
 	h.cfg.UptimeEnabled = false
+	old, err := h.queries.GetEnvironmentChecks(ctx, env.ID)
+	require.NoError(t, err)
 	res = baseScrapeResult()
-	res.decision = &statusDecision{}
+	res.decision = &statusDecision{oldChecks: old}
 	require.NoError(t, h.persistScrapeResult(ctx, env, res))
 	require.NotNil(t, res.decision.transition)
 	assert.Equal(t, "red", res.decision.transition.oldStatus)
+	assert.True(t, res.decision.transition.silent, "switching the loop off is not a recovery to notify")
 	rows, err := h.queries.GetEnvironmentChecks(ctx, env.ID)
 	require.NoError(t, err)
 	for _, r := range rows {
 		assert.NotEqual(t, "uptime.down", r.CheckID)
+		assert.NotEqual(t, "uptime.blocked", r.CheckID, "nothing else would remove it while the loop is off")
 	}
+	state, err := h.queries.GetEnvironmentUptime(ctx, env.ID)
+	require.NoError(t, err)
+	assert.Zero(t, state.ConsecutiveBlocked, "a resumed loop must not report blocked without the warning")
 }
 
 func TestScrapePruningKeepsUptimeChecks(t *testing.T) {
@@ -114,4 +132,37 @@ func TestTotalFailureStaysQuietWhileDown(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, issues, 1)
 	assert.False(t, issues[0].NotifiedAt.Valid, "the issue is kept for after the outage")
+}
+
+func TestPersistSendsNoRecoveryWhenTheLoopIsOffAndChecksGotWorse(t *testing.T) {
+	h, pool, env := setupPersistTest(t)
+	ctx := context.Background()
+	seedStoreCatalog(t, pool)
+	h.cfg.UptimeEnabled = true
+
+	// Only the outage is red; everything else is green.
+	_, err := h.queries.InsertUptimeDownCheck(ctx, queries.InsertUptimeDownCheckParams{
+		EnvironmentID: env.ID,
+		Params:        []byte(`{"reason":"x"}`),
+	})
+	require.NoError(t, err)
+	res := baseScrapeResult()
+	res.checks = res.checks[:1]
+	res.decision = &statusDecision{}
+	require.NoError(t, h.persistScrapeResult(ctx, env, res))
+	detail, err := h.queries.GetEnvironmentByID(ctx, env.ID)
+	require.NoError(t, err)
+	require.Equal(t, "red", detail.Status)
+
+	// The loop is switched off and a new warning shows up in the same scrape:
+	// red to yellow, but nothing recovered.
+	h.cfg.UptimeEnabled = false
+	old, err := h.queries.GetEnvironmentChecks(ctx, env.ID)
+	require.NoError(t, err)
+	res = baseScrapeResult()
+	res.decision = &statusDecision{oldChecks: old}
+	require.NoError(t, h.persistScrapeResult(ctx, env, res))
+	require.NotNil(t, res.decision.transition)
+	assert.Equal(t, "yellow", res.decision.transition.newStatus)
+	assert.True(t, res.decision.transition.silent)
 }

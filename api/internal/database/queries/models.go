@@ -384,6 +384,7 @@ type EnvironmentUptime struct {
 	StatusChangedAt      pgtype.Timestamp `json:"status_changed_at"`
 	HistorySince         pgtype.Timestamp `json:"history_since"`
 	IntervalSeconds      *int32           `json:"interval_seconds"`
+	ConsecutiveBlocked   int32            `json:"consecutive_blocked"`
 }
 
 type EnvironmentUptimeDaily struct {

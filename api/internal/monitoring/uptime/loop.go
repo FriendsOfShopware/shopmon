@@ -27,6 +27,9 @@ type CheckRecord struct {
 	State         State
 	Transition    Transition
 	Result        Result
+	// Path is the request path of the health check, as the shop's firewall
+	// sees it.
+	Path string
 	// NextCheckAt, when set, pulls the next check forward (a recheck).
 	NextCheckAt *time.Time
 	// Skipped marks a failed check that did not count against the shop,
@@ -289,9 +292,10 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 		CheckedAt:     checkedAt,
 		State:         mon.State,
 		Result:        res,
+		Path:          requestPath(res, mon.URL),
 	}
 
-	if res.OK || l.failureCounts(ctx, mon, checkedAt, held) {
+	if res.OK || (!res.Blocked && l.failureCounts(ctx, mon, checkedAt, held)) {
 		decision := l.cfg.Rules.Apply(mon.State, res.OK)
 		record.State = decision.State
 		record.Transition = decision.Transition
@@ -307,7 +311,7 @@ func (l *Loop) check(ctx context.Context, mon Monitor, held bool) {
 	} else {
 		record.Skipped = true
 		// An outage only ends after healthy checks in a row. A failure that
-		// is not counted (maintenance, canaries, lag) still breaks that
+		// is not counted (refused, maintenance, canaries, lag) still breaks that
 		// row, so 200, 503, 200 never reports the shop back up.
 		if record.State.Status == StatusDown {
 			record.State.Successes = 0
@@ -375,4 +379,13 @@ func (l *Loop) failureCounts(ctx context.Context, mon Monitor, checkedAt time.Ti
 		return false
 	}
 	return true
+}
+
+// requestPath is the path the refused request went to: the one after
+// redirects when the prober knows it, else the configured health check.
+func requestPath(res Result, environmentURL string) string {
+	if res.Path != "" {
+		return res.Path
+	}
+	return HealthCheckRequestPath(environmentURL)
 }

@@ -199,7 +199,10 @@
     },
     "uptime": {
       "down": "Der Health-Check der Shop-API schlägt fehl ({reason}). Prüfe, ob der Shop läuft und erreichbar ist.",
-      "up": "Der Health-Check der Shop-API antwortet wieder."
+      "up": "Der Health-Check der Shop-API antwortet wieder.",
+      "blocked": "Die Erreichbarkeitsprüfungen von Shopmon werden abgelehnt ({reason}). Eine Firewall, ein Bot-Schutz oder ein Passwortschutz blockiert sie, daher können Ausfälle nicht erkannt werden. Erlaube Anfragen mit dem User-Agent \"{userAgent}\" auf {path}.",
+      "unblocked": "Die Erreichbarkeitsprüfungen von Shopmon kommen wieder durch.",
+      "refusalCleared": "Der Ausfall wurde beendet: Die Prüfungen von Shopmon werden jetzt abgewiesen (401, 403 oder 429), daher ist nicht zu erkennen, ob der Shop läuft."
     }
   },
   "common": {
@@ -1111,6 +1114,7 @@
     "lastCheckedAt": "Zuletzt geprüft am",
     "uptime": "Erreichbarkeit",
     "uptimePending": "Warte auf die ersten Prüfungen",
+    "uptimeBlocked": "Blockiert: {reason}. Shopmon kann diesen Shop nicht prüfen",
     "uptimeUp": "Erreichbar, {latency} ms",
     "uptimeDown": "Nicht erreichbar: {reason}",
     "shopUpdateTooltip": "Umgebung wird automatisch einmal pro Stunde aktualisiert",

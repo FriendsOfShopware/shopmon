@@ -185,6 +185,19 @@ func TestTickDoesNotCountFailureDuringMaintenance(t *testing.T) {
 	assert.Zero(t, canaries.calls)
 }
 
+func TestTickDoesNotCountBlockedChecks(t *testing.T) {
+	start := State{Status: StatusUp, Failures: 2}
+	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: start}}}
+	canaries := &fakeCanaries{healthy: true}
+	records := runTick(t, repo, fakeProber{Result{Err: "HTTP 403", StatusCode: 403, Blocked: true}}, canaries, Config{})
+
+	require.Len(t, records, 1)
+	assert.Equal(t, start, records[0].State, "a refused check is not downtime")
+	assert.Equal(t, TransitionNone, records[0].Transition)
+	assert.True(t, records[0].Skipped)
+	assert.Zero(t, canaries.calls)
+}
+
 func TestTickDoesNotCountFailureWhenMaintenanceIsUnknown(t *testing.T) {
 	start := State{Status: StatusUp, Failures: 2}
 	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: start}}, maintenanceErr: errors.New("connection reset")}

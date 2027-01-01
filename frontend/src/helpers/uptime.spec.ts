@@ -21,6 +21,21 @@ describe("uptimeSummary", () => {
     ).toBe('shopDetail.uptimeUp {"latency":87}');
   });
 
+  it("says when the checks are refused", () => {
+    expect(
+      uptimeSummary(
+        {
+          status: "up",
+          blocked: true,
+          lastLatencyMs: 5,
+          lastError: "HTTP 403",
+          lastStatusCode: 403,
+        },
+        t,
+      ),
+    ).toBe('shopDetail.uptimeBlocked {"reason":"HTTP 403"}');
+  });
+
   it("shows the reason when down", () => {
     expect(
       uptimeSummary(

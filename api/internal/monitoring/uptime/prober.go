@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -27,6 +28,21 @@ type Result struct {
 	StatusCode int
 	Latency    time.Duration
 	Err        string
+	// Blocked is set when the shop refused the request (401, 403 or 429):
+	// a firewall, bot protection or password stands in front of it, so the
+	// check says nothing about whether the shop is up.
+	Blocked bool
+	// Path is the escaped path of the request that got this response, after
+	// redirects, so a blocked warning names what to allow.
+	Path string
+}
+
+// BlockedThreshold is how many blocked checks in a row add the yellow
+// "blocked" check, so one rate-limited request does not.
+const BlockedThreshold = 3
+
+func isBlockedStatus(code int) bool {
+	return code == http.StatusUnauthorized || code == http.StatusForbidden || code == http.StatusTooManyRequests
 }
 
 // Prober checks one environment.
@@ -51,6 +67,16 @@ func HealthCheckURL(environmentURL string) string {
 	return strings.TrimRight(environmentURL, "/") + HealthCheckPath
 }
 
+// HealthCheckRequestPath is the path the health check requests, including a
+// base path of the shop URL such as /store.
+func HealthCheckRequestPath(environmentURL string) string {
+	u, err := url.Parse(HealthCheckURL(environmentURL))
+	if err != nil || u.Path == "" {
+		return HealthCheckPath
+	}
+	return u.EscapedPath()
+}
+
 func (p *HTTPProber) Probe(ctx context.Context, environmentURL string) Result {
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
@@ -71,8 +97,18 @@ func (p *HTTPProber) Probe(ctx context.Context, environmentURL string) Result {
 	// Drain a little so the connection can be reused; ignore the content.
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyRead))
 
+	path := ""
+	if resp.Request != nil && resp.Request.URL != nil {
+		path = resp.Request.URL.EscapedPath()
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return Result{StatusCode: resp.StatusCode, Latency: latency, Err: fmt.Sprintf("HTTP %d", resp.StatusCode)}
+		return Result{
+			StatusCode: resp.StatusCode,
+			Latency:    latency,
+			Err:        fmt.Sprintf("HTTP %d", resp.StatusCode),
+			Blocked:    isBlockedStatus(resp.StatusCode),
+			Path:       path,
+		}
 	}
 	return Result{OK: true, StatusCode: resp.StatusCode, Latency: latency}
 }

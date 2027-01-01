@@ -21,6 +21,20 @@ export interface WhatsNewEntry {
 // notice, not refactorings or internal hardening.
 export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
   {
+    id: "2027-01-uptime-blocked",
+    date: "2027-01-01",
+    content: {
+      en: {
+        title: "Blocked checks are no longer outages",
+        text: "When a firewall or rate limit answers Shopmon's check with 401, 403 or 429, the shop no longer counts as down. After three such answers in a row, the environment's Needs attention list shows a yellow check that says which user agent to allow, and the Uptime page under Health shows the checks as blocked.",
+      },
+      de: {
+        title: "Blockierte Prüfungen sind kein Ausfall mehr",
+        text: "Wenn eine Firewall oder ein Rate-Limit die Prüfung von Shopmon mit 401, 403 oder 429 beantwortet, gilt der Shop nicht mehr als ausgefallen. Nach drei solchen Antworten in Folge zeigt die Liste „Handlungsbedarf“ der Umgebung einen gelben Check, welchen User-Agent Sie freigeben müssen, und die Uptime-Seite unter Zustand zeigt die Prüfungen als blockiert.",
+      },
+    },
+  },
+  {
     id: "2027-01-uptime-settings",
     date: "2027-01-01",
     content: {

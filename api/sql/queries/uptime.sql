@@ -40,23 +40,49 @@ LEFT JOIN deployment d ON d.id = e.active_deployment_id
 WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
 RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end;
 
--- name: RecordUptimeCheck :exec
+-- name: RecordUptimeCheck :one
 -- Stores one check result. next_check_at only moves when a recheck is wanted
--- sooner than the claimed schedule. The first check also marks when history
--- starts, in the same transaction as its rollup, unless the claim already
--- marked it.
+-- sooner than the claimed schedule. Returns how many checks in a row were
+-- blocked, this one included. Only a response that got through ends the
+-- streak; a timeout says nothing about the block, so during a streak it
+-- keeps the refusal as the last reason, unless the shop is down: then the
+-- real failure is the reason. While down, a refused check keeps
+-- the outage's last failure: it is not evidence of the outage. If the last
+-- stored check was a success (one of the two needed to recover), the open
+-- incident's failure is used instead. The first check also marks when
+-- history starts, in the same transaction as its rollup, unless the claim
+-- already marked it.
 UPDATE environment_uptime
 SET status = sqlc.arg(status),
     history_since = COALESCE(history_since, sqlc.arg(checked_at)::timestamp),
+    consecutive_blocked = CASE
+      WHEN sqlc.arg(blocked)::boolean THEN consecutive_blocked + 1
+      WHEN sqlc.arg(answered)::boolean THEN 0
+      ELSE consecutive_blocked
+    END,
     consecutive_failures = sqlc.arg(consecutive_failures),
     consecutive_successes = sqlc.arg(consecutive_successes),
     last_checked_at = sqlc.arg(checked_at)::timestamp,
-    last_status_code = sqlc.narg(last_status_code),
+    last_status_code = CASE
+      WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' AND last_error IS NOT NULL THEN last_status_code
+      WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN (
+        SELECT i.status_code FROM environment_uptime_incident i
+        WHERE i.environment_id = sqlc.arg(environment_id) AND i.resolved_at IS NULL)
+      WHEN NOT sqlc.arg(answered)::boolean AND consecutive_blocked > 0 AND sqlc.arg(status) <> 'down' THEN last_status_code
+      ELSE sqlc.narg(last_status_code)
+    END,
     last_latency_ms = sqlc.narg(last_latency_ms),
-    last_error = sqlc.narg(last_error),
+    last_error = CASE
+      WHEN sqlc.arg(blocked)::boolean AND sqlc.arg(status) = 'down' THEN COALESCE(last_error, (
+        SELECT i.error FROM environment_uptime_incident i
+        WHERE i.environment_id = sqlc.arg(environment_id) AND i.resolved_at IS NULL))
+      WHEN NOT sqlc.arg(answered)::boolean AND consecutive_blocked > 0 AND sqlc.arg(status) <> 'down' THEN last_error
+      ELSE sqlc.narg(last_error)
+    END,
     status_changed_at = CASE WHEN status <> sqlc.arg(status) THEN sqlc.arg(checked_at)::timestamp ELSE status_changed_at END,
     next_check_at = LEAST(next_check_at, COALESCE(sqlc.narg(next_check_at)::timestamp, next_check_at))
-WHERE environment_id = sqlc.arg(environment_id);
+WHERE environment_id = sqlc.arg(environment_id)
+RETURNING consecutive_blocked;
 
 -- name: OpenUptimeIncident :many
 -- Returns the new incident's id (none when one was already open).
@@ -71,6 +97,17 @@ UPDATE environment_uptime_incident
 SET resolved_at = sqlc.arg(resolved_at)::timestamp
 WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL
 RETURNING started_at;
+
+-- name: CloseRefusalOpenedUptimeIncident :many
+-- Closes the open incident when a refusal (401, 403 or 429) opened it, at
+-- the given time: the last check before refusals stopped counting. Such an
+-- incident never closes on its own any more. Downtime up to that point stays
+-- in the history, because some of it may be real. Returns the closed id.
+UPDATE environment_uptime_incident
+SET resolved_at = GREATEST(started_at, sqlc.arg(resolved_at)::timestamp)
+WHERE environment_id = sqlc.arg(environment_id) AND resolved_at IS NULL
+  AND status_code IN (401, 403, 429)
+RETURNING id;
 
 -- name: ListUptimeIncidentsForAlerts :many
 -- Incidents whose alert may still be owed: open ones that started after
@@ -99,6 +136,36 @@ RETURNING check_id;
 DELETE FROM environment_check
 WHERE environment_id = $1 AND check_id = 'uptime.down'
 RETURNING check_id;
+
+-- name: InsertUptimeBlockedCheck :many
+-- Adds the yellow check while a firewall or bot protection refuses the
+-- checks. An existing check gets the latest reason and user agent. Returns
+-- inserted = true only when the check was missing, so a refreshed message
+-- is not a new warning.
+INSERT INTO environment_check (environment_id, check_id, level, message, message_key, params, source)
+VALUES (sqlc.arg(environment_id), 'uptime.blocked', 'yellow', 'The shop refuses Shopmon''s uptime checks.', 'check.uptime.blocked', sqlc.arg(params), 'Uptime')
+ON CONFLICT (environment_id, check_id) DO UPDATE SET params = EXCLUDED.params
+WHERE environment_check.params IS DISTINCT FROM EXCLUDED.params
+RETURNING check_id, (xmax = 0)::boolean AS inserted;
+
+-- name: DeleteUptimeBlockedCheck :many
+DELETE FROM environment_check
+WHERE environment_id = $1 AND check_id = 'uptime.blocked'
+RETURNING check_id;
+
+-- name: ResetUptimeBlockedStreak :exec
+-- Forgets the refusal streak when the blocked check is dropped with the loop
+-- off, so a resumed loop does not report blocked without the warning. The
+-- scrape holds the environment lock while the uptime writer locks the uptime
+-- row first, so a row that is locked is skipped instead of waited on: a
+-- worker that still records checks keeps its streak current anyway.
+UPDATE environment_uptime u SET consecutive_blocked = 0
+FROM (
+  SELECT b.environment_id FROM environment_uptime b
+  WHERE b.environment_id = sqlc.arg(environment_id) AND b.consecutive_blocked <> 0
+  FOR UPDATE SKIP LOCKED
+) locked
+WHERE u.environment_id = locked.environment_id;
 
 -- name: GetEnvironmentStatusInputs :one
 -- What a status recount needs: the current status and the ignored check IDs.

@@ -40,6 +40,14 @@ func TestHTTPProber(t *testing.T) {
 	assert.False(t, res.OK)
 	assert.Equal(t, 503, res.StatusCode)
 	assert.Equal(t, "HTTP 503", res.Err)
+	assert.False(t, res.Blocked, "a 503 is an outage, not a block")
+
+	for _, code := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests} {
+		status = code
+		res = p.Probe(context.Background(), srv.URL)
+		assert.False(t, res.OK)
+		assert.True(t, res.Blocked, code)
+	}
 }
 
 func TestHTTPProberTimeout(t *testing.T) {
@@ -106,4 +114,24 @@ func TestPublicReasonDropsUnknownText(t *testing.T) {
 	assert.Equal(t, "HTTP 503", PublicReason("HTTP 503"))
 	// Stored by the phase-one prober before errors were cleaned.
 	assert.Equal(t, ReasonRequestFailed, PublicReason(`Get "https://shop.example/?token=secret": EOF`))
+}
+
+func TestHealthCheckRequestPathKeepsTheBasePath(t *testing.T) {
+	assert.Equal(t, "/api/_info/health-check", HealthCheckRequestPath("https://shop.example"))
+	assert.Equal(t, "/store/api/_info/health-check", HealthCheckRequestPath("https://shop.example/store/"))
+}
+
+func TestHTTPProberReportsThePathAfterRedirects(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == HealthCheckPath {
+			http.Redirect(w, r, "/shop%20api/health", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	p := NewHTTPProber(srv.Client(), time.Second)
+	res := p.Probe(context.Background(), srv.URL)
+	assert.True(t, res.Blocked)
+	assert.Equal(t, "/shop%20api/health", res.Path)
 }

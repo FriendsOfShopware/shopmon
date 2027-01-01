@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -57,12 +58,33 @@ func (h *Service) decideStatus(ctx context.Context, q *queries.Queries, environm
 			return fmt.Errorf("read uptime checks: %w", err)
 		}
 		res.checks = append(res.checks, carryOverChecks(rows, res.checks, []checker.UnavailableSource{checker.UptimeChecks})...)
-	} else if _, err := q.DeleteUptimeDownCheck(ctx, environmentID); err != nil {
-		// With the loop off nothing else would ever remove it.
-		return fmt.Errorf("remove uptime check: %w", err)
+	}
+	removedUptime := false
+	if !h.cfg.UptimeEnabled {
+		// With the loop off nothing else would ever remove them.
+		down, err := q.DeleteUptimeDownCheck(ctx, environmentID)
+		if err != nil {
+			return fmt.Errorf("remove uptime check: %w", err)
+		}
+		blocked, err := q.DeleteUptimeBlockedCheck(ctx, environmentID)
+		if err != nil {
+			return fmt.Errorf("remove uptime blocked check: %w", err)
+		}
+		if err := q.ResetUptimeBlockedStreak(ctx, environmentID); err != nil {
+			return fmt.Errorf("reset uptime blocked streak: %w", err)
+		}
+		removedUptime = len(down)+len(blocked) > 0
 	}
 	res.status = string(checker.AggregateStatus(res.checks, res.decision.ignores))
 	res.transition = statusTransitionFor(locked.Status, res.decision.oldChecks, res.checks, res.status)
+	// Switching the loop off is not a recovery: unless the other checks
+	// got better than they were, the timeline records the change but nobody
+	// is notified. They may also have got worse at the same time (red from
+	// an outage to yellow from a new warning), which is no recovery either.
+	if removedUptime && res.transition != nil && !res.transition.degraded &&
+		statusWeight[res.status] >= statusWeight[statusWithoutUptime(res.decision.oldChecks, res.decision.ignores)] {
+		res.transition.silent = true
+	}
 	res.decision.transition = res.transition
 	return nil
 }
@@ -83,4 +105,17 @@ func (h *Service) markAIBotsChecked(ctx context.Context, environmentID int32) {
 	}); err != nil {
 		slog.WarnContext(ctx, "failed to record AI bot check", "environmentId", environmentID, "error", err)
 	}
+}
+
+// statusWithoutUptime is the status the stored checks give without the
+// uptime loop's checks.
+func statusWithoutUptime(rows []queries.EnvironmentCheck, ignores []string) string {
+	checks := make([]checker.Check, 0, len(rows))
+	for _, row := range rows {
+		if strings.HasPrefix(row.CheckID, "uptime.") {
+			continue
+		}
+		checks = append(checks, checker.Check{ID: row.CheckID, Level: checker.Status(row.Level)})
+	}
+	return string(checker.AggregateStatus(checks, ignores))
 }
