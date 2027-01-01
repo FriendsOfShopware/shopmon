@@ -34,3 +34,8 @@ CREATE TABLE "environment_uptime_daily" (
 
 CREATE INDEX "idx_environment_uptime_hourly_hour" ON "environment_uptime_hourly" ("hour");
 CREATE INDEX "idx_environment_uptime_daily_day" ON "environment_uptime_daily" ("day");
+
+-- When history collection started for the environment: before it an
+-- outage's time counts as observed, after it only hours with a conclusive
+-- check do. Existing monitors start now; new ones when they are created.
+ALTER TABLE "environment_uptime" ADD COLUMN "history_since" timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'utc');

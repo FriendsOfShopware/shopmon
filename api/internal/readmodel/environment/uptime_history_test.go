@@ -24,7 +24,7 @@ func TestUptimeHistoryCountsDowntimeFromIncidents(t *testing.T) {
 	yesterday := now.AddDate(0, 0, -1)
 	resolved := time.Date(2027, 1, 9, 1, 0, 0, 0, time.UTC)
 
-	h := buildUptimeHistory(now, now,
+	h := buildUptimeHistory(now, now, now,
 		[]queries.ListUptimeDailyRow{day(yesterday, 280, 8, 0, 24), day(now, 140, 0, 0, 13)},
 		nil,
 		[]queries.ListUptimeIncidentsRow{{
@@ -57,7 +57,7 @@ func TestUptimeHistoryCountsDowntimeFromIncidents(t *testing.T) {
 
 func TestUptimeHistoryRunsOpenIncidentsUntilNow(t *testing.T) {
 	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
-	h := buildUptimeHistory(now, now,
+	h := buildUptimeHistory(now, now, now,
 		[]queries.ListUptimeDailyRow{day(now, 100, 20, 0, 12)},
 		nil,
 		[]queries.ListUptimeIncidentsRow{{ID: 4, StartedAt: ts(now.Add(-30 * time.Minute))}},
@@ -68,7 +68,7 @@ func TestUptimeHistoryRunsOpenIncidentsUntilNow(t *testing.T) {
 }
 
 func TestUptimeHistoryWithoutChecksHasNoAvailability(t *testing.T) {
-	h := buildUptimeHistory(time.Now(), time.Now(), nil, nil, nil)
+	h := buildUptimeHistory(time.Now(), time.Now(), time.Now(), nil, nil, nil)
 	assert.Nil(t, h.Availability30d)
 	assert.Nil(t, h.Availability90d)
 	assert.Empty(t, h.Incidents)
@@ -78,7 +78,7 @@ func TestUptimeHistoryWithoutChecksHasNoAvailability(t *testing.T) {
 func TestUptimeHistoryAveragesLatencyPerHour(t *testing.T) {
 	now := time.Date(2027, 1, 10, 12, 30, 0, 0, time.UTC)
 	hour := time.Date(2027, 1, 10, 11, 0, 0, 0, time.UTC)
-	h := buildUptimeHistory(now, now, nil, []queries.ListUptimeHourlyRow{
+	h := buildUptimeHistory(now, now, now, nil, []queries.ListUptimeHourlyRow{
 		{Hour: ts(hour), ChecksOk: 3, ChecksFailed: 1, ChecksSkipped: 2, ChecksAnswered: 3, LatencySumMs: 600, LatencyMaxMs: 400},
 		{Hour: ts(hour.Add(time.Hour)), ChecksFailed: 2},
 	}, nil)
@@ -98,7 +98,7 @@ func TestUptimeHistoryCountsOnlyMonitoredHours(t *testing.T) {
 	// Monitoring began at 23:00 and the shop was down for half that hour.
 	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
 	first := time.Date(2027, 1, 9, 23, 0, 0, 0, time.UTC)
-	h := buildUptimeHistory(now, now,
+	h := buildUptimeHistory(now, now, now,
 		[]queries.ListUptimeDailyRow{day(first, 4, 3, 23, 1)},
 		nil,
 		[]queries.ListUptimeIncidentsRow{{ID: 1, StartedAt: ts(first), ResolvedAt: ts(first.Add(30 * time.Minute))}},
@@ -114,7 +114,7 @@ func TestUptimeHistoryListsNewestIncidentsButCountsAll(t *testing.T) {
 		start := now.Add(-time.Duration(i+1) * 5 * time.Minute)
 		rows = append(rows, queries.ListUptimeIncidentsRow{ID: int32(i + 1), StartedAt: ts(start), ResolvedAt: ts(start.Add(time.Minute))})
 	}
-	h := buildUptimeHistory(now, now, []queries.ListUptimeDailyRow{day(now, 100, 100, 0, 12)}, nil, rows)
+	h := buildUptimeHistory(now, now, now, []queries.ListUptimeDailyRow{day(now, 100, 100, 0, 12)}, nil, rows)
 	assert.Len(t, h.Incidents, uptimeIncidentsMax)
 	assert.Equal(t, uptimeIncidentsMax+1, h.IncidentCount)
 	assert.Equal(t, (uptimeIncidentsMax+1)*60, h.Days[89].DowntimeSeconds, "the oldest outage still counts as downtime")
@@ -124,7 +124,7 @@ func TestUptimeHistoryHidesRawErrors(t *testing.T) {
 	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
 	raw := `Get "https://user:secret@shop.example/api": dial tcp: connection refused`
 	known := "timeout"
-	h := buildUptimeHistory(now, now, nil, nil, []queries.ListUptimeIncidentsRow{
+	h := buildUptimeHistory(now, now, now, nil, nil, []queries.ListUptimeIncidentsRow{
 		{ID: 1, StartedAt: ts(now.Add(-time.Hour)), Error: &raw},
 		{ID: 2, StartedAt: ts(now.Add(-2 * time.Hour)), Error: &known},
 	})
@@ -138,7 +138,7 @@ func TestUptimeHistoryKeepsHealthyHoursNextToAnOlderOutage(t *testing.T) {
 	// An outage from before the rollups existed covers 00:00-08:00, then
 	// eight checked, healthy hours follow.
 	now := time.Date(2027, 1, 10, 16, 0, 0, 0, time.UTC)
-	h := buildUptimeHistory(now, now,
+	h := buildUptimeHistory(now, now, now,
 		[]queries.ListUptimeDailyRow{day(now, 96, 0, 8, 8)},
 		nil,
 		[]queries.ListUptimeIncidentsRow{{ID: 1, StartedAt: ts(startOfDay(now)), ResolvedAt: ts(startOfDay(now).Add(8 * time.Hour))}},
@@ -150,7 +150,7 @@ func TestUptimeHistoryKeepsHealthyHoursNextToAnOlderOutage(t *testing.T) {
 func TestUptimeHistoryEndsOpenOutagesAtTheLastCheck(t *testing.T) {
 	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
 	lastCheck := now.Add(-time.Hour)
-	h := buildUptimeHistory(now, lastCheck, nil, nil,
+	h := buildUptimeHistory(now, lastCheck, now, nil, nil,
 		[]queries.ListUptimeIncidentsRow{{ID: 1, StartedAt: ts(now.Add(-2 * time.Hour))}},
 	)
 	assert.Equal(t, 3600, h.Incidents[0].DurationSeconds)
@@ -163,7 +163,7 @@ func TestUptimeHistoryDoesNotCountPausedTimeAsUptime(t *testing.T) {
 	// five minutes were observed, and all of them were down.
 	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
 	lastCheck := time.Date(2027, 1, 10, 10, 5, 0, 0, time.UTC)
-	h := buildUptimeHistory(now, lastCheck,
+	h := buildUptimeHistory(now, lastCheck, now,
 		[]queries.ListUptimeDailyRow{{Day: pgtype.Date{Time: startOfDay(now), Valid: true}, ChecksFailed: 2, MonitoredHoursMask: 1 << 10}},
 		nil,
 		[]queries.ListUptimeIncidentsRow{{ID: 1, StartedAt: ts(time.Date(2027, 1, 10, 10, 0, 0, 0, time.UTC))}},
@@ -180,7 +180,7 @@ func TestUptimeHistoryDoesNotCountAPauseInsideAnOutageAsDowntime(t *testing.T) {
 	// ran again (still down) 14:00-16:00: only the four checked hours count.
 	now := time.Date(2027, 1, 10, 16, 0, 0, 0, time.UTC)
 	mask := int32(1<<8 | 1<<9 | 1<<14 | 1<<15)
-	h := buildUptimeHistory(now, now,
+	h := buildUptimeHistory(now, now, startOfDay(now).AddDate(0, 0, -1),
 		[]queries.ListUptimeDailyRow{
 			day(now.AddDate(0, 0, -1), 288, 0, 0, 24),
 			{Day: pgtype.Date{Time: startOfDay(now), Valid: true}, ChecksOk: 96, ChecksFailed: 48, MonitoredHoursMask: mask | 0xff},
@@ -193,4 +193,17 @@ func TestUptimeHistoryDoesNotCountAPauseInsideAnOutageAsDowntime(t *testing.T) {
 	require.NotNil(t, today.Availability)
 	// Watched: 00:00-10:00 and 14:00-16:00 = 12 hours, 4 of them down.
 	assert.InDelta(t, 8.0/12, *today.Availability, 1e-9)
+}
+
+func TestUptimeHistoryKeepsAnOutageFromBeforeHistoryWithOnlySkippedChecksSince(t *testing.T) {
+	// Down 06:00-08:00 before the upgrade at 09:00; the only check since was
+	// skipped, so today's row has no checked hour. The outage still counts.
+	now := time.Date(2027, 1, 10, 9, 30, 0, 0, time.UTC)
+	since := time.Date(2027, 1, 10, 9, 0, 0, 0, time.UTC)
+	h := buildUptimeHistory(now, now, since,
+		[]queries.ListUptimeDailyRow{{Day: pgtype.Date{Time: startOfDay(now), Valid: true}}},
+		nil,
+		[]queries.ListUptimeIncidentsRow{{ID: 1, StartedAt: ts(since.Add(-3 * time.Hour)), ResolvedAt: ts(since.Add(-time.Hour))}},
+	)
+	assert.Equal(t, 2*3600, h.Days[89].DowntimeSeconds)
 }
