@@ -528,44 +528,67 @@ func TestRecordMarksWhenHistoryStarts(t *testing.T) {
 	assert.True(t, state.HistorySince.Time.Equal(now), "the first check, even a skipped one, and never moved later")
 }
 
-func TestRecordStartsHistoryAtTheLastCheckWhenTheWorkerWasPaused(t *testing.T) {
-	repo, pool, ids := setup(t, 1)
-	ctx := context.Background()
-	env := ids[0]
-	q := queries.New(pool)
-	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
-	// The old worker checked last on Friday and wrote no history; the new one
-	// starts on Monday.
-	friday := now.Add(-72 * time.Hour)
-	_, err := pool.Exec(ctx, `UPDATE environment_uptime SET last_checked_at = $2 WHERE environment_id = $1`, env, friday)
+// seedLegacyCheck stands in for the old worker, which checked without
+// writing history.
+func seedLegacyCheck(t *testing.T, pool *pgxpool.Pool, env int32, checkedAt, dueAt time.Time) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(),
+		`UPDATE environment_uptime SET last_checked_at = $2, next_check_at = $3 WHERE environment_id = $1`, env, checkedAt, dueAt)
 	require.NoError(t, err)
+}
 
-	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
-		EnvironmentID: env, CheckedAt: now, DueAt: friday.Add(5 * time.Minute),
-		State: uptime.State{Status: uptime.StatusUp}, Result: uptime.Result{StatusCode: 200},
-	}))
-	state, err := q.GetEnvironmentUptime(ctx, env)
+func claimAndRecord(t *testing.T, repo *Repository, env int32, at time.Time, doRecord bool) {
+	t.Helper()
+	ctx := context.Background()
+	mons, err := repo.ClaimDue(ctx, at, 5*time.Minute, 10)
+	require.NoError(t, err)
+	require.Len(t, mons, 1)
+	if doRecord {
+		require.NoError(t, record(repo, ctx, uptime.CheckRecord{
+			EnvironmentID: env, CheckedAt: at,
+			State: uptime.State{Status: uptime.StatusUp}, Result: uptime.Result{StatusCode: 200},
+		}))
+	}
+}
+
+func historySince(t *testing.T, pool *pgxpool.Pool, env int32) time.Time {
+	t.Helper()
+	state, err := queries.New(pool).GetEnvironmentUptime(context.Background(), env)
 	require.NoError(t, err)
 	require.True(t, state.HistorySince.Valid)
-	assert.True(t, state.HistorySince.Time.Equal(friday), "the weekend without checks is not counted as before history")
+	return state.HistorySince.Time
+}
+
+func TestClaimStartsHistoryAtTheLastCheckWhenTheWorkerWasPaused(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(context.Background(), now, 0))
+	friday := now.Add(-72 * time.Hour)
+	seedLegacyCheck(t, pool, env, friday, friday.Add(5*time.Minute))
+
+	claimAndRecord(t, repo, env, now, true)
+	assert.True(t, historySince(t, pool, env).Equal(friday), "the weekend without checks is not counted as before history")
+}
+
+func TestClaimKeepsThePauseWhenTheFirstCheckIsNeverRecorded(t *testing.T) {
+	repo, pool, ids := setup(t, 1)
+	env := ids[0]
+	require.NoError(t, repo.EnsureMonitors(context.Background(), now, 0))
+	friday := now.Add(-72 * time.Hour)
+	seedLegacyCheck(t, pool, env, friday, friday.Add(5*time.Minute))
+
+	claimAndRecord(t, repo, env, now, false) // the worker crashed before recording
+	claimAndRecord(t, repo, env, now.Add(10*time.Minute), true)
+	assert.True(t, historySince(t, pool, env).Equal(friday))
 }
 
 func TestRecordStartsHistoryNowWhenTheOldIntervalWasSlow(t *testing.T) {
 	repo, pool, ids := setup(t, 1)
-	ctx := context.Background()
 	env := ids[0]
-	q := queries.New(pool)
-	require.NoError(t, repo.EnsureMonitors(ctx, now, 0))
+	require.NoError(t, repo.EnsureMonitors(context.Background(), now, 0))
 	// The old worker ran every hour; this check is on time.
-	_, err := pool.Exec(ctx, `UPDATE environment_uptime SET last_checked_at = $2 WHERE environment_id = $1`, env, now.Add(-time.Hour))
-	require.NoError(t, err)
+	seedLegacyCheck(t, pool, env, now.Add(-time.Hour), now)
 
-	require.NoError(t, record(repo, ctx, uptime.CheckRecord{
-		EnvironmentID: env, CheckedAt: now, DueAt: now,
-		State: uptime.State{Status: uptime.StatusUp}, Result: uptime.Result{StatusCode: 200},
-	}))
-	state, err := q.GetEnvironmentUptime(ctx, env)
-	require.NoError(t, err)
-	require.True(t, state.HistorySince.Valid)
-	assert.True(t, state.HistorySince.Time.Equal(now), "an on-time check is not a pause")
+	claimAndRecord(t, repo, env, now, true)
+	assert.True(t, historySince(t, pool, env).Equal(now), "an on-time check is not a pause")
 }

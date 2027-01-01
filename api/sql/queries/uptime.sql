@@ -14,7 +14,12 @@ SELECT min(next_check_at)::timestamp AS oldest FROM environment_uptime;
 -- name: ClaimDueUptimeMonitors :many
 -- Claims due monitors and moves their next check one interval ahead in the
 -- same statement. SKIP LOCKED lets any number of workers claim side by side
--- without probing the same environment twice.
+-- without probing the same environment twice. A monitor without history
+-- whose check is overdue by more than stale_before (the worker was paused over
+-- the upgrade) gets history starting at its last check, so the pause counts as
+-- not monitored instead of as time from before history existed. This happens
+-- in the claim, so a claimed check that never gets recorded does not hide the
+-- pause; a check on time at a slow old interval is not a pause.
 WITH due AS (
   SELECT u.environment_id, u.next_check_at AS due_at
   FROM environment_uptime u
@@ -24,27 +29,25 @@ WITH due AS (
   FOR UPDATE SKIP LOCKED
 )
 UPDATE environment_uptime u
-SET next_check_at = sqlc.arg(now)::timestamp + make_interval(secs => sqlc.arg(interval_seconds)::double precision)
+SET next_check_at = sqlc.arg(now)::timestamp + make_interval(secs => sqlc.arg(interval_seconds)::double precision),
+    history_since = CASE
+      WHEN u.history_since IS NULL AND due.due_at < sqlc.arg(stale_before)::timestamp
+        THEN COALESCE(u.last_checked_at, due.due_at)
+      ELSE u.history_since
+    END
 FROM due, environment e
 LEFT JOIN deployment d ON d.id = e.active_deployment_id
 WHERE u.environment_id = due.environment_id AND e.id = u.environment_id
-RETURNING u.environment_id, due.due_at::timestamp AS due_at, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end;
+RETURNING u.environment_id, e.url, u.status, u.consecutive_failures, u.consecutive_successes, d.end_date AS last_deployment_end;
 
 -- name: RecordUptimeCheck :exec
 -- Stores one check result. next_check_at only moves when a recheck is wanted
 -- sooner than the claimed schedule. The first check also marks when history
--- starts, in the same transaction as its rollup. When this check was due
--- before stale_before (the worker was paused over the upgrade), history starts
--- at the check before it, so the pause counts as not monitored instead of as
--- time from before history existed. A check on time at a slow old interval
--- is not a pause.
+-- starts, in the same transaction as its rollup, unless the claim already
+-- marked it.
 UPDATE environment_uptime
 SET status = sqlc.arg(status),
-    history_since = COALESCE(history_since, CASE
-      WHEN sqlc.arg(due_at)::timestamp < sqlc.arg(stale_before)::timestamp
-        THEN COALESCE(last_checked_at, sqlc.arg(checked_at)::timestamp)
-      ELSE sqlc.arg(checked_at)::timestamp
-    END),
+    history_since = COALESCE(history_since, sqlc.arg(checked_at)::timestamp),
     consecutive_failures = sqlc.arg(consecutive_failures),
     consecutive_successes = sqlc.arg(consecutive_successes),
     last_checked_at = sqlc.arg(checked_at)::timestamp,
