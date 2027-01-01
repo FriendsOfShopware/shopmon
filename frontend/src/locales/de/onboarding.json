@@ -1,0 +1,120 @@
+{
+  "onboarding": {
+    "title": "Shopmon einrichten",
+    "subtitle": "Vier kurze Schritte, etwa fünf Minuten. Sie können jederzeit aufhören und später weitermachen.",
+    "later": "Später erledigen",
+    "progress": "Fortschritt der Einrichtung",
+    "failed": "Das hat nicht geklappt. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+    "steps": {
+      "organization": "Organisation",
+      "shop": "Shop verbinden",
+      "check": "Erste Prüfung",
+      "alerts": "Meldungen"
+    },
+    "organization": {
+      "title": "Organisation anlegen",
+      "intro": "Eine Organisation enthält Ihre Shops und die Personen, die sich darum kümmern. Die meisten nehmen ihren Firmennamen.",
+      "name": "Name der Organisation",
+      "placeholder": "Meine Firma",
+      "submit": "Organisation anlegen",
+      "joinTitle": "Ist Ihr Team schon hier?",
+      "joinText": "Lassen Sie sich stattdessen einladen. Der Link in der E-Mail fügt Sie der Organisation hinzu.",
+      "asideTitle": "So ist Shopmon aufgebaut",
+      "exampleShop": "Mein Shop",
+      "asideOrganization": "Alle in der Organisation sehen dieselben Shops.",
+      "asideShop": "Ein Shop ist ein Projekt, zum Beispiel eine Marke oder ein Kunde.",
+      "asideEnvironment": "Eine Umgebung ist eine Installation dieses Shops, etwa Produktion oder Staging. Jede wird einzeln geprüft."
+    },
+    "shop": {
+      "title": "Ersten Shop verbinden",
+      "intro": "Die Erweiterung FroshTools legt den Zugang für Shopmon an, Sie müssen also keine Berechtigungen einstellen. Sie brauchen Zugriff auf die Shopware-Administration.",
+      "introManual": "Ohne FroshTools legen Sie den Zugang selbst an. Sie brauchen Zugriff auf die Shopware-Administration.",
+      "installTitle": "FroshTools im Shop installieren",
+      "installText": "Laden Sie {link} aus dem Shopware Store und aktivieren Sie die Erweiterung. Sie ist kostenlos. Für Shops vor Shopware 6.6 nehmen Sie stattdessen {older}.",
+      "createTitle": "Einrichtungscode erzeugen",
+      "createText": "Öffnen Sie in Ihrer Administration Frosh Tools und dort den Tab Shopmon, und legen Sie die Integration an. Kopieren Sie den Code sofort, denn er wird nur einmal angezeigt.",
+      "pasteTitle": "Einrichtungscode hier einfügen",
+      "codeInvalid": "Das ist kein vollständiger Einrichtungscode. Kopieren Sie ihn erneut aus dem Tab Shopmon.",
+      "codeFound": "Code für {url}",
+      "permissions": "diesen Berechtigungen",
+      "manualText": "Legen Sie in Ihrer Administration unter Einstellungen → System → Integrationen eine Integration an, geben Sie ihr eine Rolle mit {permissions} und tragen Sie die Zugangsschlüssel hier ein.",
+      "url": "Shop-URL",
+      "clientId": "Zugangs-ID",
+      "clientSecret": "Sicherheitsschlüssel",
+      "name": "Name des Shops",
+      "nameHint": "So erscheint der Shop in Shopmon.",
+      "environmentHint": "Um welche Installation es geht. Staging können Sie später ergänzen.",
+      "failedTitle": "Shopmon konnte sich nicht verbinden",
+      "failedHint": "Es wurde nichts gespeichert. Korrigieren Sie die Angaben und versuchen Sie es erneut.",
+      "connecting": "Wird verbunden…",
+      "submit": "Shop verbinden",
+      "useKeys": "Stattdessen Zugangsschlüssel eingeben",
+      "useCode": "Stattdessen Einrichtungscode verwenden",
+      "asideTitle": "Was Shopmon in Ihrem Shop darf",
+      "reads": "Liest Versionen, Erweiterungen, geplante Aufgaben, die Warteschlange, Logs und Administratorkonten.",
+      "acts": "Leert den Cache oder startet eine geplante Aufgabe neu, nur wenn Sie darauf klicken.",
+      "never": "Liest keine Bestellungen oder Kundendaten aus.",
+      "encrypted": "Der Sicherheitsschlüssel wird verschlüsselt gespeichert."
+    },
+    "check": {
+      "title": "Ihr Shop wird zum ersten Mal geprüft",
+      "intro": "Die Verbindung steht. Shopmon sieht sich jetzt Folgendes an:",
+      "areas": {
+        "security": "Shopware-Version und bekannte Sicherheitslücken",
+        "extensions": "Installierte Erweiterungen und ihre Updates",
+        "tasks": "Geplante Aufgaben und die Warteschlange",
+        "configuration": "Konfiguration von Server und Shop"
+      },
+      "running": "Das dauert meist weniger als eine Minute.",
+      "slow": "Das dauert länger als üblich. Sie können weitermachen, das Ergebnis steht dann in Ihrem Dashboard.",
+      "failedTitle": "Die erste Prüfung wurde nicht fertig",
+      "retry": "Erneut versuchen",
+      "editConnection": "Verbindung bearbeiten",
+      "foundTitle": "Ihr Shop hat {count} offenen Punkt | Ihr Shop hat {count} offene Punkte",
+      "foundIntro": "Das ist bei der ersten Prüfung normal. Sie müssen nichts sofort beheben und finden diese Liste auf der Seite des Shops wieder.",
+      "healthyTitle": "Ihr Shop sieht gut aus",
+      "healthyIntro": "Shopmon hat keine Probleme gefunden und prüft ab jetzt regelmäßig.",
+      "shopware": "Shopware",
+      "extensions": "Erweiterungen",
+      "passed": "Bestandene Prüfungen",
+      "more": "und {count} weiterer auf der Seite des Shops | und {count} weitere auf der Seite des Shops",
+      "next": "Weiter",
+      "nextWithoutWaiting": "Weiter, ohne zu warten",
+      "asideTitle": "Was die Farben bedeuten",
+      "legend": {
+        "green": "Grün: Alles in Ordnung.",
+        "yellow": "Gelb: Bald ansehen, der Shop läuft weiter.",
+        "red": "Rot: Jetzt handeln, zum Beispiel bei einer Sicherheitslücke oder einem Ausfall."
+      },
+      "ignore": "Ein Punkt trifft bei Ihnen nicht zu? Ignorieren Sie ihn unter Prüfungen, dann zählt er nicht mehr.",
+      "schedule": "Shopmon wiederholt diese Prüfung jede Stunde."
+    },
+    "alerts": {
+      "title": "Probleme zuerst erfahren",
+      "intro": "Shopmon benachrichtigt nur Personen, die einen Shop beobachten. Schalten Sie Meldungen ein, dann erfahren Sie zum Beispiel:",
+      "on": "Meldungen sind an. Sie gehen an {email} und an die Glocke oben.",
+      "turnOn": "Meldungen einschalten",
+      "finish": "Meinen Shop öffnen",
+      "finishWithout": "Ohne Meldungen abschließen",
+      "nextTitle": "Wenn Sie Zeit haben",
+      "more": {
+        "team": {
+          "title": "Team und Webhooks",
+          "text": "Laden Sie Kollegen ein oder senden Sie Meldungen an einen Team-Kanal."
+        },
+        "speed": {
+          "title": "Ladezeit",
+          "text": "Messen Sie Ihre wichtigsten Seiten jeden Tag."
+        },
+        "deployments": {
+          "title": "Deployments",
+          "text": "Sehen Sie, welches Release etwas verändert hat."
+        }
+      },
+      "asideTitle": "So funktionieren Meldungen",
+      "asideChannels": "In den Einstellungen legen Sie fest, was per E-Mail kommt und was nur in Shopmon erscheint.",
+      "asideWatch": "Jede Person entscheidet selbst, welche Shops sie beobachtet. Die Einstellung steht im Menü auf der Seite des Shops.",
+      "asideUptime": "Shopmon prüft alle paar Minuten, ob der Shop antwortet."
+    }
+  }
+}

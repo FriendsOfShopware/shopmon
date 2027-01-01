@@ -648,7 +648,27 @@
     "statusHistoryEmpty": "Keine Warnungen oder Fehler in den letzten 30 Tagen.",
     "day": "Tag",
     "loadFailed": "Die Dashboard-Daten konnten nicht geladen werden.",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "setup": {
+      "title": "Verbinden Sie Ihren ersten Shop",
+      "text": "Shopmon beobachtet Ihre Shopware-Shops und sagt Ihnen, worum Sie sich kümmern sollten. Los geht es mit einem Shop.",
+      "connect": {
+        "title": "Verbinden",
+        "text": "Installieren Sie FroshTools im Shop und fügen Sie hier einen Code ein."
+      },
+      "check": {
+        "title": "Ergebnis ansehen",
+        "text": "Die erste Prüfung umfasst Sicherheit, Erweiterungen, Aufgaben und Konfiguration."
+      },
+      "alerts": {
+        "title": "Meldungen erhalten",
+        "text": "Erfahren Sie per E-Mail von Ausfällen und neuen Problemen."
+      },
+      "start": "Einrichtung starten",
+      "unfinished": "{name} ist verbunden. Schalten Sie Meldungen ein, um von Problemen zu erfahren.",
+      "continue": "Einrichtung fortsetzen",
+      "dismiss": "Nicht jetzt"
+    }
   },
   "settings": {
     "emailConfirmationFailed": "Ihre E-Mail-Adresse wurde aktualisiert und Sie wurden abgemeldet. Die Bestätigungs-E-Mail konnte nicht gesendet werden. Versuchen Sie es auf der Anmeldeseite über „Bestätigungs-E-Mail erneut senden“ erneut.",
@@ -1284,17 +1304,6 @@
   },
   "orgSwitcher": {
     "switchOrganization": "Organisation wechseln"
-  },
-  "onboarding": {
-    "welcome": "Willkommen",
-    "title": "Organisation einrichten",
-    "description": "Organisationen sind der zentrale Ort für Ihre Shopware-Umgebungen, Shops und Teammitglieder. Erstellen Sie eine, um loszulegen, oder bitten Sie einen Kollegen, Sie einzuladen.",
-    "createTitle": "Neue Organisation erstellen",
-    "createDescription": "Starten Sie mit einer eigenen Organisation. Sie können später Teammitglieder einladen.",
-    "orgNamePlaceholder": "z.B. Meine Firma",
-    "createButton": "Organisation erstellen",
-    "inviteTitle": "Bestehender Organisation beitreten",
-    "inviteDescription": "Wenn Ihr Team bereits Shopmon nutzt, bitten Sie es, Ihnen eine Einladung zu senden. Sie erhalten eine E-Mail mit einem Link zum Beitreten."
   },
   "command": {
     "title": "Befehlspalette",
