@@ -621,7 +621,11 @@ func (s *Service) DeleteUptimeMaintenance(ctx context.Context, userID string, en
 	if _, err := s.authorizedEnvironment(ctx, userID, environmentID); err != nil {
 		return err
 	}
-	return s.repository.DeleteUptimeMaintenance(ctx, environmentID, windowID)
+	if err := s.repository.DeleteUptimeMaintenance(ctx, environmentID, windowID); err != nil {
+		// %w keeps not-found sentinels visible to errors.Is.
+		return fmt.Errorf("delete uptime maintenance: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) SubscribeToEnvironment(ctx context.Context, userID string, environmentID int32, _ []string) error {
