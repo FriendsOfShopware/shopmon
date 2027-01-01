@@ -5,7 +5,8 @@
 
 -- name: ListDashboardChecks :many
 -- Open checks grouped across shops, most severe and most common first.
--- Security advisories are left out: ListDashboardAdvisories turns them into updates. Overdue
+-- Security advisories are left out: ListDashboardAdvisories turns them into updates, and
+-- ListDashboardOutages covers downtime. Overdue
 -- tasks and account findings carry per-shop ids, so each kind is one group.
 -- The current/recommended values differ per shop and would split a group.
 WITH open_check AS (
@@ -25,6 +26,7 @@ WITH open_check AS (
       AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
     AND c.level IN ('red', 'yellow')
     AND c.check_id NOT LIKE 'security.%'
+    AND c.check_id <> 'uptime.down'
     AND NOT jsonb_exists(e.ignores, c.check_id)
 ), grouped AS (
   SELECT environment_id, level, message, kind,
@@ -83,18 +85,19 @@ ORDER BY e.id, c.check_id;
 
 -- name: ListDashboardOutages :many
 -- Shops that are down, and shops Shopmon repeatedly failed to read. The rest of
--- the dashboard shows outdated data for the latter.
-SELECT e.id AS environment_id, COALESCE(u.status = 'down', false)::bool AS is_down, i.started_at
+-- the dashboard shows outdated data for the latter. Down follows the uptime
+-- check, which also turns the shop red, so both agree and ignoring it works.
+SELECT e.id AS environment_id, (c.id IS NOT NULL)::bool AS is_down, i.started_at
 FROM shop s
 JOIN member m ON m.organization_id = s.organization_id
 JOIN environment e ON e.id = s.default_environment_id
-LEFT JOIN environment_uptime u ON u.environment_id = e.id
+LEFT JOIN environment_check c ON c.environment_id = e.id AND c.check_id = 'uptime.down' AND NOT jsonb_exists(e.ignores, c.check_id)
 LEFT JOIN environment_uptime_incident i ON i.environment_id = e.id AND i.resolved_at IS NULL
 WHERE m.user_id = sqlc.arg('user_id') AND s.organization_id = sqlc.arg('organization_id')
   AND (sqlc.narg('dashboard_id')::text IS NULL OR EXISTS (
     SELECT 1 FROM dashboard d WHERE d.id = sqlc.narg('dashboard_id') AND d.organization_id = s.organization_id
       AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
-  AND (u.status = 'down' OR e.connection_issue_count >= 3)
+  AND (c.id IS NOT NULL OR e.connection_issue_count >= 3)
 ORDER BY e.id;
 
 -- name: ListDashboardExtensionVersions :many

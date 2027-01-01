@@ -118,6 +118,7 @@ WITH open_check AS (
       AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
     AND c.level IN ('red', 'yellow')
     AND c.check_id NOT LIKE 'security.%'
+    AND c.check_id <> 'uptime.down'
     AND NOT jsonb_exists(e.ignores, c.check_id)
 ), grouped AS (
   SELECT environment_id, level, message, kind,
@@ -158,7 +159,8 @@ type ListDashboardChecksRow struct {
 // join scopes every query to an organization the user belongs to. A dashboard_id
 // narrows them to the shops of that saved dashboard.
 // Open checks grouped across shops, most severe and most common first.
-// Security advisories are left out: ListDashboardAdvisories turns them into updates. Overdue
+// Security advisories are left out: ListDashboardAdvisories turns them into updates, and
+// ListDashboardOutages covers downtime. Overdue
 // tasks and account findings carry per-shop ids, so each kind is one group.
 // The current/recommended values differ per shop and would split a group.
 func (q *Queries) ListDashboardChecks(ctx context.Context, arg ListDashboardChecksParams) ([]ListDashboardChecksRow, error) {
@@ -246,17 +248,17 @@ func (q *Queries) ListDashboardExtensionVersions(ctx context.Context, arg ListDa
 }
 
 const listDashboardOutages = `-- name: ListDashboardOutages :many
-SELECT e.id AS environment_id, COALESCE(u.status = 'down', false)::bool AS is_down, i.started_at
+SELECT e.id AS environment_id, (c.id IS NOT NULL)::bool AS is_down, i.started_at
 FROM shop s
 JOIN member m ON m.organization_id = s.organization_id
 JOIN environment e ON e.id = s.default_environment_id
-LEFT JOIN environment_uptime u ON u.environment_id = e.id
+LEFT JOIN environment_check c ON c.environment_id = e.id AND c.check_id = 'uptime.down' AND NOT jsonb_exists(e.ignores, c.check_id)
 LEFT JOIN environment_uptime_incident i ON i.environment_id = e.id AND i.resolved_at IS NULL
 WHERE m.user_id = $1 AND s.organization_id = $2
   AND ($3::text IS NULL OR EXISTS (
     SELECT 1 FROM dashboard d WHERE d.id = $3 AND d.organization_id = s.organization_id
       AND (d.all_shops OR EXISTS (SELECT 1 FROM dashboard_shop ds WHERE ds.dashboard_id = d.id AND ds.shop_id = s.id))))
-  AND (u.status = 'down' OR e.connection_issue_count >= 3)
+  AND (c.id IS NOT NULL OR e.connection_issue_count >= 3)
 ORDER BY e.id
 `
 
@@ -273,7 +275,8 @@ type ListDashboardOutagesRow struct {
 }
 
 // Shops that are down, and shops Shopmon repeatedly failed to read. The rest of
-// the dashboard shows outdated data for the latter.
+// the dashboard shows outdated data for the latter. Down follows the uptime
+// check, which also turns the shop red, so both agree and ignoring it works.
 func (q *Queries) ListDashboardOutages(ctx context.Context, arg ListDashboardOutagesParams) ([]ListDashboardOutagesRow, error) {
 	rows, err := q.db.Query(ctx, listDashboardOutages, arg.UserID, arg.OrganizationID, arg.DashboardID)
 	if err != nil {

@@ -95,7 +95,8 @@ func TestGetAccountDashboard(t *testing.T) {
 	// envA cannot be read any more; envB is down, which covers that as well.
 	exec(`UPDATE environment SET shopware_version = '6.6.1.0'`)
 	exec(`UPDATE environment SET connection_issue_count = 3 WHERE id = ANY($1)`, []int{envA, envB, foreignEnv, stagingA})
-	exec(`INSERT INTO environment_uptime (environment_id, status, next_check_at) VALUES ($1, 'up', NOW()), ($2, 'down', NOW()), ($3, 'down', NOW())`, envA, envB, stagingA)
+	exec(`INSERT INTO environment_check (environment_id, check_id, level, message, source) VALUES
+		($1, 'uptime.down', 'red', 'Down', 'Uptime'), ($2, 'uptime.down', 'red', 'Down', 'Uptime')`, envB, stagingA)
 	exec(`INSERT INTO environment_uptime_incident (environment_id, started_at, resolved_at) VALUES
 		($1, '2026-01-01', '2026-01-02'), ($1, '2026-02-01', NULL)`, envB)
 
