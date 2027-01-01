@@ -2,6 +2,7 @@ package uptime
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -24,12 +25,14 @@ type fakeRepo struct {
 
 	// maintenance lists environments inside a maintenance window.
 	maintenance map[int32]bool
+	// maintenanceErr makes InMaintenance fail.
+	maintenanceErr error
 }
 
 func (f *fakeRepo) InMaintenance(_ context.Context, environmentID int32, _ time.Time) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.maintenance[environmentID], nil
+	return f.maintenance[environmentID], f.maintenanceErr
 }
 
 func (f *fakeRepo) EnsureMonitors(context.Context, time.Time, time.Duration) error {
@@ -193,6 +196,16 @@ func TestTickDoesNotCountBlockedChecks(t *testing.T) {
 	assert.Equal(t, TransitionNone, records[0].Transition)
 	assert.True(t, records[0].Skipped)
 	assert.Zero(t, canaries.calls)
+}
+
+func TestTickDoesNotCountFailureWhenMaintenanceIsUnknown(t *testing.T) {
+	start := State{Status: StatusUp, Failures: 2}
+	repo := &fakeRepo{due: []Monitor{{EnvironmentID: 7, State: start}}, maintenanceErr: errors.New("connection reset")}
+	records := runTick(t, repo, fakeProber{Result{Err: "HTTP 503"}}, &fakeCanaries{healthy: true}, Config{})
+
+	require.Len(t, records, 1)
+	assert.True(t, records[0].Skipped, "a failed lookup must not open an outage")
+	assert.Equal(t, start, records[0].State)
 }
 
 func TestTickMaintenanceFailureBreaksTheRecoveryStreak(t *testing.T) {
