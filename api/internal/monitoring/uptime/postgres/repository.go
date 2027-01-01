@@ -322,9 +322,9 @@ func (r *Repository) MarkAlertSent(ctx context.Context, alert uptime.Alert) erro
 	return nil
 }
 
-// addToHistory counts the check in its hour and its day. An hour counts as
-// monitored once it has a conclusive check, so the day's availability is
-// measured against the time Shopmon actually watched.
+// addToHistory counts the check in its hour and its day. A conclusive check
+// marks its hour as monitored, so the day's availability is measured against
+// the time Shopmon actually watched.
 func addToHistory(ctx context.Context, q *queries.Queries, record uptime.CheckRecord) error {
 	var ok, failed, skipped, answered int32
 	switch {
@@ -342,7 +342,7 @@ func addToHistory(ctx context.Context, q *queries.Queries, record uptime.CheckRe
 		latency = int32(min(record.Result.Latency.Milliseconds(), 1<<31-1)) //nolint:gosec // clamped above
 	}
 	checkedAt := timestamp(record.CheckedAt)
-	conclusive, err := q.AddUptimeHourly(ctx, queries.AddUptimeHourlyParams{
+	if err := q.AddUptimeHourly(ctx, queries.AddUptimeHourlyParams{
 		EnvironmentID: record.EnvironmentID,
 		CheckedAt:     checkedAt,
 		Ok:            ok,
@@ -351,13 +351,12 @@ func addToHistory(ctx context.Context, q *queries.Queries, record uptime.CheckRe
 		Answered:      answered,
 		LatencyMs:     int64(latency),
 		LatencyMaxMs:  latency,
-	})
-	if err != nil {
+	}); err != nil {
 		return fmt.Errorf("add uptime hourly: %w", err)
 	}
-	var newHours int32
-	if ok+failed == 1 && conclusive == 1 {
-		newHours = 1
+	var hourMask int32
+	if ok+failed == 1 {
+		hourMask = 1 << record.CheckedAt.UTC().Hour()
 	}
 	if err := q.AddUptimeDaily(ctx, queries.AddUptimeDailyParams{
 		EnvironmentID: record.EnvironmentID,
@@ -368,7 +367,7 @@ func addToHistory(ctx context.Context, q *queries.Queries, record uptime.CheckRe
 		Answered:      answered,
 		LatencyMs:     int64(latency),
 		LatencyMaxMs:  latency,
-		NewHours:      newHours,
+		HourMask:      hourMask,
 	}); err != nil {
 		return fmt.Errorf("add uptime daily: %w", err)
 	}
