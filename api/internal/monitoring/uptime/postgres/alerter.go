@@ -79,15 +79,17 @@ func recipientSentKey(alert uptime.Alert, userID string, channel notify.ChannelN
 	return fmt.Sprintf("uptime.alert-sent.%d.%s.%s.%s", alert.IncidentID, alert.Kind, userID, channel)
 }
 
-// sendBudget bounds one Send across all recipients and destinations, so a
-// stalled mail relay cannot hold an uptime check slot for long. Whatever is
-// not sent in time stays unmarked and is retried on the next check.
-const sendBudget = 30 * time.Second
+// emailBudget and destinationBudget bound the two kinds of network delivery
+// in one Send, so a stalled mail relay or webhook cannot hold an uptime check
+// slot for long. Each has its own budget so one slow kind never starves the
+// other, and inbox delivery runs first, outside both. Whatever is not sent in
+// time stays unmarked and is retried on the next check.
+const (
+	emailBudget       = 20 * time.Second
+	destinationBudget = 20 * time.Second
+)
 
 func (a *Alerter) dispatch(ctx context.Context, environmentID int32, alert uptime.Alert, build func(name string) notify.Event) bool {
-	ctx, cancel := context.WithTimeout(ctx, sendBudget)
-	defer cancel()
-
 	env, err := a.queries.GetEnvironmentByID(ctx, environmentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return true // deleted meanwhile: nobody to tell
@@ -110,50 +112,74 @@ func (a *Alerter) dispatch(ctx context.Context, environmentID int32, alert uptim
 		Params: map[string]string{"environmentId": strconv.Itoa(int(environmentID))},
 	}
 
-	// Destinations keep a completed marker per target, so on a retry only
-	// the ones that failed are posted to.
-	delivered := a.dispatcher.DispatchToDestinations(ctx, ev).Failed == 0
-
+	delivered := true
 	subscribers, err := a.queries.GetEnvironmentNotificationSubscribers(ctx, queries.GetEnvironmentNotificationSubscribersParams{
 		OrganizationID: env.OrganizationID,
 		EnvironmentID:  strconv.Itoa(int(environmentID)),
 	})
 	if err != nil {
 		slog.WarnContext(ctx, "uptime: failed to load alert subscribers", "environmentId", environmentID, "error", err)
-		return false
+		delivered = false
 	}
-	// One dispatch per recipient and channel, each with its own dedup key
-	// and sent marker: a rejected address then costs a retry of that email
-	// only, and never reopens the inbox alert.
+	recipients := make([]notify.Recipient, 0, len(subscribers))
 	for _, u := range subscribers {
-		recipient := notify.Recipient{ID: u.ID, Name: u.Name, Email: u.Email, Locale: u.Locale}
-		for _, channel := range []notify.ChannelName{notify.ChannelInApp, notify.ChannelEmail} {
-			if ctx.Err() != nil {
-				return false // out of budget: the rest waits for the next check
-			}
-			key := recipientSentKey(alert, u.ID, channel)
-			sent, err := a.queries.IsLocked(ctx, key)
-			if err != nil {
-				slog.WarnContext(ctx, "uptime: failed to read alert marker", "environmentId", environmentID, "error", err)
-				delivered = false
-				continue
-			}
-			if sent {
-				continue
-			}
-			one := ev
-			one.DedupKey = ev.DedupKey + "." + u.ID
-			one.OnlyChannel = channel
-			if res := a.dispatcher.DispatchToRecipients(ctx, one, []notify.Recipient{recipient}); res.Failed > 0 {
-				delivered = false
-				continue
-			}
-			if err := a.queries.AcquireLock(ctx, queries.AcquireLockParams{
-				Key:     key,
-				Expires: pgtype.Timestamp{Time: time.Now().UTC().Add(alertSentTTL), Valid: true},
-			}); err != nil {
-				slog.WarnContext(ctx, "uptime: failed to mark alert sent", "environmentId", environmentID, "error", err)
-			}
+		recipients = append(recipients, notify.Recipient{ID: u.ID, Name: u.Name, Email: u.Email, Locale: u.Locale})
+	}
+
+	// Inbox first, for everyone: it is a local write and must never wait
+	// behind a slow mail relay or webhook.
+	if !a.sendToRecipients(ctx, environmentID, alert, ev, recipients, notify.ChannelInApp) {
+		delivered = false
+	}
+
+	emailCtx, cancelEmail := context.WithTimeout(ctx, emailBudget)
+	if !a.sendToRecipients(emailCtx, environmentID, alert, ev, recipients, notify.ChannelEmail) {
+		delivered = false
+	}
+	cancelEmail()
+
+	// Destinations keep a completed marker per target, so on a retry only
+	// the ones that failed are posted to.
+	destCtx, cancelDest := context.WithTimeout(ctx, destinationBudget)
+	if a.dispatcher.DispatchToDestinations(destCtx, ev).Failed > 0 {
+		delivered = false
+	}
+	cancelDest()
+
+	return delivered
+}
+
+// sendToRecipients delivers one channel to each recipient separately, each
+// with its own dedup key and sent marker: a rejected address then costs a
+// retry of that email only, and never reopens the inbox alert.
+func (a *Alerter) sendToRecipients(ctx context.Context, environmentID int32, alert uptime.Alert, ev notify.Event, recipients []notify.Recipient, channel notify.ChannelName) bool {
+	delivered := true
+	for _, r := range recipients {
+		if ctx.Err() != nil {
+			return false // out of budget: the rest waits for the next check
+		}
+		key := recipientSentKey(alert, r.ID, channel)
+		sent, err := a.queries.IsLocked(ctx, key)
+		if err != nil {
+			slog.WarnContext(ctx, "uptime: failed to read alert marker", "environmentId", environmentID, "error", err)
+			delivered = false
+			continue
+		}
+		if sent {
+			continue
+		}
+		one := ev
+		one.DedupKey = ev.DedupKey + "." + r.ID
+		one.OnlyChannel = channel
+		if res := a.dispatcher.DispatchToRecipients(ctx, one, []notify.Recipient{r}); res.Failed > 0 {
+			delivered = false
+			continue
+		}
+		if err := a.queries.AcquireLock(ctx, queries.AcquireLockParams{
+			Key:     key,
+			Expires: pgtype.Timestamp{Time: time.Now().UTC().Add(alertSentTTL), Valid: true},
+		}); err != nil {
+			slog.WarnContext(ctx, "uptime: failed to mark alert sent", "environmentId", environmentID, "error", err)
 		}
 	}
 	return delivered

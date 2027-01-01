@@ -19,6 +19,7 @@ type recordingDispatcher struct {
 	events    []notify.Event
 	result    notify.DispatchResult
 	failEmail bool
+	failDest  bool
 }
 
 func (d *recordingDispatcher) DispatchToRecipients(_ context.Context, ev notify.Event, _ []notify.Recipient) notify.DispatchResult {
@@ -31,6 +32,9 @@ func (d *recordingDispatcher) DispatchToRecipients(_ context.Context, ev notify.
 
 func (d *recordingDispatcher) DispatchToDestinations(_ context.Context, ev notify.Event) notify.DispatchResult {
 	d.events = append(d.events, ev)
+	if d.failDest {
+		return notify.DispatchResult{Failed: 1}
+	}
 	return d.result
 }
 
@@ -90,6 +94,21 @@ func TestAlerterRetriesOnlyTheFailedChannel(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []notify.ChannelName{notify.ChannelEmail}, channels, "the inbox alert is not sent again")
+}
+
+func TestAlerterSendsInboxBeforeFailingDestinations(t *testing.T) {
+	_, pool, ids := setup(t, 1)
+	env := ids[0]
+	ctx := context.Background()
+	subscribe(t, pool, env)
+	dispatcher := &recordingDispatcher{failDest: true}
+	alert := uptime.Alert{Kind: uptime.AlertDown, IncidentID: 5, StartedAt: now, Reason: "timeout"}
+
+	assert.False(t, NewAlerter(queries.New(pool), dispatcher).Send(ctx, env, alert))
+	require.Len(t, dispatcher.events, 3)
+	assert.Equal(t, notify.ChannelInApp, dispatcher.events[0].OnlyChannel)
+	assert.Equal(t, notify.ChannelEmail, dispatcher.events[1].OnlyChannel)
+	assert.Empty(t, dispatcher.events[2].OnlyChannel, "destinations last")
 }
 
 func subscribe(t *testing.T, pool *pgxpool.Pool, env int32) {
