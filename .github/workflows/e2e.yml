@@ -128,6 +128,12 @@ jobs:
           cat api-server.log
           exit 1
 
+      # Runs the first check of the shop that the onboarding test connects. Uptime
+      # checks stay off: the seeded shop has no server and would turn red.
+      - name: Start worker
+        run: |
+          env -u RUNNER_TRACKING_ID UPTIME_ENABLED=false nohup api/bin/shopmon worker > worker.log 2>&1 </dev/null &
+
       # CI is set by GitHub Actions, which flips playwright.config.ts into CI mode
       # (2 workers, retries, github reporter, vite preview server).
       - name: Run Playwright tests
@@ -145,11 +151,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload API server log
+      - name: Upload API server and worker logs
         if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
           name: api-server-log
-          path: api-server.log
+          path: |
+            api-server.log
+            worker.log
           if-no-files-found: ignore
           retention-days: 7
