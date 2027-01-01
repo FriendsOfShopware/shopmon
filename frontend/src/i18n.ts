@@ -41,7 +41,7 @@ const loaded = new Set<string>(["en"]);
 // src/locales/<locale>/<section>.json and load with the route that needs them
 // (route meta `i18nSections`, see the router guard), so they stay out of the
 // entry chunk.
-export type I18nSection = "admin" | "docs" | "privacy" | "imprint";
+export type I18nSection = "admin" | "docs" | "onboarding" | "privacy" | "imprint";
 
 const sectionLoaders = import.meta.glob<{ default: Record<string, unknown> }>("./locales/*/*.json");
 const requestedSections = new Set<I18nSection>();

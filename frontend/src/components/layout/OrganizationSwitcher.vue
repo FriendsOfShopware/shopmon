@@ -21,7 +21,7 @@
 
 <script setup lang="ts">
 import { useAlert } from "@/composables/useAlert";
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import { useSession, setActiveOrganization } from "@/composables/useSession";
 import {
   resetAccountEnvironments,
@@ -49,11 +49,18 @@ interface Organization {
 
 const organizations = ref<Organization[]>([]);
 
-onMounted(async () => {
+async function loadOrganizations() {
   const { data } = await getAccountOrganizations();
   if (data) {
     organizations.value = data as Organization[];
   }
+}
+
+onMounted(loadOrganizations);
+
+// A newly created organization becomes active without this list knowing it yet.
+watch(activeOrganizationId, (id) => {
+  if (id && !organizations.value.some((org) => org.id === id)) void loadOrganizations();
 });
 
 const currentOrgName = computed(() => {

@@ -191,9 +191,7 @@ describe("EditEnvironment", () => {
     });
 
     it("has connect using plugin button", () => {
-      const btn = wrapper
-        .findAll("button")
-        .find((b) => b.text().includes("Connect using Shopmon Plugin"));
+      const btn = wrapper.findAll("button").find((b) => b.text().includes("Use setup code"));
       expect(btn).toBeTruthy();
     });
 

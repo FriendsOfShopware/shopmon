@@ -289,7 +289,8 @@ export const routes: RouteRecordRaw[] = [
       {
         name: "account.onboarding",
         path: "onboarding",
-        component: () => import("@/views/organization/OnboardingOrganization.vue"),
+        component: () => import("@/views/onboarding/Onboarding.vue"),
+        meta: { i18nSections: ["onboarding"] },
       },
       {
         name: "account.organizations.detail",
