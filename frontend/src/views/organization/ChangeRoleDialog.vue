@@ -3,6 +3,9 @@
     <DialogContent>
       <DialogHeader>
         <DialogTitle>{{ $t("organization.changeMemberRole") }}</DialogTitle>
+        <DialogDescription class="sr-only">{{
+          $t("organization.changeMemberRoleDescription")
+        }}</DialogDescription>
       </DialogHeader>
       <form id="changeRoleForm" class="space-y-4" @submit="onSubmit">
         <FormField v-slot="{ componentField }" name="changeRole">
@@ -42,6 +45,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,

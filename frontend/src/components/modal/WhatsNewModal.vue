@@ -13,8 +13,12 @@
             {{ $t("whatsNew.badge") }}
           </Badge>
         </div>
-        <h2 class="text-xl font-bold leading-tight">{{ $t("whatsNew.heroTitle") }}</h2>
-        <p class="mt-2 text-sm leading-relaxed text-white/70">{{ $t("whatsNew.heroDesc") }}</p>
+        <DialogTitle class="text-xl font-bold leading-tight">{{
+          $t("whatsNew.heroTitle")
+        }}</DialogTitle>
+        <DialogDescription class="mt-2 leading-relaxed text-white/70">{{
+          $t("whatsNew.heroDesc")
+        }}</DialogDescription>
       </div>
 
       <!-- Content -->
@@ -62,7 +66,7 @@
 </template>
 
 <script setup lang="ts">
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import SponsorShowcase from "@/components/SponsorShowcase.vue";

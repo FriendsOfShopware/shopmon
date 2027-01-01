@@ -3,6 +3,9 @@
     <DialogContent class="sm:max-w-[485px]">
       <DialogHeader>
         <DialogTitle>{{ $t("shop.createApiKey") }}</DialogTitle>
+        <DialogDescription class="sr-only">{{
+          $t("shop.createApiKeyDescription")
+        }}</DialogDescription>
       </DialogHeader>
 
       <form @submit="onSubmit" class="space-y-4">
@@ -72,6 +75,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,

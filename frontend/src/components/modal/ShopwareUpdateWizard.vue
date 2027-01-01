@@ -6,6 +6,7 @@
           <icon-fa6-solid:rotate />
           {{ $t("updateWizard.title") }}
         </DialogTitle>
+        <DialogDescription class="sr-only">{{ $t("updateWizard.description") }}</DialogDescription>
       </DialogHeader>
 
       <Select @update:model-value="(v) => v && $emit('versionSelected', String(v))">
@@ -90,7 +91,13 @@
 
 <script setup lang="ts">
 import { type Component, computed } from "vue";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,

@@ -9,6 +9,9 @@
             })
           }}
         </DialogTitle>
+        <DialogDescription class="sr-only">{{
+          $t("changelogModal.description")
+        }}</DialogDescription>
       </DialogHeader>
 
       <div class="-mx-6 min-h-0 overflow-y-auto px-6">
@@ -77,7 +80,13 @@
 </template>
 
 <script setup lang="ts">
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { formatDateTime } from "@/helpers/formatter";
 import { useChangelogText } from "@/helpers/changelog";
 import type { AccountChangelog } from "@/api/generated";

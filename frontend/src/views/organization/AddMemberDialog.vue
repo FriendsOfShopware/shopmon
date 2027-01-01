@@ -3,6 +3,9 @@
     <DialogContent>
       <DialogHeader>
         <DialogTitle>{{ $t("organization.addMember") }}</DialogTitle>
+        <DialogDescription class="sr-only">{{
+          $t("organization.addMemberDescription")
+        }}</DialogDescription>
       </DialogHeader>
       <form id="addMemberForm" class="space-y-4" @submit="onSubmit">
         <FormField v-slot="{ componentField }" name="email">
@@ -51,6 +54,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,

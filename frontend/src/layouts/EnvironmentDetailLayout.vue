@@ -203,14 +203,14 @@
           </div>
         </DialogHeader>
         <template v-if="instanceConfig?.sitespeedEnabled !== false">
-          <p>{{ $t("environment.pagespeedQuestion") }}</p>
+          <DialogDescription>{{ $t("environment.pagespeedQuestion") }}</DialogDescription>
           <DialogFooter>
             <Button variant="destructive" @click="onRefresh(false)">{{ $t("common.no") }}</Button>
             <Button @click="onRefresh(true)">{{ $t("common.yes") }}</Button>
           </DialogFooter>
         </template>
         <template v-else>
-          <p>{{ $t("environment.refreshDescription") }}</p>
+          <DialogDescription>{{ $t("environment.refreshDescription") }}</DialogDescription>
           <DialogFooter>
             <Button variant="outline" @click="showEnvironmentRefreshModal = false">{{
               $t("common.cancel")
@@ -244,6 +244,7 @@ import type { BreadcrumbItem } from "@/components/layout/breadcrumbs";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,

@@ -242,8 +242,8 @@
             <icon-fa6-solid:triangle-exclamation class="mt-0.5 size-5 shrink-0 text-destructive" />
             <DialogTitle>{{ $t("deployments.deleteDeployment") }}</DialogTitle>
           </div>
+          <DialogDescription>{{ $t("deployments.deleteDeploymentConfirm") }}</DialogDescription>
         </DialogHeader>
-        <p>{{ $t("deployments.deleteDeploymentConfirm") }}</p>
         <DialogFooter>
           <Button variant="outline" @click="showDeleteDeploymentDialog = false">{{
             $t("common.cancel")
@@ -279,6 +279,7 @@ import IconClock from "~icons/fa6-solid/clock";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
