@@ -213,6 +213,19 @@ func TestTargetsFitTheInstalledVersions(t *testing.T) {
 	f.exec(t, `UPDATE composer_advisory SET recommended_upgrade = '6.7.11.0' WHERE advisory_id = 'MOVES'`)
 	assert.Equal(t, "6.7.11.0", target("Shopware", "6.7"))
 
+	f.exec(t, `UPDATE composer_advisory_package SET affected_versions = '*' WHERE advisory_id = 'MOVES'`)
+	f.exec(t, `UPDATE composer_advisory SET recommended_upgrade = NULL WHERE advisory_id = 'MOVES'`)
+	assert.Equal(t, "6.7.9.0", target("Shopware", "6.7"), "a package without a known range")
+
+	// The contracts have their own versions, also among themselves.
+	f.advisory(t, "CONTRACTS", "high", "")
+	f.match(t, "CONTRACTS", "symfony/service-contracts", "v3.5.0", "<3.5.1", f.alpha)
+	f.exec(t, `INSERT INTO composer_advisory_package (advisory_id, package_name, affected_versions)
+		VALUES ('CONTRACTS', 'symfony/service-contracts', '<3.5.1'), ('CONTRACTS', 'symfony/cache-contracts', '<3.5.2'), ('CONTRACTS', 'symfony/console', '<7.4.9')`)
+	f.exec(t, `INSERT INTO environment_sbom_component (environment_id, package_name, version)
+		VALUES ($1, 'symfony/cache-contracts', 'v3.5.2'), ($1, 'symfony/console', 'v7.4.10')`, f.alpha)
+	assert.Equal(t, "3.5.1", target("symfony/service-contracts", "3"))
+
 	// Shopware 6.6 pins Symfony 7.2, 6.7 pins 7.4.
 	f.advisory(t, "SYMFONY", "high", "")
 	f.match(t, "SYMFONY", "symfony/http-kernel", "v7.2.1", ">=7.2.0,<7.2.9|>=7.4.0,<7.4.5", f.alpha)

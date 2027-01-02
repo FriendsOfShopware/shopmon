@@ -199,12 +199,16 @@ func newestInstalled(group []Finding) string {
 }
 
 // affectedRanges lists what a fixed version must stay out of: the ranges of the
-// findings, and those of the packages that are updated together with them. Every
-// shop repeats the same few ranges, and checking them is slow.
+// findings, and those of the packages that are updated together with them. Only
+// Shopware and the Symfony framework have such packages. Every shop repeats the
+// same few ranges, and checking them is slow.
 func affectedRanges(group []Finding) []string {
 	var ranges []string
 	for _, f := range group {
-		ranges = append(append(ranges, f.Row.AffectedVersions), f.Row.SiblingRanges...)
+		ranges = append(ranges, f.Row.AffectedVersions)
+		if subject := regularUpdate(f).Subject; subject == shopwareSubject || subject == symfonySubject {
+			ranges = append(ranges, f.Row.SiblingRanges...)
+		}
 	}
 	slices.Sort(ranges)
 	return slices.Compact(ranges)

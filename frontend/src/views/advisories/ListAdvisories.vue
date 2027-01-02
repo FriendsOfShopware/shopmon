@@ -573,10 +573,11 @@ async function loadUpdates(currentRequest: number) {
 /** The numbers on the other tabs. They are optional; the tabs work without. */
 async function loadCounts(currentRequest: number) {
   try {
-    const { data } = await listAdvisories({ query: { limit: 1, scope: "all" } });
+    const { data, error } = await listAdvisories({ query: { limit: 1, scope: "all" } });
+    if (error) throw error;
     if (currentRequest === requestId && data?.scopeCounts) scopeCounts.value = data.scopeCounts;
-  } catch {
-    // Keep the placeholder.
+  } catch (error) {
+    console.error("Failed to load advisory counts:", error);
   }
 }
 
