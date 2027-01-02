@@ -10,7 +10,7 @@ interface WhatsNewText {
 export interface WhatsNewEntry {
   /** Never change or reuse an id: browsers store the newest one they have seen. */
   id: string;
-  /** Day it was merged, YYYY-MM-DD. */
+  /** Day it was merged, YYYY-MM-DD. Move it if the release comes in a later month. */
   date: string;
   /** Page where people can try it, if there is a single one. */
   to?: RouteLocationRaw;
@@ -98,11 +98,11 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
     content: {
       en: {
         title: "See what to fix today",
-        text: "The dashboard now lists what to do across all your shops, most urgent first. Open an item to see why it matters and how to fix it. Owners and admins can also add dashboards of their own, for example one per customer.",
+        text: "The new dashboard lists what to do across all your shops, most urgent first. Open an item to see why it matters and how to fix it. Owners and admins can also add dashboards of their own, for example one per customer.",
       },
       de: {
         title: "Sehen, was heute zu tun ist",
-        text: "Das Dashboard listet jetzt auf, was in allen Shops zu tun ist, das Dringendste zuerst. Öffnen Sie einen Eintrag, um zu sehen, warum er wichtig ist und wie Sie ihn beheben. Inhaber und Admins können außerdem eigene Dashboards anlegen, zum Beispiel eins pro Kunde.",
+        text: "Das neue Dashboard listet auf, was in allen Shops zu tun ist, das Dringendste zuerst. Öffnen Sie einen Eintrag, um zu sehen, warum er wichtig ist und wie Sie ihn beheben. Inhaber und Admins können außerdem eigene Dashboards anlegen, zum Beispiel eins pro Kunde.",
       },
     },
   },
@@ -137,23 +137,8 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
     },
   },
   {
-    id: "2026-12-dashboard",
-    date: "2026-12-31",
-    to: { name: "account.dashboard" },
-    content: {
-      en: {
-        title: "A dashboard that shows what needs work",
-        text: "Open problems and security advisories from all your shops are now in one place.",
-      },
-      de: {
-        title: "Ein Dashboard, das zeigt, wo es hakt",
-        text: "Offene Probleme und Sicherheitsmeldungen aus allen Shops stehen jetzt an einer Stelle.",
-      },
-    },
-  },
-  {
     id: "2026-12-logs",
-    date: "2026-12-31",
+    date: "2027-01-01",
     content: {
       en: {
         title: "Read shop logs in Shopmon",
@@ -167,7 +152,7 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
   },
   {
     id: "2026-12-environment-menu",
-    date: "2026-12-31",
+    date: "2027-01-01",
     content: {
       en: {
         title: "Shop pages are easier to navigate",
@@ -176,6 +161,21 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
       de: {
         title: "Shop-Seiten sind übersichtlicher",
         text: "Aus der langen Reihe von Tabs ist ein gruppiertes Seitenmenü geworden, und die Übersicht listet jedes offene Problem des Shops auf.",
+      },
+    },
+  },
+  {
+    id: "2026-12-roles",
+    date: "2027-01-01",
+    to: { name: "account.organizations.detail" },
+    content: {
+      en: {
+        title: "Only owners and admins can delete shops",
+        text: "Deleting shops and changing their credentials, API keys or packages tokens now needs the owner or admin role. Other members can still view and refresh shops.",
+      },
+      de: {
+        title: "Nur Inhaber und Admins können Shops löschen",
+        text: "Shops löschen und ihre Zugangsdaten, API-Schlüssel oder Packages-Tokens ändern erfordert jetzt die Rolle Inhaber oder Admin. Andere Mitglieder können Shops weiterhin ansehen und aktualisieren.",
       },
     },
   },
@@ -190,21 +190,6 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
       de: {
         title: "Sehen, ob KI-Assistenten Ihren Shop erreichen",
         text: "Eine neue Prüfung warnt Sie, wenn Ihr Hoster oder Ihre Firewall KI-Crawler und Assistenten wie ChatGPT, Claude oder Perplexity blockiert.",
-      },
-    },
-  },
-  {
-    id: "2026-12-roles",
-    date: "2026-12-31",
-    to: { name: "account.organizations.detail" },
-    content: {
-      en: {
-        title: "Only owners and admins can delete shops",
-        text: "Deleting shops and changing their credentials, API keys or packages tokens now needs the owner or admin role. Other members can still view and refresh shops.",
-      },
-      de: {
-        title: "Nur Inhaber und Admins können Shops löschen",
-        text: "Shops löschen und ihre Zugangsdaten, API-Schlüssel oder Packages-Tokens ändern erfordert jetzt die Rolle Inhaber oder Admin. Andere Mitglieder können Shops weiterhin ansehen und aktualisieren.",
       },
     },
   },
