@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	maxDeploymentOutputBytes     = 16 << 20
 	defaultS3HTTPClientTimeout   = 30 * time.Second
 	defaultS3PresignTimeout      = 5 * time.Second
 	defaultS3GetOutputTimeout    = 30 * time.Second
@@ -86,17 +87,20 @@ func (s *S3Storage) GetDeploymentOutput(ctx context.Context, deploymentID int) (
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	decoder, err := zstd.NewReader(resp.Body)
+	decoder, err := zstd.NewReader(resp.Body, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(maxDeploymentOutputBytes))
 	if err != nil {
 		return "", fmt.Errorf("create zstd decoder: %w", err)
 	}
 	defer decoder.Close()
 
-	data, err := io.ReadAll(decoder)
+	data, err := io.ReadAll(io.LimitReader(decoder, maxDeploymentOutputBytes+1))
 	if err != nil {
 		return "", fmt.Errorf("read decompressed data: %w", err)
 	}
 
+	if len(data) > maxDeploymentOutputBytes {
+		return "", fmt.Errorf("deployment output exceeds %d bytes", maxDeploymentOutputBytes)
+	}
 	return string(data), nil
 }
 

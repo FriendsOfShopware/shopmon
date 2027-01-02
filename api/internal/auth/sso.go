@@ -334,7 +334,7 @@ func (h *AuthHandler) fetchUserInfo(ctx context.Context, accessToken, issuer str
 	var discovery struct {
 		UserinfoEndpoint string `json:"userinfo_endpoint"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&discovery); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&discovery); err != nil {
 		return nil, fmt.Errorf("failed to decode OIDC discovery response: %w", err)
 	}
 
@@ -362,7 +362,7 @@ func (h *AuthHandler) fetchUserInfo(ctx context.Context, accessToken, issuer str
 	defer func() { _ = uiResp.Body.Close() }()
 
 	var userInfo userInfoResponse
-	if err = json.NewDecoder(uiResp.Body).Decode(&userInfo); err != nil {
+	if err = json.NewDecoder(io.LimitReader(uiResp.Body, 1<<20)).Decode(&userInfo); err != nil {
 		return nil, fmt.Errorf("failed to decode userinfo response: %w", err)
 	}
 	return &userInfo, nil
