@@ -115,6 +115,10 @@ type Event struct {
 	// DestinationDedupKey identifies a delivery batch without changing the in-app upsert key.
 	DestinationDedupKey string
 
+	// DeliveryDedupKey, when set, replaces DedupKey for the limit on emails
+	// and destinations, without changing the in-app upsert key.
+	DeliveryDedupKey string
+
 	// OnlyChannel, when set, limits recipient delivery to that one channel
 	// (still subject to the recipient's preferences). Callers that retry
 	// and track delivery per channel use it.

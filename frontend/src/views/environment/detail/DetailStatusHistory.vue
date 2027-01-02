@@ -16,10 +16,17 @@
       <div v-for="event in events" :key="event.id" class="rounded-xl border px-4 py-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 text-sm font-medium">
-            <StatusIcon :status="event.oldStatus" />
-            <icon-fa6-solid:arrow-right class="size-3 text-muted-foreground" />
-            <StatusIcon :status="event.newStatus" />
-            <span class="capitalize">{{ event.oldStatus }} → {{ event.newStatus }}</span>
+            <!-- Same status twice: more checks turned red while it already was red. -->
+            <template v-if="event.oldStatus === event.newStatus">
+              <StatusIcon :status="event.newStatus" />
+              <span>{{ $t("statusHistory.newProblems") }}</span>
+            </template>
+            <template v-else>
+              <StatusIcon :status="event.oldStatus" />
+              <icon-fa6-solid:arrow-right class="size-3 text-muted-foreground" />
+              <StatusIcon :status="event.newStatus" />
+              <span class="capitalize">{{ event.oldStatus }} → {{ event.newStatus }}</span>
+            </template>
           </div>
           <div class="text-xs text-muted-foreground">
             {{ formatDateTime(event.createdAt) }}

@@ -12,6 +12,12 @@
       "title": "Umgebung: {name} HTTPS-Zertifikat läuft bald ab",
       "message": "Das HTTPS-Zertifikat läuft am {expiresAt} ab (weniger als 7 Tage verbleibend). Erneuere es auf deinem Webserver oder CDN."
     },
+    "newProblems": {
+      "title": "Umgebung: {name} hat neue Probleme",
+      "titleOne": "Umgebung: {name} hat ein neues Problem",
+      "message": "Die Umgebung war bereits rot. Weitere offene rote Prüfungen: {open}",
+      "messageOnly": "Die Umgebung war bereits rot. Keine weiteren roten Prüfungen sind offen."
+    },
     "authError": {
       "title": "Umgebung: {name} konnte nicht aktualisiert werden",
       "message": "Verbindung zur Umgebung fehlgeschlagen. Bitte überprüfe deine Zugangsdaten und versuche es erneut. {error}"
@@ -89,7 +95,8 @@
   },
   "statusHistory": {
     "empty": "Noch keine Statusänderungen aufgezeichnet",
-    "emptyHint": "Wenn sich der Status dieser Umgebung ändert, erscheinen hier der Übergang und die auslösenden Prüfungen."
+    "emptyHint": "Wenn sich der Status dieser Umgebung ändert, erscheinen hier der Übergang und die auslösenden Prüfungen.",
+    "newProblems": "Neues Problem, Status war bereits rot"
   },
   "check": {
     "recommendationSuffix": " (aktuell: {current}, empfohlen: {recommended})",
@@ -933,7 +940,7 @@
     "eventTypes": "Ereignistypen",
     "eventTypesHint": "Wähle, über welche Arten von Ereignissen du benachrichtigt werden möchtest. Deaktivieren schaltet sie auf allen Kanälen stumm.",
     "eventType": {
-      "status_degraded": "Status verschlechtert",
+      "status_degraded": "Status verschlechtert oder neue rote Prüfung",
       "status_recovered": "Status wiederhergestellt",
       "uptime_down": "Shop ist nicht erreichbar",
       "uptime_recovered": "Shop ist wieder erreichbar",

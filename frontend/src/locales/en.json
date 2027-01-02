@@ -12,6 +12,12 @@
       "title": "Environment: {name} HTTPS certificate expires soon",
       "message": "The HTTPS certificate expires on {expiresAt} (less than 7 days remaining). Renew it on your web server or CDN."
     },
+    "newProblems": {
+      "title": "Environment: {name} has new problems",
+      "titleOne": "Environment: {name} has a new problem",
+      "message": "The environment was already red. Other red checks still open: {open}",
+      "messageOnly": "The environment was already red. No other red checks are open."
+    },
     "authError": {
       "title": "Environment: {name} could not be updated",
       "message": "Could not connect to environment. Please check your credentials and try again. {error}"
@@ -89,7 +95,8 @@
   },
   "statusHistory": {
     "empty": "No status changes recorded yet",
-    "emptyHint": "When this environment's status changes, the transition and the checks that caused it will appear here."
+    "emptyHint": "When this environment's status changes, the transition and the checks that caused it will appear here.",
+    "newProblems": "New problem while already red"
   },
   "check": {
     "recommendationSuffix": " (current: {current}, recommended: {recommended})",
@@ -933,7 +940,7 @@
     "eventTypes": "Event types",
     "eventTypesHint": "Choose which kinds of events you want to be notified about. Disabling one silences it on every channel.",
     "eventType": {
-      "status_degraded": "Status degraded",
+      "status_degraded": "Status degraded or new red check",
       "status_recovered": "Status recovered",
       "uptime_down": "Shop is down",
       "uptime_recovered": "Shop is back up",
