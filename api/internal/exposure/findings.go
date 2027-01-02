@@ -171,7 +171,8 @@ func isRuntime(packageName string) bool {
 }
 
 // Target is the version that closes all findings of a group, or empty when that
-// is not known. needsShopware says that only a Shopware update brings it.
+// is not known. needsShopware says that the line has no fix, and that Shopware
+// decides which line a shop can use. It does not say which release has one.
 func Target(u Update, group []Finding) (target string, needsShopware bool) {
 	switch u.Subject {
 	case shopwareSubject:
@@ -184,21 +185,29 @@ func Target(u Update, group []Finding) (target string, needsShopware bool) {
 		}
 		return target, false
 	}
-	installed, affected := "", make([]string, 0, len(group))
-	for _, f := range group {
-		affected = append(affected, f.Row.AffectedVersions)
-		if installed == "" || version.Compare(f.Row.InstalledVersion, installed) > 0 {
-			installed = f.Row.InstalledVersion
-		}
-	}
-	// Every shop repeats the same few ranges, and checking them is slow.
-	slices.Sort(affected)
-	affected = slices.Compact(affected)
-	target = version.FirstFixed(installed, affected, strings.Count(u.Line, ".")+1)
+	target = version.FirstFixed(newestInstalled(group), affectedRanges(group), strings.Count(u.Line, ".")+1)
 	if u.Subject == symfonySubject && target != "" && version.ReleaseLine(target, 2) != u.Line {
 		return "", true
 	}
 	return target, false
+}
+
+func newestInstalled(group []Finding) string {
+	return slices.MaxFunc(group, func(a, b Finding) int {
+		return version.Compare(a.Row.InstalledVersion, b.Row.InstalledVersion)
+	}).Row.InstalledVersion
+}
+
+// affectedRanges lists what a fixed version must stay out of: the ranges of the
+// findings, and those of the packages that are updated together with them. Every
+// shop repeats the same few ranges, and checking them is slow.
+func affectedRanges(group []Finding) []string {
+	var ranges []string
+	for _, f := range group {
+		ranges = append(append(ranges, f.Row.AffectedVersions), f.Row.SiblingRanges...)
+	}
+	slices.Sort(ranges)
+	return slices.Compact(ranges)
 }
 
 // shopwareTarget is the lowest known version on the release line that is newer
@@ -214,11 +223,13 @@ func shopwareTarget(line string, group []Finding) string {
 		)
 	}
 	slices.SortFunc(candidates, version.Compare)
+	installed, ranges := newestInstalled(group), affectedRanges(group)
 	for _, candidate := range slices.Compact(candidates) {
-		if version.ReleaseLine(candidate, 2) == line && !slices.ContainsFunc(group, func(f Finding) bool {
-			affected, err := version.Satisfies(candidate, f.Row.AffectedVersions)
-			return affected || err != nil || !version.IsNewer(f.Row.InstalledVersion, candidate)
-		}) {
+		if version.ReleaseLine(candidate, 2) == line && version.IsNewer(installed, candidate) &&
+			!slices.ContainsFunc(ranges, func(affectedVersions string) bool {
+				affected, err := version.Satisfies(candidate, affectedVersions)
+				return affected || err != nil
+			}) {
 			return candidate
 		}
 	}

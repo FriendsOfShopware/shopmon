@@ -202,6 +202,17 @@ func TestTargetsFitTheInstalledVersions(t *testing.T) {
 	f.match(t, "LATER", "shopware/core", "6.7.8.0", "<6.7.10.0", f.alpha)
 	assert.Equal(t, "6.7.10.0", target("Shopware", "6.7"), "the version of one advisory can fix both")
 
+	// The first fix of the core is a version whose storefront is affected.
+	f.exec(t, `DELETE FROM environment_advisory_match`)
+	f.advisory(t, "MOVES", "high", "6.7.9.0")
+	f.match(t, "MOVES", "shopware/core", "6.7.8.0", "<6.7.9.0", f.alpha)
+	f.exec(t, `INSERT INTO composer_advisory_package (advisory_id, package_name, affected_versions) VALUES ('MOVES', 'shopware/storefront', '>=6.7.9.0,<6.7.11.0')`)
+	assert.Equal(t, "6.7.9.0", target("Shopware", "6.7"), "the storefront is not installed")
+	f.exec(t, `INSERT INTO environment_sbom_component (environment_id, package_name, version) VALUES ($1, 'shopware/storefront', '6.7.8.0')`, f.alpha)
+	assert.Empty(t, target("Shopware", "6.7"))
+	f.exec(t, `UPDATE composer_advisory SET recommended_upgrade = '6.7.11.0' WHERE advisory_id = 'MOVES'`)
+	assert.Equal(t, "6.7.11.0", target("Shopware", "6.7"))
+
 	// Shopware 6.6 pins Symfony 7.2, 6.7 pins 7.4.
 	f.advisory(t, "SYMFONY", "high", "")
 	f.match(t, "SYMFONY", "symfony/http-kernel", "v7.2.1", ">=7.2.0,<7.2.9|>=7.4.0,<7.4.5", f.alpha)

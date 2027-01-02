@@ -160,7 +160,7 @@
       "advisoryAlertShops": "{severity}: {title} ({id}) — {package} in {shops}",
       "advisoryAlertShopsShopmon": "{severity}: Shopmon advisory: {title} ({id}) — {package} in {shops}",
       "advisoryUpdate": "Update {subject} to {target}. Advisories: {count}, highest severity: {severity}, affected: {shops}",
-      "advisoryUpdateShopware": "Update Shopware to get a fixed {subject}. No {subject} {line} release fixes this. Advisories: {count}, highest severity: {severity}, affected: {shops}",
+      "advisoryUpdateShopware": "No {subject} {line} release fixes this. Update to a Shopware release that comes with a fixed {subject}. Advisories: {count}, highest severity: {severity}, affected: {shops}",
       "advisoryUpdateUnknown": "Update {subject} {line} to a fixed version. Advisories: {count}, highest severity: {severity}, affected: {shops}",
       "advisoryMore": "{count} more, see the details"
     },
@@ -433,7 +433,7 @@
       "protectedAdvisories": "{count} advisory in {environments} | {count} advisories in {environments}",
       "protectedBy": "Fixed by the installed security plugin",
       "to": "Update {name} to {version}",
-      "needsShopware": "Update Shopware to get a fixed {name}",
+      "needsShopware": "Update to a Shopware release that comes with a fixed {name}",
       "toUnknown": "Update {name} to a fixed version",
       "closes": "Closes {count} advisory | Closes {count} advisories",
       "open": "{count} open advisory | {count} open advisories",

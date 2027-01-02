@@ -385,7 +385,7 @@ func TestSummaryNamesTheShopwareUpdateThatBringsSymfony(t *testing.T) {
 	f.match(t, "CVE-1", "high", "symfony/mime", "v7.2.1", ">=7.2.0,<7.3.4", f.shops[0])
 	f.rematch(t)
 	require.NoError(t, f.svc.SendSummary(context.Background()))
-	assert.Contains(t, f.lastMail(t), "Update Shopware to get a fixed Symfony.")
+	assert.Contains(t, f.lastMail(t), "Update to a Shopware release that comes with a fixed Symfony.")
 }
 
 // unfoldQuotedPrintable strips MIME quoted-printable soft line breaks so

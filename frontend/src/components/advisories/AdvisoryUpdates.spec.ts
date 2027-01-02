@@ -92,7 +92,9 @@ describe("advisory updates", () => {
         update({ subject: "Symfony", line: "7.2", targetVersion: null, needsShopware: true }),
       ],
     });
-    expect(wrapper.text()).toContain("Update Shopware to get a fixed Symfony");
+    expect(wrapper.text()).toContain(
+      "Update to a Shopware release that comes with a fixed Symfony",
+    );
   });
 
   it("opens the urgent update with its shops, advisories and the plugin", async () => {

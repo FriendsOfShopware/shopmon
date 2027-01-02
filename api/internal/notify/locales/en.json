@@ -34,7 +34,7 @@
   "check.security.advisoryAlertShops": "{severity}: {title} ({id}) — {package} in {shops}",
   "check.security.advisoryAlertShopsShopmon": "{severity}: Shopmon advisory: {title} ({id}) — {package} in {shops}",
   "check.security.advisoryUpdate": "Update {subject} to {target}. Advisories: {count}, highest severity: {severity}, affected: {shops}",
-  "check.security.advisoryUpdateShopware": "Update Shopware to get a fixed {subject}. No {subject} {line} release fixes this. Advisories: {count}, highest severity: {severity}, affected: {shops}",
+  "check.security.advisoryUpdateShopware": "No {subject} {line} release fixes this. Update to a Shopware release that comes with a fixed {subject}. Advisories: {count}, highest severity: {severity}, affected: {shops}",
   "check.security.advisoryUpdateUnknown": "Update {subject} {line} to a fixed version. Advisories: {count}, highest severity: {severity}, affected: {shops}",
   "check.security.advisoryMore": "{count} more, see the details",
   "email.advisoryIntro": "There is an alert for several environments:",

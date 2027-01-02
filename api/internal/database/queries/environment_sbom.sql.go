@@ -841,7 +841,16 @@ SELECT e.organization_id, e.id AS environment_id, e.name AS environment_name,
        COALESCE(x.version, '')::text AS plugin_version,
        COALESCE(x.active AND x.installed, false)::bool AS plugin_active,
        (r.advisory_id IS NOT NULL)::bool AS told_routine,
-       (w.advisory_id IS NOT NULL)::bool AS told_summary
+       (w.advisory_id IS NOT NULL)::bool AS told_summary,
+       -- Shopware and Symfony packages are updated together. A version that
+       -- fixes this package must not be affected in another installed one.
+       ARRAY(
+         SELECT p.affected_versions FROM composer_advisory_package p
+         JOIN environment_sbom_component c ON c.environment_id = e.id AND c.package_name = p.package_name
+         WHERE p.advisory_id = a.advisory_id
+           AND split_part(m.package_name, '/', 1) IN ('shopware', 'symfony')
+           AND split_part(p.package_name, '/', 1) = split_part(m.package_name, '/', 1)
+       )::text[] AS sibling_ranges
 FROM environment_advisory_match m
 JOIN environment e ON e.id = m.environment_id
 JOIN composer_advisory a ON a.advisory_id = m.advisory_id
@@ -902,6 +911,7 @@ type ListOpenEnvironmentAdvisoriesRow struct {
 	PluginActive         bool            `json:"plugin_active"`
 	ToldRoutine          bool            `json:"told_routine"`
 	ToldSummary          bool            `json:"told_summary"`
+	SiblingRanges        []string        `json:"sibling_ranges"`
 }
 
 // Open advisories, with what decides how people learn about them: severity,
@@ -943,6 +953,7 @@ func (q *Queries) ListOpenEnvironmentAdvisories(ctx context.Context, arg ListOpe
 			&i.PluginActive,
 			&i.ToldRoutine,
 			&i.ToldSummary,
+			&i.SiblingRanges,
 		); err != nil {
 			return nil, err
 		}
