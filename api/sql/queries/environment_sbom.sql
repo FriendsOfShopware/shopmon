@@ -73,13 +73,15 @@ DELETE FROM environment_advisory_match
 WHERE environment_id = $1
   AND package_name IN ('php', 'mysql', 'mariadb');
 
--- Open advisories somebody may still have to be told about, with what decides
--- how: severity, package, security plugin and what was sent before. Reads what
--- was told, not whether a match row exists, so an alert that failed is retried
--- on the next pass. Same suppression predicate as in advisory_suppression.sql.
--- name: ListUntoldEnvironmentAdvisories :many
+-- Open advisories, with what decides how people learn about them: severity,
+-- package, security plugin and what was sent before. The advisories page reads
+-- them for some organizations. The alerts pass none and ask for what somebody
+-- may still have to be told about. That reads what was told, not whether a
+-- match row exists, so an alert that failed is retried on the next pass. Same
+-- suppression predicate as in advisory_suppression.sql.
+-- name: ListOpenEnvironmentAdvisories :many
 SELECT e.organization_id, e.id AS environment_id, e.name AS environment_name,
-       COALESCE(s.name, '')::text AS shop_name,
+       COALESCE(e.shop_id, 0)::int AS shop_id, COALESCE(s.name, '')::text AS shop_name,
        COALESCE(e.shopware_version, '')::text AS shopware_version, e.ignores,
        m.package_name, m.installed_version, m.affected_versions,
        a.advisory_id, a.title, a.cve, a.ghsa_id, a.severity, a.severity_override,
@@ -103,10 +105,11 @@ LEFT JOIN LATERAL (
 LEFT JOIN environment_advisory_notified r ON r.environment_id = e.id AND r.advisory_id = a.advisory_id AND r.kind = 'routine'
 LEFT JOIN environment_advisory_notified w ON w.environment_id = e.id AND w.advisory_id = a.advisory_id AND w.kind = 'summary'
 WHERE a.is_visible
-  AND NOT EXISTS (
+  AND (sqlc.narg('organization_ids')::text[] IS NULL OR e.organization_id = ANY(sqlc.narg('organization_ids')::text[]))
+  AND (NOT sqlc.arg('only_untold')::bool OR NOT EXISTS (
     SELECT 1 FROM environment_advisory_notified u
     WHERE u.environment_id = e.id AND u.advisory_id = a.advisory_id AND u.kind = 'urgent'
-  )
+  ))
   AND NOT EXISTS (
     SELECT 1 FROM advisory_suppression sup
     WHERE sup.shop_id = e.shop_id
@@ -116,6 +119,12 @@ WHERE a.is_visible
       AND (sup.expires_at IS NULL OR sup.expires_at > NOW())
   )
 ORDER BY e.organization_id, e.id, a.advisory_id, m.package_name;
+
+-- Shopmon can't match libraries of environments without a package list.
+-- name: CountEnvironmentsWithoutPackages :one
+SELECT COUNT(*)::int FROM environment e
+WHERE e.organization_id = ANY(sqlc.arg('organization_ids')::text[])
+  AND NOT EXISTS (SELECT 1 FROM environment_sbom_component c WHERE c.environment_id = e.id);
 
 -- Records everything one message was about in a single statement: a part of it
 -- would make the retry a different message. Takes pairs of environment and

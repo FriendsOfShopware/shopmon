@@ -6,6 +6,7 @@ import (
 
 	"github.com/friendsofshopware/shopmon/api/internal/api"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
+	"github.com/friendsofshopware/shopmon/api/internal/exposure"
 )
 
 // AffectedResult is the org-scoped list of environments matching an advisory,
@@ -90,6 +91,12 @@ func (s *Service) ListAffected(ctx context.Context, advisoryID string, organizat
 	}
 
 	return result, nil
+}
+
+// ListUpdates returns the updates that close the open advisories in the shops of
+// the organizations.
+func (s *Service) ListUpdates(ctx context.Context, organizationIDs []string) (api.AdvisoryUpdates, error) {
+	return exposure.LoadUpdates(ctx, s.queries, organizationIDs)
 }
 
 // ScopedListParams filters the user-facing advisory list.

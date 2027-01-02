@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { ref } from "vue";
-import { listAdvisories, listAdvisoryPackages, type Advisory } from "@/api/generated";
+import {
+  listAdvisories,
+  listAdvisoryPackages,
+  listAdvisoryUpdates,
+  type Advisory,
+  type AdvisoryUpdates,
+} from "@/api/generated";
 import FilterSelect from "@/components/FilterSelect.vue";
 import ListAdvisories from "./ListAdvisories.vue";
 
@@ -12,6 +18,7 @@ vi.mock("@/composables/useSession", () => ({ useSession: () => ({ session: mockS
 vi.mock("@/api/generated", () => ({
   listAdvisories: vi.fn(),
   listAdvisoryPackages: vi.fn(),
+  listAdvisoryUpdates: vi.fn(),
 }));
 
 enableAutoUnmount(afterEach);
@@ -43,6 +50,19 @@ function response(advisories: Advisory[] = [advisory], total = advisories.length
     data: { advisories, total, scopeCounts: { all: 40, affected: 2, suppressed: 1 } },
     response: new Response(),
   } as Awaited<ReturnType<typeof listAdvisories<false>>>;
+}
+
+function updatesResponse(data: Partial<AdvisoryUpdates> = {}) {
+  return {
+    data: {
+      updates: [],
+      protected: { advisories: [], shops: [] },
+      advisoryCount: 0,
+      shopsWithoutPackages: 0,
+      ...data,
+    },
+    response: new Response(),
+  } as unknown as Awaited<ReturnType<typeof listAdvisoryUpdates<false>>>;
 }
 
 function deferred<T>() {
@@ -77,6 +97,7 @@ describe("advisory listing", () => {
     vi.resetAllMocks();
     mockSession.value = { user: { id: "user-1" } };
     vi.mocked(listAdvisories).mockResolvedValue(response());
+    vi.mocked(listAdvisoryUpdates).mockResolvedValue(updatesResponse());
     vi.mocked(listAdvisoryPackages).mockResolvedValue({
       data: ["shopware/core"],
       response: new Response(),
@@ -87,6 +108,7 @@ describe("advisory listing", () => {
     mockSession.value = null;
     const { wrapper, router } = await setup("?scope=affected&sort=affected");
     expect(wrapper.find('[role="group"][aria-label="Advisory scope"]').exists()).toBe(false);
+    expect(listAdvisoryUpdates).not.toHaveBeenCalled();
     expect(listAdvisories).toHaveBeenLastCalledWith({
       query: { limit: 25, offset: 0, scope: "all", sort: "reported" },
     });
@@ -101,17 +123,52 @@ describe("advisory listing", () => {
     expect(router.currentRoute.value.query).toEqual({ q: "storefront" });
   });
 
-  it("shows shop scopes and defaults to affected for signed-in users", async () => {
+  it("starts with the updates for signed-in users, also from old links", async () => {
+    vi.mocked(listAdvisoryUpdates).mockResolvedValue(
+      updatesResponse({
+        advisoryCount: 3,
+        updates: [
+          {
+            subject: "twig/twig",
+            line: "3",
+            targetVersion: "3.32.1",
+            urgent: false,
+            packages: ["twig/twig"],
+            advisories: [{ id: "A", title: "Sandbox bypass", severity: "high" }],
+            shops: [],
+          },
+        ],
+      }),
+    );
+    const { wrapper } = await setup("?scope=affected");
+    const tabs = wrapper.get('[role="group"][aria-label="Advisory scope"]');
+    expect(tabs.text()).toMatch(/Updates\s*1\s*Accepted\s*1\s*All advisories\s*40/);
+    expect(wrapper.text()).toContain("1 update closes all 3 open advisories in your shops.");
+    expect(wrapper.text()).toContain("Update Twig to 3.32.1");
+    expect(wrapper.find("#advisory-search").exists()).toBe(false);
+  });
+
+  it("drops the filters of the catalog when it goes to the updates", async () => {
+    const { wrapper, router } = await setup("?scope=all&q=CVE&severity=high");
+    await wrapper.get('[aria-label="Advisory scope"] button').trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ scope: "updates" });
+    expect(wrapper.text()).toContain("None of your shops are affected");
+  });
+
+  it("does not claim that all is fine when the updates fail to load", async () => {
+    vi.mocked(listAdvisoryUpdates).mockRejectedValueOnce(new Error("Offline"));
     const { wrapper } = await setup();
-    expect(wrapper.find('[role="group"][aria-label="Advisory scope"]').exists()).toBe(true);
-    expect(listAdvisories).toHaveBeenLastCalledWith({
-      query: { limit: 25, offset: 0, scope: "affected", sort: "reported" },
-    });
+    expect(wrapper.get('[role="alert"]').text()).toContain("Failed to load advisories");
+    expect(wrapper.text()).not.toContain("None of your shops are affected");
+    await wrapper.get('[role="alert"] button').trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("None of your shops are affected");
   });
 
   it("keeps Shopmon-origin advisories labelled", async () => {
     vi.mocked(listAdvisories).mockResolvedValue(response([{ ...advisory, origin: "shopmon" }]));
-    const { wrapper } = await setup();
+    const { wrapper } = await setup("?scope=all");
     expect(wrapper.text()).toContain("Shopmon Advisory");
   });
 
@@ -172,7 +229,7 @@ describe("advisory listing", () => {
   it.each(["api", "network"])(
     "shows a retryable %s failure without an all-clear message or stale cards",
     async (kind) => {
-      const { wrapper, router } = await setup();
+      const { wrapper, router } = await setup("?scope=all");
       if (kind === "api") {
         vi.mocked(listAdvisories).mockResolvedValueOnce({
           error: { message: "Unavailable" },
@@ -181,7 +238,7 @@ describe("advisory listing", () => {
       } else {
         vi.mocked(listAdvisories).mockRejectedValueOnce(new Error("Offline"));
       }
-      await router.push("?scope=all");
+      await router.push("?scope=suppressed");
       await flushPromises();
       expect(wrapper.get('[role="alert"]').text()).toContain("Failed to load advisories");
       expect(wrapper.text()).not.toContain("None of your shops are affected");
@@ -197,8 +254,8 @@ describe("advisory listing", () => {
   it("ignores an older response that finishes after a newer request", async () => {
     const older = deferred<Awaited<ReturnType<typeof listAdvisories<false>>>>();
     vi.mocked(listAdvisories).mockReturnValueOnce(older.promise);
-    const { wrapper, router } = await setup();
-    await router.push("?scope=all");
+    const { wrapper, router } = await setup("?scope=all");
+    await router.push("?scope=suppressed");
     await flushPromises();
     older.resolve(response([{ ...advisory, title: "Stale advisory" }], 100));
     await flushPromises();
@@ -211,8 +268,8 @@ describe("advisory listing", () => {
     const older = deferred<Awaited<ReturnType<typeof listAdvisories<false>>>>();
     const newer = deferred<Awaited<ReturnType<typeof listAdvisories<false>>>>();
     vi.mocked(listAdvisories).mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
-    const { wrapper, router } = await setup();
-    await router.push("?scope=all");
+    const { wrapper, router } = await setup("?scope=all");
+    await router.push("?scope=suppressed");
     await flushPromises();
     older.resolve(response());
     await flushPromises();
@@ -225,7 +282,7 @@ describe("advisory listing", () => {
   it("loads advisories without waiting for package suggestions", async () => {
     const packages = deferred<Awaited<ReturnType<typeof listAdvisoryPackages<false>>>>();
     vi.mocked(listAdvisoryPackages).mockReturnValueOnce(packages.promise);
-    const { wrapper } = await setup();
+    const { wrapper } = await setup("?scope=all");
     expect(wrapper.text()).toContain(advisory.title);
     packages.resolve({ data: [], error: undefined, response: new Response() } as Awaited<
       ReturnType<typeof listAdvisoryPackages<false>>
@@ -253,7 +310,7 @@ describe("advisory listing", () => {
     try {
       const packages = deferred<Awaited<ReturnType<typeof listAdvisoryPackages<false>>>>();
       vi.mocked(listAdvisoryPackages).mockReturnValueOnce(packages.promise);
-      const { wrapper, router } = await setup();
+      const { wrapper, router } = await setup("?scope=all");
       await wrapper.get("#advisory-package").trigger("click");
       await flushPromises();
       const input = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
@@ -309,9 +366,9 @@ describe("advisory listing", () => {
 
   it("does not treat an unsubmitted search draft as an active filter", async () => {
     vi.mocked(listAdvisories).mockResolvedValue(response([]));
-    const { wrapper } = await setup();
+    const { wrapper } = await setup("?scope=all");
     await wrapper.get("input").setValue("draft");
-    expect(wrapper.text()).toContain("None of your shops are affected");
+    expect(wrapper.text()).toContain("No advisories found");
     expect(wrapper.text()).not.toContain("No advisories match your filters");
     expect(listAdvisories).toHaveBeenCalledTimes(1);
   });

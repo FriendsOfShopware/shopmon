@@ -21,6 +21,21 @@ export interface WhatsNewEntry {
 // notice, not refactorings or internal hardening.
 export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
   {
+    id: "2027-01-advisory-updates",
+    date: "2027-01-02",
+    to: { name: "account.advisories.list" },
+    content: {
+      en: {
+        title: "Security advisories, sorted by update",
+        text: "The Security Advisories page now lists the updates your shops need instead of every single advisory: what can't wait, what can come with your next update, and what the Shopware security plugin already fixes. Open an update to see its shops and the advisories it closes. Suppressed advisories are now called accepted.",
+      },
+      de: {
+        title: "Sicherheitsmeldungen nach Updates sortiert",
+        text: "Die Seite Sicherheitsmeldungen zeigt jetzt statt jeder einzelnen Meldung die Updates, die Ihre Shops brauchen: was nicht warten kann, was mit dem nächsten Update kommen darf und was das Shopware-Sicherheits-Plugin bereits behebt. Klappen Sie ein Update auf, um die Shops und die geschlossenen Meldungen zu sehen. Unterdrückte Meldungen heißen jetzt akzeptiert.",
+      },
+    },
+  },
+  {
     id: "2027-01-new-problems",
     date: "2027-01-02",
     content: {

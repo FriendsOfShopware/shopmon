@@ -189,6 +189,20 @@ func (q *Queries) CountComposerAdvisoriesScoped(ctx context.Context, arg CountCo
 	return i, err
 }
 
+const countEnvironmentsWithoutPackages = `-- name: CountEnvironmentsWithoutPackages :one
+SELECT COUNT(*)::int FROM environment e
+WHERE e.organization_id = ANY($1::text[])
+  AND NOT EXISTS (SELECT 1 FROM environment_sbom_component c WHERE c.environment_id = e.id)
+`
+
+// Shopmon can't match libraries of environments without a package list.
+func (q *Queries) CountEnvironmentsWithoutPackages(ctx context.Context, organizationIds []string) (int32, error) {
+	row := q.db.QueryRow(ctx, countEnvironmentsWithoutPackages, organizationIds)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const deleteEnvironmentAdvisoryMatches = `-- name: DeleteEnvironmentAdvisoryMatches :exec
 DELETE FROM environment_advisory_match WHERE environment_id = $1
 `
@@ -817,37 +831,9 @@ func (q *Queries) ListEnvironmentMatchedAdvisories(ctx context.Context, environm
 	return items, nil
 }
 
-const listOrganizationsWithRecentAdvisorySummary = `-- name: ListOrganizationsWithRecentAdvisorySummary :many
-SELECT DISTINCT e.organization_id
-FROM environment_advisory_notified n
-JOIN environment e ON e.id = n.environment_id
-WHERE n.kind = 'summary' AND n.notified_at > NOW() - INTERVAL '3 days'
-`
-
-// The summary runs several times on its day, to catch up after an outage.
-func (q *Queries) ListOrganizationsWithRecentAdvisorySummary(ctx context.Context) ([]string, error) {
-	rows, err := q.db.Query(ctx, listOrganizationsWithRecentAdvisorySummary)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var organization_id string
-		if err := rows.Scan(&organization_id); err != nil {
-			return nil, err
-		}
-		items = append(items, organization_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listUntoldEnvironmentAdvisories = `-- name: ListUntoldEnvironmentAdvisories :many
+const listOpenEnvironmentAdvisories = `-- name: ListOpenEnvironmentAdvisories :many
 SELECT e.organization_id, e.id AS environment_id, e.name AS environment_name,
-       COALESCE(s.name, '')::text AS shop_name,
+       COALESCE(e.shop_id, 0)::int AS shop_id, COALESCE(s.name, '')::text AS shop_name,
        COALESCE(e.shopware_version, '')::text AS shopware_version, e.ignores,
        m.package_name, m.installed_version, m.affected_versions,
        a.advisory_id, a.title, a.cve, a.ghsa_id, a.severity, a.severity_override,
@@ -871,10 +857,11 @@ LEFT JOIN LATERAL (
 LEFT JOIN environment_advisory_notified r ON r.environment_id = e.id AND r.advisory_id = a.advisory_id AND r.kind = 'routine'
 LEFT JOIN environment_advisory_notified w ON w.environment_id = e.id AND w.advisory_id = a.advisory_id AND w.kind = 'summary'
 WHERE a.is_visible
-  AND NOT EXISTS (
+  AND ($1::text[] IS NULL OR e.organization_id = ANY($1::text[]))
+  AND (NOT $2::bool OR NOT EXISTS (
     SELECT 1 FROM environment_advisory_notified u
     WHERE u.environment_id = e.id AND u.advisory_id = a.advisory_id AND u.kind = 'urgent'
-  )
+  ))
   AND NOT EXISTS (
     SELECT 1 FROM advisory_suppression sup
     WHERE sup.shop_id = e.shop_id
@@ -886,10 +873,16 @@ WHERE a.is_visible
 ORDER BY e.organization_id, e.id, a.advisory_id, m.package_name
 `
 
-type ListUntoldEnvironmentAdvisoriesRow struct {
+type ListOpenEnvironmentAdvisoriesParams struct {
+	OrganizationIds []string `json:"organization_ids"`
+	OnlyUntold      bool     `json:"only_untold"`
+}
+
+type ListOpenEnvironmentAdvisoriesRow struct {
 	OrganizationID       string          `json:"organization_id"`
 	EnvironmentID        int32           `json:"environment_id"`
 	EnvironmentName      string          `json:"environment_name"`
+	ShopID               int32           `json:"shop_id"`
 	ShopName             string          `json:"shop_name"`
 	ShopwareVersion      string          `json:"shopware_version"`
 	Ignores              json.RawMessage `json:"ignores"`
@@ -911,23 +904,26 @@ type ListUntoldEnvironmentAdvisoriesRow struct {
 	ToldSummary          bool            `json:"told_summary"`
 }
 
-// Open advisories somebody may still have to be told about, with what decides
-// how: severity, package, security plugin and what was sent before. Reads what
-// was told, not whether a match row exists, so an alert that failed is retried
-// on the next pass. Same suppression predicate as in advisory_suppression.sql.
-func (q *Queries) ListUntoldEnvironmentAdvisories(ctx context.Context) ([]ListUntoldEnvironmentAdvisoriesRow, error) {
-	rows, err := q.db.Query(ctx, listUntoldEnvironmentAdvisories)
+// Open advisories, with what decides how people learn about them: severity,
+// package, security plugin and what was sent before. The advisories page reads
+// them for some organizations. The alerts pass none and ask for what somebody
+// may still have to be told about. That reads what was told, not whether a
+// match row exists, so an alert that failed is retried on the next pass. Same
+// suppression predicate as in advisory_suppression.sql.
+func (q *Queries) ListOpenEnvironmentAdvisories(ctx context.Context, arg ListOpenEnvironmentAdvisoriesParams) ([]ListOpenEnvironmentAdvisoriesRow, error) {
+	rows, err := q.db.Query(ctx, listOpenEnvironmentAdvisories, arg.OrganizationIds, arg.OnlyUntold)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListUntoldEnvironmentAdvisoriesRow{}
+	items := []ListOpenEnvironmentAdvisoriesRow{}
 	for rows.Next() {
-		var i ListUntoldEnvironmentAdvisoriesRow
+		var i ListOpenEnvironmentAdvisoriesRow
 		if err := rows.Scan(
 			&i.OrganizationID,
 			&i.EnvironmentID,
 			&i.EnvironmentName,
+			&i.ShopID,
 			&i.ShopName,
 			&i.ShopwareVersion,
 			&i.Ignores,
@@ -951,6 +947,34 @@ func (q *Queries) ListUntoldEnvironmentAdvisories(ctx context.Context) ([]ListUn
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrganizationsWithRecentAdvisorySummary = `-- name: ListOrganizationsWithRecentAdvisorySummary :many
+SELECT DISTINCT e.organization_id
+FROM environment_advisory_notified n
+JOIN environment e ON e.id = n.environment_id
+WHERE n.kind = 'summary' AND n.notified_at > NOW() - INTERVAL '3 days'
+`
+
+// The summary runs several times on its day, to catch up after an outage.
+func (q *Queries) ListOrganizationsWithRecentAdvisorySummary(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listOrganizationsWithRecentAdvisorySummary)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var organization_id string
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

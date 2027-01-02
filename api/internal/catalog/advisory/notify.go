@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"slices"
 	"strconv"
@@ -17,9 +16,8 @@ import (
 	"go.opentelemetry.io/otel/codes"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
+	"github.com/friendsofshopware/shopmon/api/internal/exposure"
 	"github.com/friendsofshopware/shopmon/api/internal/notify"
-	"github.com/friendsofshopware/shopmon/api/internal/shopware/checker"
-	"github.com/friendsofshopware/shopmon/api/internal/version"
 )
 
 const (
@@ -37,30 +35,21 @@ const (
 	toldSummary = "summary"
 )
 
-// finding is an open advisory in one package of one environment.
-type finding struct {
-	row queries.ListUntoldEnvironmentAdvisoriesRow
-	// severity is the rating people see: an admin's, else the published one.
-	severity string
-	urgent   bool
-	plugin   checker.PluginResolution
-}
-
 // told is the unit that people are told about.
 type told struct {
 	environmentID int32
 	advisoryID    string
 }
 
-func (f finding) told() told {
-	return told{f.row.EnvironmentID, f.row.AdvisoryID}
+func toldOf(f exposure.Finding) told {
+	return told{f.Row.EnvironmentID, f.Row.AdvisoryID}
 }
 
-func (f finding) shop() string {
-	if f.row.ShopName != "" {
-		return f.row.ShopName + " · " + f.row.EnvironmentName
+func shopOf(f exposure.Finding) string {
+	if f.Row.ShopName != "" {
+		return f.Row.ShopName + " · " + f.Row.EnvironmentName
 	}
-	return f.row.EnvironmentName
+	return f.Row.EnvironmentName
 }
 
 // notifyNewAdvisories tells people about advisories that have just started
@@ -76,18 +65,18 @@ func (s *Service) notifyNewAdvisories(ctx context.Context) error {
 	if s.notifier == nil {
 		return nil
 	}
-	findings, err := s.loadFindings(ctx)
+	findings, err := s.untoldFindings(ctx)
 	if err != nil {
 		return err
 	}
 	var errs []error
 	for _, orgID := range slices.Sorted(maps.Keys(findings)) {
-		var urgent, routine []finding
+		var urgent, routine []exposure.Finding
 		for _, f := range findings[orgID] {
 			switch {
-			case f.urgent:
+			case f.Urgent:
 				urgent = append(urgent, f)
-			case !f.row.ToldRoutine && !f.row.ToldSummary:
+			case !f.Row.ToldRoutine && !f.Row.ToldSummary:
 				routine = append(routine, f)
 			}
 		}
@@ -109,7 +98,7 @@ func (s *Service) SendSummary(ctx context.Context) error {
 		return nil
 	}
 
-	findings, err := s.loadFindings(ctx)
+	findings, err := s.untoldFindings(ctx)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
@@ -127,7 +116,7 @@ func (s *Service) SendSummary(ctx context.Context) error {
 		if slices.Contains(sent, orgID) {
 			continue
 		}
-		open := slices.DeleteFunc(findings[orgID], func(f finding) bool { return f.urgent || f.row.ToldSummary })
+		open := slices.DeleteFunc(findings[orgID], func(f exposure.Finding) bool { return f.Urgent || f.Row.ToldSummary })
 		if len(open) == 0 {
 			continue
 		}
@@ -147,84 +136,19 @@ func (s *Service) SendSummary(ctx context.Context) error {
 	return nil
 }
 
-// loadFindings returns the advisories per organization that somebody may have
+// untoldFindings returns the advisories per organization that somebody may have
 // to be told about. It leaves out what the shop ignores and what its security
 // plugin fixes. Neither is marked, so it comes back when that changes.
-func (s *Service) loadFindings(ctx context.Context) (map[string][]finding, error) {
-	rows, err := s.queries.ListUntoldEnvironmentAdvisories(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list untold advisories: %w", err)
-	}
-	// Without the plugin's fixes every advisory would look open. A late alert
-	// is better than a wrong one, and the next pass is an hour away.
-	fixes, err := s.loadPluginFixes(ctx)
+func (s *Service) untoldFindings(ctx context.Context) (map[string][]exposure.Finding, error) {
+	open, _, err := exposure.Load(ctx, s.queries, queries.ListOpenEnvironmentAdvisoriesParams{OnlyUntold: true})
 	if err != nil {
 		return nil, err
 	}
-
-	ignores := make(map[int32][]string)
-	out := make(map[string][]finding)
-	for _, row := range rows {
-		ignored, ok := ignores[row.EnvironmentID]
-		if !ok && len(row.Ignores) > 0 {
-			if err := json.Unmarshal(row.Ignores, &ignored); err != nil {
-				slog.ErrorContext(ctx, "failed to unmarshal environment ignores", "environmentId", row.EnvironmentID, "error", err)
-			}
-		}
-		ignores[row.EnvironmentID] = ignored
-		if slices.Contains(ignored, checker.SecurityCheckID(deref(row.Cve), deref(row.GhsaID), row.AdvisoryID)) {
-			continue
-		}
-
-		f := finding{row: row, severity: deref(row.Severity)}
-		if override := strings.TrimSpace(deref(row.SeverityOverride)); override != "" {
-			f.severity = override
-		}
-		f.severity = strings.ToLower(strings.TrimSpace(f.severity))
-		f.plugin = fixes.Resolve(deref(row.GhsaID), row.PackageName, row.ShopwareVersion, &checker.Extension{
-			Name: "SwagPlatformSecurity", Version: row.PluginVersion, Active: row.PluginActive, Installed: row.PluginActive,
-		})
-		if f.plugin.State == checker.CoverageCovered {
-			continue
-		}
-		f.urgent = checker.IsUrgentAdvisory(f.severity, row.PackageName)
-		out[row.OrganizationID] = append(out[row.OrganizationID], f)
-	}
-
-	// An advisory is told as a whole: where it is urgent for Shopware, the
-	// library it also affects in that shop belongs into the same alert.
-	for _, findings := range out {
-		urgent := make(map[told]bool)
-		for _, f := range findings {
-			if f.urgent {
-				urgent[f.told()] = true
-			}
-		}
-		for i := range findings {
-			findings[i].urgent = urgent[findings[i].told()]
-		}
+	out := make(map[string][]exposure.Finding)
+	for _, f := range open {
+		out[f.Row.OrganizationID] = append(out[f.Row.OrganizationID], f)
 	}
 	return out, nil
-}
-
-func (s *Service) loadPluginFixes(ctx context.Context) (checker.PluginFixes, error) {
-	rows, err := s.queries.ListSecurityPluginFixes(ctx)
-	if err != nil {
-		return checker.PluginFixes{}, fmt.Errorf("list security plugin fixes: %w", err)
-	}
-	branches, err := s.queries.ListSecurityPluginCoverage(ctx)
-	if err != nil {
-		return checker.PluginFixes{}, fmt.Errorf("list security plugin coverage: %w", err)
-	}
-	fixes := make([]checker.PluginFix, 0, len(rows))
-	for _, row := range rows {
-		fixes = append(fixes, checker.PluginFix{GhsaID: row.GhsaID, Branch: row.PluginBranch, PluginVersion: row.PluginVersion})
-	}
-	coverage := make(checker.PluginCoverage, len(branches))
-	for _, row := range branches {
-		coverage[row.PluginBranch] = int(row.GhsaCount)
-	}
-	return checker.NewPluginFixes(fixes, coverage), nil
 }
 
 // notifyOrganization sends one message about the findings to everybody who
@@ -232,15 +156,15 @@ func (s *Service) loadPluginFixes(ctx context.Context) (checker.PluginFixes, err
 // environments one person or channel covers.
 func (s *Service) notifyOrganization(
 	ctx context.Context, orgID string, eventType notify.EventType, kind string,
-	findings []finding, build func([]finding) notify.Event,
+	findings []exposure.Finding, build func([]exposure.Finding) notify.Event,
 ) error {
 	if len(findings) == 0 {
 		return nil
 	}
 
-	byEnvironment := make(map[int32][]finding)
+	byEnvironment := make(map[int32][]exposure.Finding)
 	for _, f := range findings {
-		byEnvironment[f.row.EnvironmentID] = append(byEnvironment[f.row.EnvironmentID], f)
+		byEnvironment[f.Row.EnvironmentID] = append(byEnvironment[f.Row.EnvironmentID], f)
 	}
 	environmentIDs := slices.Sorted(maps.Keys(byEnvironment))
 
@@ -277,18 +201,18 @@ func (s *Service) notifyOrganization(
 	for _, d := range deliveries {
 		delivered[delivery{d.Target, told{d.EnvironmentID, d.AdvisoryID}}] = true
 	}
-	pending := func(target string, ids []int32) []finding {
-		var open []finding
+	pending := func(target string, ids []int32) []exposure.Finding {
+		var open []exposure.Finding
 		for _, id := range ids {
 			for _, f := range byEnvironment[id] {
-				if !delivered[delivery{target, f.told()}] {
+				if !delivered[delivery{target, toldOf(f)}] {
 					open = append(open, f)
 				}
 			}
 		}
 		return open
 	}
-	reached := make(map[string][]finding)
+	reached := make(map[string][]exposure.Finding)
 
 	res := s.notifier.DispatchGrouped(ctx, notify.GroupedEvent{
 		Type: eventType, OrgID: orgID, EnvironmentIDs: environmentIDs, Recipients: recipients,
@@ -333,19 +257,19 @@ func (s *Service) notifyOrganization(
 }
 
 // toldPairs lists what the findings are about as two parallel lists.
-func toldPairs(findings []finding) (environmentIDs []int32, advisoryIDs []string) {
+func toldPairs(findings []exposure.Finding) (environmentIDs []int32, advisoryIDs []string) {
 	for _, f := range findings {
-		environmentIDs = append(environmentIDs, f.row.EnvironmentID)
-		advisoryIDs = append(advisoryIDs, f.row.AdvisoryID)
+		environmentIDs = append(environmentIDs, f.Row.EnvironmentID)
+		advisoryIDs = append(advisoryIDs, f.Row.AdvisoryID)
 	}
 	return environmentIDs, advisoryIDs
 }
 
 // findingsKey identifies a set of findings.
-func findingsKey(findings []finding) string {
+func findingsKey(findings []exposure.Finding) string {
 	keys := make([]string, 0, len(findings))
 	for _, f := range findings {
-		keys = append(keys, strconv.Itoa(int(f.row.EnvironmentID))+":"+f.row.AdvisoryID)
+		keys = append(keys, strconv.Itoa(int(f.Row.EnvironmentID))+":"+f.Row.AdvisoryID)
 	}
 	slices.Sort(keys)
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(slices.Compact(keys), "\x00"))))
@@ -353,12 +277,12 @@ func findingsKey(findings []finding) string {
 
 // advisoryEvent builds the message that names each advisory, once per package
 // because shops may have different ones of them.
-func advisoryEvent(key string) func([]finding) notify.Event {
-	return func(findings []finding) notify.Event {
-		advisories := groupBy(findings, func(f finding) string { return f.row.AdvisoryID })
-		groups := groupBy(findings, func(f finding) string { return f.row.AdvisoryID + " " + f.row.PackageName })
-		slices.SortStableFunc(groups, func(a, b []finding) int {
-			return cmp.Or(compareSeverity(a[0].severity, b[0].severity), cmp.Compare(a[0].row.AdvisoryID, b[0].row.AdvisoryID))
+func advisoryEvent(key string) func([]exposure.Finding) notify.Event {
+	return func(findings []exposure.Finding) notify.Event {
+		advisories := exposure.GroupBy(findings, func(f exposure.Finding) string { return f.Row.AdvisoryID })
+		groups := exposure.GroupBy(findings, func(f exposure.Finding) string { return f.Row.AdvisoryID + " " + f.Row.PackageName })
+		slices.SortStableFunc(groups, func(a, b []exposure.Finding) int {
+			return cmp.Or(exposure.CompareSeverity(a[0].Severity, b[0].Severity), cmp.Compare(a[0].Row.AdvisoryID, b[0].Row.AdvisoryID))
 		})
 		shops := shopNames(findings)
 
@@ -372,7 +296,7 @@ func advisoryEvent(key string) func([]finding) notify.Event {
 			ev.TitleKey = key + ".titleShops"
 			ev.EmailIntroKey = "email.advisoryIntro"
 		}
-		ev.Reasons = capLines(groups, func(group []finding) notify.StatusReason {
+		ev.Reasons = capLines(groups, func(group []exposure.Finding) notify.StatusReason {
 			return advisoryLine(group, len(shops) > 1)
 		})
 		return ev
@@ -381,17 +305,17 @@ func advisoryEvent(key string) func([]finding) notify.Event {
 
 // advisoryLine names one advisory and, when the message covers several shops,
 // the ones it affects.
-func advisoryLine(group []finding, nameShops bool) notify.StatusReason {
+func advisoryLine(group []exposure.Finding, nameShops bool) notify.StatusReason {
 	f := group[0]
 	params := map[string]any{
-		"title":            f.row.Title,
-		"id":               advisoryPublicID(f.row.Cve, f.row.GhsaID, f.row.AdvisoryID),
-		"severity":         displaySeverity(f.severity),
-		"package":          f.row.PackageName,
-		"installedVersion": f.row.InstalledVersion,
+		"title":            f.Row.Title,
+		"id":               advisoryPublicID(f.Row.Cve, f.Row.GhsaID, f.Row.AdvisoryID),
+		"severity":         displaySeverity(f.Severity),
+		"package":          f.Row.PackageName,
+		"installedVersion": f.Row.InstalledVersion,
 	}
 	key := "check.security.advisoryAlert"
-	if f.row.Origin == "shopmon" {
+	if f.Row.Origin == "shopmon" {
 		// A Shopmon early warning is not an official CVE yet, and the message
 		// has to say so like the UI does.
 		key += "Shopmon"
@@ -399,17 +323,17 @@ func advisoryLine(group []finding, nameShops bool) notify.StatusReason {
 	if nameShops {
 		key = strings.Replace(key, "advisoryAlert", "advisoryAlertShops", 1)
 		params["shops"] = nameList(shopNames(group))
-	} else if fix := recommendedFix(f.row.RecommendedUpgrade, f.row.FirstPatchedVersions, f.row.InstalledVersion); fix != "" {
-		params["current"], params["recommended"] = f.row.InstalledVersion, fix
+	} else if fix := recommendedFix(f.Row.RecommendedUpgrade, f.Row.FirstPatchedVersions, f.Row.InstalledVersion); fix != "" {
+		params["current"], params["recommended"] = f.Row.InstalledVersion, fix
 	}
-	return notify.StatusReason{Level: severityLevel(f.urgent), Key: key, Params: params, Source: "security"}
+	return notify.StatusReason{Level: severityLevel(f.Urgent), Key: key, Params: params, Source: "security"}
 }
 
 // summaryEvent builds the weekly message, which names the updates.
-func summaryEvent(organization string) func([]finding) notify.Event {
-	return func(findings []finding) notify.Event {
-		advisories := groupBy(findings, func(f finding) string { return f.row.AdvisoryID })
-		updates := groupUpdates(findings)
+func summaryEvent(organization string) func([]exposure.Finding) notify.Event {
+	return func(findings []exposure.Finding) notify.Event {
+		advisories := exposure.GroupBy(findings, func(f exposure.Finding) string { return f.Row.AdvisoryID })
+		updates := exposure.GroupUpdates(findings, exposure.SmallestUpdate)
 		return notify.Event{
 			TitleKey:      "notification.advisorySummary.title",
 			MessageKey:    "notification.advisorySummary.message",
@@ -421,89 +345,18 @@ func summaryEvent(organization string) func([]finding) notify.Event {
 	}
 }
 
-// groupUpdates groups findings by the update that closes them, the worst and
-// largest first. Other release lines need another version and stay apart.
-func groupUpdates(findings []finding) [][]finding {
-	groups := groupBy(findings, func(f finding) string {
-		subject, line := updateSubject(f)
-		return subject + " " + line
-	})
-	worst := func(group []finding) string {
-		return slices.MinFunc(group, func(a, b finding) int { return compareSeverity(a.severity, b.severity) }).severity
-	}
-	slices.SortStableFunc(groups, func(a, b []finding) int {
-		return cmp.Or(compareSeverity(worst(a), worst(b)), cmp.Compare(len(b), len(a)), cmp.Compare(a[0].row.PackageName, b[0].row.PackageName))
-	})
-	return groups
-}
-
-// updateSubject is what has to be updated, and the release line it is on.
-func updateSubject(f finding) (subject, line string) {
-	parts := strings.Split(strings.TrimPrefix(f.row.InstalledVersion, "v"), ".")
-	switch {
-	case checker.IsShopwarePackage(f.row.PackageName):
-		// The plugin is the smaller step where it has the fix.
-		if f.plugin.RequiredVersion != "" {
-			return "SwagPlatformSecurity", f.plugin.RequiredVersion[:strings.IndexByte(f.plugin.RequiredVersion+".", '.')]
-		}
-		return "Shopware", strings.Join(parts[:min(2, len(parts))], ".")
-	case f.row.PackageName == "php" || f.row.PackageName == "mysql" || f.row.PackageName == "mariadb":
-		return f.row.PackageName, strings.Join(parts[:min(2, len(parts))], ".")
-	default:
-		return f.row.PackageName, parts[0]
-	}
-}
-
-// updateTarget is the version that closes all findings of a group, or empty
-// when that is not known for each of them.
-func updateTarget(group []finding) string {
-	subject, line := updateSubject(group[0])
-	if subject == "SwagPlatformSecurity" || subject == "Shopware" {
-		target := ""
-		for _, f := range group {
-			fix := f.plugin.RequiredVersion
-			if subject == "Shopware" {
-				fix = patchedVersion(f.row.FirstPatchedVersions, line)
-			}
-			if fix == "" {
-				return ""
-			}
-			if target == "" || version.Compare(fix, target) > 0 {
-				target = fix
-			}
-		}
-		// GitHub's version is the lowest of all Shopware packages, and a later
-		// advisory can affect it again.
-		if subject == "Shopware" && slices.ContainsFunc(group, func(f finding) bool {
-			affected, err := version.Satisfies(target, f.row.AffectedVersions)
-			return affected || err != nil
-		}) {
-			return ""
-		}
-		return target
-	}
-	installed, affected := "", make([]string, 0, len(group))
-	for _, f := range group {
-		affected = append(affected, f.row.AffectedVersions)
-		if installed == "" || version.Compare(f.row.InstalledVersion, installed) > 0 {
-			installed = f.row.InstalledVersion
-		}
-	}
-	return version.FirstFixed(installed, affected, strings.Count(line, ".")+1)
-}
-
-func updateLine(group []finding) notify.StatusReason {
-	subject, line := updateSubject(group[0])
-	worst := slices.MinFunc(group, func(a, b finding) int { return compareSeverity(a.severity, b.severity) })
+func updateLine(group []exposure.Finding) notify.StatusReason {
+	update := exposure.SmallestUpdate(group[0])
+	worst := slices.MinFunc(group, func(a, b exposure.Finding) int { return exposure.CompareSeverity(a.Severity, b.Severity) })
 	params := map[string]any{
-		"subject":  subject,
-		"line":     line,
-		"count":    len(groupBy(group, func(f finding) string { return f.row.AdvisoryID })),
-		"severity": displaySeverity(worst.severity),
+		"subject":  update.Subject,
+		"line":     update.Line,
+		"count":    len(exposure.GroupBy(group, func(f exposure.Finding) string { return f.Row.AdvisoryID })),
+		"severity": displaySeverity(worst.Severity),
 		"shops":    nameList(shopNames(group)),
 	}
 	key := "check.security.advisoryUpdateUnknown"
-	if target := updateTarget(group); target != "" {
+	if target := exposure.Target(update, group); target != "" {
 		key = "check.security.advisoryUpdate"
 		params["target"] = target
 	}
@@ -511,7 +364,7 @@ func updateLine(group []finding) notify.StatusReason {
 }
 
 // capLines renders the first groups and counts the rest in a last line.
-func capLines(groups [][]finding, line func([]finding) notify.StatusReason) []notify.StatusReason {
+func capLines(groups [][]exposure.Finding, line func([]exposure.Finding) notify.StatusReason) []notify.StatusReason {
 	lines := make([]notify.StatusReason, 0, min(len(groups), maxNotifiedLines+1))
 	for _, group := range groups[:min(len(groups), maxNotifiedLines)] {
 		lines = append(lines, line(group))
@@ -526,39 +379,22 @@ func capLines(groups [][]finding, line func([]finding) notify.StatusReason) []no
 
 // advisoriesLink points at the one advisory or the one environment the
 // message is about, else at the list of all advisories.
-func advisoriesLink(findings []finding, advisories [][]finding) notify.Link {
+func advisoriesLink(findings []exposure.Finding, advisories [][]exposure.Finding) notify.Link {
 	if len(advisories) == 1 {
-		return notify.Link{Name: "account.advisories.detail", Params: map[string]string{"id": findings[0].row.AdvisoryID}}
+		return notify.Link{Name: "account.advisories.detail", Params: map[string]string{"id": findings[0].Row.AdvisoryID}}
 	}
-	id := findings[0].row.EnvironmentID
-	if slices.ContainsFunc(findings, func(f finding) bool { return f.row.EnvironmentID != id }) {
+	id := findings[0].Row.EnvironmentID
+	if slices.ContainsFunc(findings, func(f exposure.Finding) bool { return f.Row.EnvironmentID != id }) {
 		return notify.Link{Name: "account.advisories.list", Params: map[string]string{}}
 	}
 	return notify.Link{Name: "account.environments.detail", Params: map[string]string{"environmentId": strconv.Itoa(int(id))}}
 }
 
-// groupBy collects findings with the same key, in order of appearance.
-func groupBy(findings []finding, key func(finding) string) [][]finding {
-	index := make(map[string]int)
-	var groups [][]finding
-	for _, f := range findings {
-		k := key(f)
-		i, ok := index[k]
-		if !ok {
-			i = len(groups)
-			index[k] = i
-			groups = append(groups, nil)
-		}
-		groups[i] = append(groups[i], f)
-	}
-	return groups
-}
-
 // shopNames lists the environments of the findings, each once.
-func shopNames(findings []finding) []string {
+func shopNames(findings []exposure.Finding) []string {
 	var names []string
-	for _, group := range groupBy(findings, func(f finding) string { return strconv.Itoa(int(f.row.EnvironmentID)) }) {
-		names = append(names, group[0].shop())
+	for _, group := range exposure.GroupBy(findings, func(f exposure.Finding) string { return strconv.Itoa(int(f.Row.EnvironmentID)) }) {
+		names = append(names, shopOf(group[0]))
 	}
 	return names
 }
@@ -568,17 +404,6 @@ func nameList(names []string) string {
 		return strings.Join(names, ", ")
 	}
 	return strings.Join(names[:maxNamedShops], ", ") + fmt.Sprintf(" (+%d)", len(names)-maxNamedShops)
-}
-
-func compareSeverity(a, b string) int {
-	order := []string{"critical", "high", "medium", "low", "none"}
-	rank := func(severity string) int {
-		if i := slices.Index(order, severity); i >= 0 {
-			return i
-		}
-		return len(order)
-	}
-	return cmp.Compare(rank(a), rank(b))
 }
 
 func deref(s *string) string {
@@ -606,19 +431,6 @@ func severityLevel(urgent bool) string {
 		return "red"
 	}
 	return "yellow"
-}
-
-// patchedVersion returns GitHub's first patched version for a release line.
-func patchedVersion(raw json.RawMessage, line string) string {
-	var byLine map[string]string
-	if len(raw) == 0 {
-		return ""
-	}
-	if err := json.Unmarshal(raw, &byLine); err != nil {
-		slog.Warn("failed to unmarshal first patched versions", "error", err)
-		return ""
-	}
-	return strings.TrimSpace(byLine[line])
 }
 
 // recommendedFix is the least-disruptive upgrade we can name: an admin-set

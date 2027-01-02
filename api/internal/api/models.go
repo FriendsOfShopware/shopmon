@@ -996,6 +996,70 @@ type AdvisoryListResponse struct {
 	Total int `json:"total"`
 }
 
+// AdvisoryUpdates lists the updates that close the open advisories in the
+// caller's shops. Accepted and ignored advisories are left out.
+type AdvisoryUpdates struct {
+	Updates []AdvisoryUpdate `json:"updates"`
+
+	// Protected What the installed Shopware security plugin already fixes.
+	Protected AdvisoryProtection `json:"protected"`
+
+	// AdvisoryCount Open advisories. One can need several updates.
+	AdvisoryCount int `json:"advisoryCount"`
+
+	// ShopsWithoutPackages Environments whose libraries Shopmon can't check, because they report no package list.
+	ShopsWithoutPackages int `json:"shopsWithoutPackages"`
+}
+
+// AdvisoryUpdate is one update and the advisories it closes.
+type AdvisoryUpdate struct {
+	// Subject What to update: "Shopware", "Symfony", "php", "mysql", "mariadb" or a Composer package.
+	Subject string `json:"subject"`
+
+	// Line Installed release line, such as "6.7" for Shopware or "3" for a library.
+	Line string `json:"line"`
+
+	// TargetVersion Lowest version that closes every advisory of this update. Null when none is known.
+	TargetVersion *string `json:"targetVersion"`
+
+	// Urgent Whether it closes an advisory that can't wait for the next regular update.
+	Urgent bool `json:"urgent"`
+
+	// Packages Affected Composer packages. Empty for Shopware and for what the server runs.
+	Packages []string `json:"packages"`
+
+	// Advisories Worst first.
+	Advisories []DashboardAdvisory `json:"advisories"`
+
+	// Shops Oldest installed version first.
+	Shops []AdvisoryUpdateShop `json:"shops"`
+
+	// Plugin Security plugin version that fixes some of the advisories without a Shopware update. Missing when there is none.
+	Plugin *AdvisoryPluginAlternative `json:"plugin,omitempty"`
+}
+
+// AdvisoryUpdateShop is an environment that needs an update.
+type AdvisoryUpdateShop struct {
+	EnvironmentId    int    `json:"environmentId"`
+	EnvironmentName  string `json:"environmentName"`
+	ShopId           int    `json:"shopId"`
+	ShopName         string `json:"shopName"`
+	InstalledVersion string `json:"installedVersion"`
+}
+
+// AdvisoryPluginAlternative is a security plugin version and how many
+// advisories of a Shopware update it fixes too.
+type AdvisoryPluginAlternative struct {
+	Version       string `json:"version"`
+	AdvisoryCount int    `json:"advisoryCount"`
+}
+
+// AdvisoryProtection is what the installed security plugin fixes, and where.
+type AdvisoryProtection struct {
+	Advisories []DashboardAdvisory  `json:"advisories"`
+	Shops      []AdvisoryUpdateShop `json:"shops"`
+}
+
 // AdvisoryScopeCounts defines model for AdvisoryScopeCounts.
 type AdvisoryScopeCounts struct {
 	// Affected Of those, how many affect the caller's environments and are not suppressed
