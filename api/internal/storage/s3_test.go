@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -62,4 +64,25 @@ func TestDeleteDeploymentOutputTimesOut(t *testing.T) {
 	default:
 	}
 	assert.True(t, requestReceived, "S3 server did not receive delete request")
+}
+
+func TestDeploymentOutputSizeLimit(t *testing.T) {
+	encoder, err := zstd.NewWriter(nil)
+	require.NoError(t, err)
+	defer func() { _ = encoder.Close() }()
+	for _, size := range []int{maxDeploymentOutputBytes, maxDeploymentOutputBytes + 1} {
+		compressed := encoder.EncodeAll(bytes.Repeat([]byte("x"), size), nil)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(compressed) }))
+		t.Cleanup(server.Close)
+		storage, err := NewS3Storage(server.URL, "access-key", "secret-key", "shopmon", "us-east-1")
+		require.NoError(t, err)
+		output, err := storage.GetDeploymentOutput(t.Context(), 8)
+		if size > maxDeploymentOutputBytes {
+			require.ErrorContains(t, err, "deployment output exceeds")
+			require.Empty(t, output)
+		} else {
+			require.NoError(t, err)
+			require.Len(t, output, size)
+		}
+	}
 }

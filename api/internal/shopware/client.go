@@ -20,6 +20,8 @@ import (
 // from a token that lapses mid-request.
 const tokenExpiryMargin = 30 * time.Second
 
+const maxResponseBytes = 16 << 20
+
 type Client struct {
 	baseURL      string
 	clientID     string
@@ -150,7 +152,7 @@ func (c *Client) fetchToken(ctx context.Context) (string, error) {
 	}
 
 	var tokenResp tokenResponse
-	if err := json.NewDecoder(resp.Body).Decode(&tokenResp); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&tokenResp); err != nil {
 		return "", fmt.Errorf("decode token response: %w", err)
 	}
 
@@ -183,7 +185,7 @@ func (c *Client) Authenticate(ctx context.Context) error {
 // request performs an authenticated Admin API call. HTTP client tracing comes
 // from httputil's otelhttp transport (span name METHOD host/path); we do not
 // create a second Internal span that would duplicate that client span in Datadog.
-// maxBytes caps the response body; 0 means no cap.
+// maxBytes caps the response body; 0 uses the default limit.
 func (c *Client) request(ctx context.Context, method, path string, body any, maxBytes int64, retry bool) ([]byte, error) {
 	token, err := c.getToken(ctx)
 	if err != nil {
@@ -230,15 +232,14 @@ func (c *Client) request(ctx context.Context, method, path string, body any, max
 		return c.request(ctx, method, path, body, maxBytes, false)
 	}
 
-	var reader io.Reader = resp.Body
-	if maxBytes > 0 {
-		reader = io.LimitReader(resp.Body, maxBytes+1)
+	if maxBytes <= 0 || maxBytes > maxResponseBytes {
+		maxBytes = maxResponseBytes
 	}
-	respBody, err := io.ReadAll(reader)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
 	}
-	if maxBytes > 0 && int64(len(respBody)) > maxBytes {
+	if int64(len(respBody)) > maxBytes {
 		return nil, ErrResponseTooLarge
 	}
 

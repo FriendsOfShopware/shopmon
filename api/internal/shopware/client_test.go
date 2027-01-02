@@ -272,3 +272,20 @@ func TestClientSendsShopmonUserAgent(t *testing.T) {
 	assert.NotContains(t, tokenUA, "Go-http-client")
 	assert.NotContains(t, apiUA, "Go-http-client")
 }
+
+func TestDefaultResponseLimit(t *testing.T) {
+	ts := newTestServer()
+	t.Cleanup(ts.Close)
+	ts.apiBody = strings.Repeat("x", maxResponseBytes+1)
+	body, err := newTestClient(ts.URL).Get(t.Context(), "/api/test")
+	require.ErrorIs(t, err, ErrResponseTooLarge)
+	require.Nil(t, body)
+}
+
+func TestOversizedToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(tokenResponse{AccessToken: strings.Repeat("x", 1<<20)})
+	}))
+	t.Cleanup(server.Close)
+	require.ErrorContains(t, newTestClient(server.URL).Authenticate(t.Context()), "decode token response")
+}
