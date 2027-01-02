@@ -98,11 +98,11 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
     content: {
       en: {
         title: "See what to fix today",
-        text: "The dashboard now lists what to do across all your shops, most urgent first. Open an item to see why it matters and how to fix it. Owners and admins can also add dashboards of their own, for example one per customer.",
+        text: "The new dashboard lists what to do across all your shops, most urgent first. Open an item to see why it matters and how to fix it. Owners and admins can also add dashboards of their own, for example one per customer.",
       },
       de: {
         title: "Sehen, was heute zu tun ist",
-        text: "Das Dashboard listet jetzt auf, was in allen Shops zu tun ist, das Dringendste zuerst. Öffnen Sie einen Eintrag, um zu sehen, warum er wichtig ist und wie Sie ihn beheben. Inhaber und Admins können außerdem eigene Dashboards anlegen, zum Beispiel eins pro Kunde.",
+        text: "Das neue Dashboard listet auf, was in allen Shops zu tun ist, das Dringendste zuerst. Öffnen Sie einen Eintrag, um zu sehen, warum er wichtig ist und wie Sie ihn beheben. Inhaber und Admins können außerdem eigene Dashboards anlegen, zum Beispiel eins pro Kunde.",
       },
     },
   },
@@ -133,21 +133,6 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
       de: {
         title: "Erfahren, wenn ein Shop ausfällt",
         text: "Shopmon prüft jetzt alle paar Minuten, ob Ihre Shops antworten. Ein ausgefallener Shop wird rot, und Sie werden beim Ausfall und bei der Rückkehr benachrichtigt. Wie, legen Sie in den Einstellungen fest.",
-      },
-    },
-  },
-  {
-    id: "2026-12-dashboard",
-    date: "2027-01-01",
-    to: { name: "account.dashboard" },
-    content: {
-      en: {
-        title: "A dashboard that shows what needs work",
-        text: "Open problems and security advisories from all your shops are now in one place.",
-      },
-      de: {
-        title: "Ein Dashboard, das zeigt, wo es hakt",
-        text: "Offene Probleme und Sicherheitsmeldungen aus allen Shops stehen jetzt an einer Stelle.",
       },
     },
   },
