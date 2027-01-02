@@ -9,7 +9,12 @@ import { Input } from "@/components/ui/input";
 const MAX_PLAIN = 10;
 const MAX_NAMES = 5;
 
-const props = defineProps<{ title: string; shops: AdvisoryUpdateShop[] }>();
+const props = defineProps<{
+  title: string;
+  shops: AdvisoryUpdateShop[];
+  /** Count environments instead of shops. */
+  countEnvironments?: boolean;
+}>();
 
 const search = ref("");
 const grouped = computed(() => props.shops.length > MAX_PLAIN);
@@ -28,7 +33,7 @@ const groups = computed(() => {
     const all = query !== "" || unfolded.value.has(version);
     return {
       version,
-      count: countShops(shops),
+      count: props.countEnvironments ? shops.length : countShops(shops),
       open: query !== "" || opened.value.has(version),
       shops: all ? shops : shops.slice(0, MAX_NAMES),
       hidden: all ? 0 : Math.max(0, shops.length - MAX_NAMES),
@@ -104,7 +109,11 @@ function link(shop: AdvisoryUpdateShop) {
           >
             <span class="font-medium tabular-nums">{{ group.version }}</span>
             <span class="ml-auto text-muted-foreground">{{
-              $t("advisories.updates.shops", { count: group.count }, group.count)
+              $t(
+                `advisories.updates.${countEnvironments ? "environments" : "shops"}`,
+                { count: group.count },
+                group.count,
+              )
             }}</span>
             <icon-fa6-solid:chevron-right
               class="size-2.5 text-muted-foreground transition-transform"

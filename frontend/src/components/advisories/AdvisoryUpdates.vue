@@ -106,8 +106,10 @@ function shopCount(shops: AdvisoryUpdateShop[]): string {
 
 function protectedTitle(protection: AdvisoryProtection): string {
   const count = protection.advisories.length;
-  const shops = shopCount(protection.shops);
-  return t("advisories.updates.protectedAdvisories", { count, shops }, count);
+  // Another environment of the same shop can still be open.
+  const total = protection.shops.length;
+  const environments = t("advisories.updates.environments", { count: total }, total);
+  return t("advisories.updates.protectedAdvisories", { count, environments }, count);
 }
 </script>
 
@@ -193,7 +195,8 @@ function protectedTitle(protection: AdvisoryProtection): string {
         >
           <div class="grid gap-5 md:grid-cols-2">
             <UpdateShops
-              :title="$t('advisories.updates.protectedShops')"
+              :title="$t('advisories.updates.protectedEnvironments')"
+              count-environments
               :shops="protection.shops"
               class="min-w-0"
             />

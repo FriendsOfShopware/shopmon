@@ -217,16 +217,21 @@ func Target(u Update, group []Finding) string {
 }
 
 // shopwareFix is GitHub's fixed version for the release line, else what an
-// admin recommends if that is a version on the line.
+// admin recommends. Each only counts if it is on the line, newer than the
+// installed version and not affected itself.
 func shopwareFix(f Finding, line string) string {
-	if fix := patchedVersion(f.Row.FirstPatchedVersions, line); fix != "" {
-		return fix
+	for _, fix := range []string{
+		patchedVersion(f.Row.FirstPatchedVersions, line),
+		strings.TrimPrefix(strings.TrimSpace(deref(f.Row.RecommendedUpgrade)), "v"),
+	} {
+		if version.ReleaseLine(fix, 2) != line || !version.IsNewer(f.Row.InstalledVersion, fix) {
+			continue
+		}
+		if affected, err := version.Satisfies(fix, f.Row.AffectedVersions); err == nil && !affected {
+			return fix
+		}
 	}
-	recommended := strings.TrimPrefix(strings.TrimSpace(deref(f.Row.RecommendedUpgrade)), "v")
-	if version.ReleaseLine(recommended, 2) != line || !version.IsNewer(line, recommended) {
-		return ""
-	}
-	return recommended
+	return ""
 }
 
 // GroupBy collects findings with the same key, in order of appearance.

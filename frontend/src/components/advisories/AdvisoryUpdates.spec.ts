@@ -126,14 +126,14 @@ describe("advisory updates", () => {
       protected: [
         {
           advisories: [{ id: "CVE-9", title: "Covered flaw", severity: "high" }],
-          shops: [shop(1)],
+          shops: [shop(1), { ...shop(1), environmentId: 2, environmentName: "Staging" }],
         },
       ],
       shopsWithoutPackages: 2,
     });
     expect(wrapper.text()).toContain("No open advisories where Shopmon could check");
     expect(wrapper.text()).toContain("2 environments don't report their Composer packages");
-    await button(wrapper, "1 advisory in 1 shop").trigger("click");
+    await button(wrapper, "1 advisory in 2 environments").trigger("click");
     expect(wrapper.text()).toContain("Covered flaw");
   });
 });

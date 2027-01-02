@@ -195,6 +195,8 @@ func TestTargetsFitTheInstalledVersions(t *testing.T) {
 	f.advisory(t, "AGAIN", "high", "6.7.5.0")
 	f.match(t, "AGAIN", "shopware/core", "6.7.8.0", "<6.7.5.0|>=6.7.8.0,<6.7.9.0", f.alpha)
 	assert.Empty(t, target("Shopware", "6.7"))
+	f.exec(t, `UPDATE composer_advisory SET recommended_upgrade = '6.7.9.0' WHERE advisory_id = 'AGAIN'`)
+	assert.Equal(t, "6.7.9.0", target("Shopware", "6.7"))
 
 	// Shopware 6.6 pins Symfony 7.2, 6.7 pins 7.4.
 	f.advisory(t, "SYMFONY", "high", "")
