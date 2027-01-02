@@ -45,11 +45,17 @@ const (
 	EventAuthError           EventType = "auth_error"
 	EventDataFetchError      EventType = "data_fetch_error"
 	EventCertificateExpiring EventType = "certificate_expiring"
-	// EventAdvisoryDetected fires when newly published advisories match an
-	// environment's Composer inventory. Batched per environment: matches arrive
-	// in bursts (Shopware publishes several advisories at once), and one email
-	// per advisory would mean a handful of messages in the same minute.
+	// EventAdvisoryDetected fires when newly published urgent advisories match
+	// an environment's Composer inventory. One message covers all environments
+	// of an organization: matches arrive in bursts (Shopware publishes several
+	// advisories at once), and every shop gets them in the same minute.
 	EventAdvisoryDetected EventType = "advisory_detected"
+	// EventAdvisoryRoutine is the same for advisories that are not urgent. Off
+	// unless switched on, because there are several a week.
+	EventAdvisoryRoutine EventType = "advisory_routine"
+	// EventAdvisorySummary lists the advisories of the week that were not
+	// urgent, as the updates that close them.
+	EventAdvisorySummary EventType = "advisory_summary"
 	// EventAccountChanged fires when a shop's admin users, integrations or
 	// permission roles changed in a way that warrants review. Batched per
 	// environment: one password reset and three new roles in the same hour are
@@ -131,7 +137,9 @@ type Event struct {
 	// on the event (e.g. singular vs plural advisory counts). Empty means the
 	// registry key is used.
 	EmailSubjectKey string
-	Params          map[string]any
+	// EmailIntroKey replaces the default intro, which names one environment.
+	EmailIntroKey string
+	Params        map[string]any
 
 	// Reasons are the checks that caused this event (status transitions). They
 	// are surfaced in the UI and email body, and stored on the timeline.

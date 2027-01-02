@@ -325,13 +325,13 @@ func TestCheckFroshTools_ExtractsRuntimeVersionsAndMatchesAdvisories(t *testing.
 
 	phpAdv, ok := findCheck(result.Checks, "security.SHOPMON-2026-0001")
 	require.True(t, ok, "expected PHP advisory check to be emitted")
-	assert.Equal(t, StatusRed, phpAdv.Level)
+	assert.Equal(t, StatusYellow, phpAdv.Level)
 	assert.Equal(t, "php", phpAdv.MessageParams["package"])
 	assert.Equal(t, "8.3.14", phpAdv.MessageParams["installedVersion"])
 
 	mysqlAdv, ok := findCheck(result.Checks, "security.SHOPMON-2026-0002")
 	require.True(t, ok, "expected MySQL advisory check to be emitted")
-	assert.Equal(t, StatusRed, mysqlAdv.Level)
+	assert.Equal(t, StatusYellow, mysqlAdv.Level)
 	assert.Equal(t, "mysql", mysqlAdv.MessageParams["package"])
 	assert.Equal(t, "8.0.36", mysqlAdv.MessageParams["installedVersion"])
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/friendsofshopware/shopmon/api/internal/version"
@@ -64,61 +65,102 @@ func checkSecurity(ctx context.Context, input Input, output *Output) {
 	// advisory whenever the plugin happens to be current — that older rule both
 	// hid advisories the plugin does not fix and showed ones it does.
 	securityPlugin := findExtension(input.Extensions, swagPlatformSecurity)
-	fixIndex := buildPluginFixIndex(input.SecurityPluginFixes)
+	fixes := NewPluginFixes(input.SecurityPluginFixes, input.SecurityPluginCoverage)
 
-	matched := matchAdvisories(shopwareVersion, input.InstalledPackages, input.SecurityAdvisories)
-	for _, adv := range matched {
-		id := securityCheckID(adv.SecurityAdvisory)
-		params := map[string]any{"title": adv.Title, "cve": adv.CVE, "id": adv.ID}
-		messageKey := advisoryMessageKey("check.security.advisory", adv.Origin)
-		if adv.CVE != "" {
-			messageKey = advisoryMessageKey("check.security.advisoryCve", adv.Origin)
+	for _, adv := range input.SecurityAdvisories {
+		// An advisory can affect several installed packages. The check shows
+		// the one that matters most.
+		var worst *Check
+		for _, match := range advisoryMatches(shopwareVersion, input.InstalledPackages, adv) {
+			resolution := fixes.Resolve(adv.GHSA, match.PackageName, shopwareVersion, securityPlugin)
+			if check := advisoryCheck(match, resolution); worst == nil || statusRank(check.Level) > statusRank(worst.Level) {
+				worst = &check
+			}
 		}
-		// When the hit came from a dependency rather than the core itself, name
-		// the package so the check is actionable.
-		isDependency := adv.PackageName != "" && !strings.HasPrefix(adv.PackageName, shopwarePackagePrefix)
-		if isDependency {
-			params["package"] = adv.PackageName
-			params["installedVersion"] = adv.InstalledVersion
-			messageKey = advisoryMessageKey("check.security.advisoryPackage", adv.Origin)
-		}
-		link := adv.Link
-
-		// The plugin only backports core fixes, so a vulnerable dependency is
-		// never resolved by it.
-		resolution := PluginResolution{State: CoverageUnknown}
-		if !isDependency {
-			resolution = resolveByPlugin(adv.SecurityAdvisory, shopwareVersion, securityPlugin, fixIndex, input.SecurityPluginCoverage)
-		}
-
-		switch resolution.State {
-		case CoverageCovered:
-			// Report the mitigation instead of dropping the row: a green check
-			// naming the plugin version is auditable, a missing row is not.
-			params["securityPluginVersion"] = resolution.InstalledVersion
-			params["securityPluginFixVersion"] = resolution.RequiredVersion
-			output.Success(id, advisoryMessageKey("check.security.advisoryMitigated", adv.Origin), params, SourceSecurity, link)
+		if worst == nil {
 			continue
-		case CoverageOutdated:
-			// Exposed, but one plugin update away rather than a core upgrade.
-			params["securityPluginVersion"] = resolution.InstalledVersion
-			params["securityPluginFixVersion"] = resolution.RequiredVersion
-			output.Warning(id, advisoryMessageKey("check.security.advisoryPluginOutdated", adv.Origin), params, SourceSecurity, link)
-			continue
-		case CoverageNotInstalled:
-			params["securityPluginFixVersion"] = resolution.RequiredVersion
-			messageKey = advisoryMessageKey("check.security.advisoryInstallPlugin", adv.Origin)
-		case CoverageNotBackported:
-			messageKey = advisoryMessageKey("check.security.advisoryNotBackported", adv.Origin)
 		}
-
-		switch strings.ToLower(adv.Severity) {
-		case "low", "none":
-			output.Warning(id, messageKey, params, SourceSecurity, link)
+		switch worst.Level {
+		case StatusRed:
+			output.Error(worst.ID, worst.MessageKey, worst.MessageParams, SourceSecurity, worst.Link)
+		case StatusYellow:
+			output.Warning(worst.ID, worst.MessageKey, worst.MessageParams, SourceSecurity, worst.Link)
 		default:
-			output.Error(id, messageKey, params, SourceSecurity, link)
+			output.Success(worst.ID, worst.MessageKey, worst.MessageParams, SourceSecurity, worst.Link)
 		}
 	}
+}
+
+func statusRank(level Status) int {
+	return slices.Index([]Status{StatusGreen, StatusYellow, StatusRed}, level)
+}
+
+// advisoryCheck judges an advisory for one of the packages it affects.
+func advisoryCheck(adv matchedAdvisory, resolution PluginResolution) Check {
+	params := map[string]any{"title": adv.Title, "cve": adv.CVE, "id": adv.ID}
+	check := Check{ID: securityCheckID(adv.SecurityAdvisory), Level: StatusYellow, MessageParams: params, Link: adv.Link}
+	if IsUrgentAdvisory(adv.Severity, adv.PackageName) {
+		check.Level = StatusRed
+	}
+	key := "check.security.advisory"
+	if adv.CVE != "" {
+		key = "check.security.advisoryCve"
+	}
+	// When the hit came from a dependency rather than the core itself, name
+	// the package so the check is actionable.
+	if !IsShopwarePackage(adv.PackageName) {
+		params["package"] = adv.PackageName
+		params["installedVersion"] = adv.InstalledVersion
+		key = "check.security.advisoryPackage"
+	}
+
+	switch resolution.State {
+	case CoverageCovered:
+		// Report the mitigation instead of dropping the row: a green check
+		// naming the plugin version is auditable, a missing row is not.
+		params["securityPluginVersion"] = resolution.InstalledVersion
+		params["securityPluginFixVersion"] = resolution.RequiredVersion
+		key, check.Level = "check.security.advisoryMitigated", StatusGreen
+	case CoverageOutdated:
+		// Exposed, but one plugin update away rather than a core upgrade.
+		params["securityPluginVersion"] = resolution.InstalledVersion
+		params["securityPluginFixVersion"] = resolution.RequiredVersion
+		key, check.Level = "check.security.advisoryPluginOutdated", StatusYellow
+	case CoverageNotInstalled:
+		params["securityPluginFixVersion"] = resolution.RequiredVersion
+		key = "check.security.advisoryInstallPlugin"
+	case CoverageNotBackported:
+		key = "check.security.advisoryNotBackported"
+	}
+	check.MessageKey = advisoryMessageKey(key, adv.Origin)
+	return check
+}
+
+// IsUrgentAdvisory reports whether an advisory can't wait for the next regular
+// update: a critical one in any package, or a high one in Shopware itself.
+// Only these turn a shop red and alert right away; libraries are rated for
+// their worst case and published by the dozen. A Shopware advisory without a
+// rating yet counts as urgent, because waiting for one could hide a bad hole.
+func IsUrgentAdvisory(severity, packageName string) bool {
+	switch strings.ToLower(strings.TrimSpace(severity)) {
+	case "critical":
+		return true
+	case "high", "":
+		return IsShopwarePackage(packageName)
+	default:
+		return false
+	}
+}
+
+// IsShopwarePackage reports whether a Composer package is part of Shopware
+// itself. An empty name stands for the core.
+func IsShopwarePackage(packageName string) bool {
+	return packageName == "" || strings.HasPrefix(packageName, shopwarePackagePrefix)
+}
+
+// IsAdvisoryCheck reports whether a check was created for an advisory.
+func IsAdvisoryCheck(checkID string) bool {
+	return strings.HasPrefix(checkID, prefixSecurity)
 }
 
 // matchedAdvisory pairs an advisory with the specific package that triggered it,
@@ -129,30 +171,15 @@ type matchedAdvisory struct {
 	InstalledVersion string
 }
 
-// matchAdvisories returns advisories affecting this shop.
+// advisoryMatches returns the installed packages that adv affects.
 //
 // When an SBOM is available (FroshTools exposes the Composer package
 // inventory), every installed package is checked against its constraints, which
 // catches vulnerabilities in dependencies like symfony/* or twig/*. Without an
 // SBOM it degrades to the previous behaviour: shopware/* constraints evaluated
 // against the Shopware core version only.
-func matchAdvisories(shopwareVersion string, installed map[string]string, advisories []SecurityAdvisory) []matchedAdvisory {
-	out := make([]matchedAdvisory, 0)
-	for _, adv := range advisories {
-		if pkg, installedVersion, ok := advisoryMatch(shopwareVersion, installed, adv); ok {
-			out = append(out, matchedAdvisory{
-				SecurityAdvisory: adv,
-				PackageName:      pkg,
-				InstalledVersion: installedVersion,
-			})
-		}
-	}
-	return out
-}
-
-// advisoryMatch reports the first package of adv that is installed at a
-// vulnerable version, together with that version.
-func advisoryMatch(shopwareVersion string, installed map[string]string, adv SecurityAdvisory) (string, string, bool) {
+func advisoryMatches(shopwareVersion string, installed map[string]string, adv SecurityAdvisory) []matchedAdvisory {
+	var out []matchedAdvisory
 	for _, pkg := range adv.Packages {
 		constraint := strings.TrimSpace(pkg.AffectedVersions)
 		// Both empty and "*" mean "everything" to version.Satisfies, and "*" is
@@ -186,10 +213,10 @@ func advisoryMatch(shopwareVersion string, installed map[string]string, adv Secu
 			continue
 		}
 		if ok {
-			return pkg.PackageName, installedVersion, true
+			out = append(out, matchedAdvisory{SecurityAdvisory: adv, PackageName: pkg.PackageName, InstalledVersion: installedVersion})
 		}
 	}
-	return "", "", false
+	return out
 }
 
 // lookupInstalledVersion resolves a package name against the SBOM inventory.

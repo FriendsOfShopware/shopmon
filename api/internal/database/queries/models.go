@@ -228,6 +228,13 @@ type EnvironmentAccountState struct {
 	LastError     *string          `json:"last_error"`
 }
 
+type EnvironmentAdvisoryDelivery struct {
+	EnvironmentID int32  `json:"environment_id"`
+	AdvisoryID    string `json:"advisory_id"`
+	Kind          string `json:"kind"`
+	Target        string `json:"target"`
+}
+
 type EnvironmentAdvisoryMatch struct {
 	EnvironmentID    int32            `json:"environment_id"`
 	AdvisoryID       string           `json:"advisory_id"`
@@ -241,6 +248,7 @@ type EnvironmentAdvisoryNotified struct {
 	EnvironmentID int32            `json:"environment_id"`
 	AdvisoryID    string           `json:"advisory_id"`
 	NotifiedAt    pgtype.Timestamp `json:"notified_at"`
+	Kind          string           `json:"kind"`
 }
 
 type EnvironmentCache struct {

@@ -82,6 +82,13 @@ func (d *Dispatcher) EnqueueComposerAdvisorySync(ctx context.Context) error {
 	return nil
 }
 
+func (d *Dispatcher) EnqueueAdvisorySummary(ctx context.Context) error {
+	if err := Dispatch(ctx, d.bus, AdvisorySummary{}); err != nil {
+		return fmt.Errorf("dispatch advisory summary: %w", err)
+	}
+	return nil
+}
+
 func (d *Dispatcher) EnqueueSecurityPluginSync(ctx context.Context) error {
 	if err := Dispatch(ctx, d.bus, SecurityPluginSync{}); err != nil {
 		return fmt.Errorf("dispatch security plugin sync: %w", err)

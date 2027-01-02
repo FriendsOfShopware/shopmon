@@ -34,7 +34,11 @@ func (c *emailChannel) Send(ctx context.Context, r Recipient, ev Event, msg Rend
 		subject = c.tr.T(r.Locale, subjectKey, ev.Params)
 	}
 
-	intro := c.tr.T(r.Locale, "email.alertIntro", ev.Params)
+	introKey := ev.EmailIntroKey
+	if introKey == "" {
+		introKey = "email.alertIntro"
+	}
+	intro := c.tr.T(r.Locale, introKey, ev.Params)
 
 	var message strings.Builder
 	message.WriteString(msg.Body)
@@ -73,6 +77,8 @@ func actionTextKey(route string) string {
 		return "email.viewEnvironment"
 	case "account.advisories.detail":
 		return "email.viewAdvisory"
+	case "account.advisories.list":
+		return "email.viewAdvisories"
 	default:
 		return "email.viewDetails"
 	}
@@ -93,6 +99,8 @@ func frontendURL(base string, link Link) string {
 		if id := link.Params["environmentId"]; id != "" {
 			return base + "/app/environments/" + url.PathEscape(id) + "/accounts"
 		}
+	case "account.advisories.list":
+		return base + "/app/advisories"
 	case "account.advisories.detail":
 		if id := link.Params["id"]; id != "" {
 			return base + "/app/advisories/" + url.PathEscape(id)

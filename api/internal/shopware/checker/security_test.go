@@ -380,15 +380,14 @@ func TestAdvisoryMatchIgnoresWildcardConstraint(t *testing.T) {
 		},
 	}
 
-	_, _, matched := advisoryMatch("6.7.8.2", map[string]string{"shopware/core": "6.7.8.2"}, adv)
-	assert.False(t, matched, "a wildcard range must never flag a shop")
+	assert.Empty(t, advisoryMatches("6.7.8.2", map[string]string{"shopware/core": "6.7.8.2"}, adv), "a wildcard range must never flag a shop")
 
 	// A real range on the same package still matches.
 	adv.Packages[0].AffectedVersions = ">=6.7.0.0,<6.7.10.1"
-	pkg, installed, matched := advisoryMatch("6.7.8.2", map[string]string{"shopware/core": "6.7.8.2"}, adv)
-	assert.True(t, matched)
-	assert.Equal(t, "shopware/core", pkg)
-	assert.Equal(t, "6.7.8.2", installed)
+	matches := advisoryMatches("6.7.8.2", map[string]string{"shopware/core": "6.7.8.2"}, adv)
+	require.Len(t, matches, 1)
+	assert.Equal(t, "shopware/core", matches[0].PackageName)
+	assert.Equal(t, "6.7.8.2", matches[0].InstalledVersion)
 }
 
 // A Shopmon-authored advisory must render with the marked message keys so
@@ -412,4 +411,48 @@ func TestCheckSecurityMarksShopmonAdvisories(t *testing.T) {
 	require.Len(t, result.Checks, 1)
 	assert.Equal(t, "security.SHOPMON-2026-0001", result.Checks[0].ID)
 	assert.Equal(t, "check.security.advisoryShopmon", result.Checks[0].MessageKey)
+}
+
+// matchAdvisories returns the first match of each advisory that affects the shop.
+func matchAdvisories(shopwareVersion string, installed map[string]string, advisories []SecurityAdvisory) []matchedAdvisory {
+	var out []matchedAdvisory
+	for _, adv := range advisories {
+		if matches := advisoryMatches(shopwareVersion, installed, adv); len(matches) > 0 {
+			out = append(out, matches[0])
+		}
+	}
+	return out
+}
+
+// The library sorts first, but the same advisory is urgent for the core. A
+// plugin that fixes only the core leaves the library open.
+func TestCheckSecurityShowsTheWorstPackage(t *testing.T) {
+	t.Parallel()
+
+	input := Input{
+		Config:            ShopConfig{Version: "6.7.5.0"},
+		InstalledPackages: map[string]string{"acme/library": "1.0.0", "shopware/core": "6.7.5.0"},
+		SecurityAdvisories: []SecurityAdvisory{{
+			ID: "PKSA-1", CVE: "CVE-1", GHSA: "GHSA-1", Severity: "high",
+			Packages: []SecurityAdvisoryPackage{
+				{PackageName: "acme/library", AffectedVersions: "<2.0.0"},
+				{PackageName: "shopware/core", AffectedVersions: "<6.7.10.1"},
+			},
+		}},
+	}
+	output := NewOutput(nil)
+	checkSecurity(t.Context(), input, output)
+	check, ok := findCheck(output.Result().Checks, "security.CVE-1")
+	require.True(t, ok)
+	assert.Equal(t, StatusRed, check.Level)
+
+	input.Extensions = []Extension{{Name: "SwagPlatformSecurity", Version: "4.0.9", Active: true, Installed: true}}
+	input.SecurityPluginFixes = []PluginFix{{GhsaID: "GHSA-1", Branch: "4", PluginVersion: "4.0.9"}}
+	input.SecurityPluginCoverage = PluginCoverage{"4": 1}
+	output = NewOutput(nil)
+	checkSecurity(t.Context(), input, output)
+	check, ok = findCheck(output.Result().Checks, "security.CVE-1")
+	require.True(t, ok)
+	assert.Equal(t, StatusYellow, check.Level)
+	assert.Equal(t, "acme/library", check.MessageParams["package"])
 }

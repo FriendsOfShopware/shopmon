@@ -35,6 +35,21 @@ export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
     },
   },
   {
+    id: "2027-01-calmer-advisories",
+    date: "2027-01-01",
+    to: { name: "account.settings" },
+    content: {
+      en: {
+        title: "Fewer security alerts, one weekly summary",
+        text: "Shopmon now alerts right away only for critical advisories and for high ones in Shopware itself, in one message for all shops. Only these turn a shop red. Everything else comes as a list of updates on Monday. You can still get every advisory right away in the notification settings.",
+      },
+      de: {
+        title: "Weniger Sicherheitsmeldungen, eine wöchentliche Übersicht",
+        text: "Shopmon benachrichtigt jetzt nur noch bei kritischen Sicherheitsmeldungen und bei hohen in Shopware selbst sofort, in einer Nachricht für alle Shops. Nur diese färben einen Shop rot. Alles andere kommt montags als Liste von Updates. In den Benachrichtigungseinstellungen können Sie weiterhin jede Meldung sofort erhalten.",
+      },
+    },
+  },
+  {
     id: "2027-01-uptime-blocked",
     date: "2027-01-01",
     content: {

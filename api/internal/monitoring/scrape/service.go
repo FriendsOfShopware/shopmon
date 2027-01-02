@@ -947,6 +947,9 @@ func (h *Service) persistScrapeResult(ctx context.Context, env queries.GetAllEnv
 		return fmt.Errorf("persist runtime advisories: %w", err)
 	}
 	if res.decision != nil {
+		if err := silenceRoutineAdvisories(ctx, txQueries, env.ID, &res); err != nil {
+			return err
+		}
 		if err := detectNewProblems(ctx, txQueries, env.ID, &res); err != nil {
 			return fmt.Errorf("detect new problems: %w", err)
 		}

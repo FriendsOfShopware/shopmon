@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
@@ -12,17 +13,18 @@ import (
 // on. It is the seam for user-configurable notification settings: the default
 // implementation honours the registry defaults, and the database-backed
 // resolver applies the per-user, per-scope, per-event override chain without
-// touching dispatch or channel code.
+// touching dispatch or channel code. Together with an error it returns what to
+// use when the event can't wait for a retry.
 type PreferenceResolver interface {
-	Channels(ctx context.Context, r Recipient, ev Event, defaults []ChannelName) []ChannelName
+	Channels(ctx context.Context, r Recipient, ev Event, defaults []ChannelName) ([]ChannelName, error)
 }
 
 // defaultResolver delivers an event on its registry default channels (used in
 // tests and as the fail-open fallback).
 type defaultResolver struct{}
 
-func (defaultResolver) Channels(_ context.Context, _ Recipient, _ Event, defaults []ChannelName) []ChannelName {
-	return defaults
+func (defaultResolver) Channels(_ context.Context, _ Recipient, _ Event, defaults []ChannelName) ([]ChannelName, error) {
+	return defaults, nil
 }
 
 // prefLister is the narrow query surface the resolver needs (satisfied by
@@ -40,13 +42,17 @@ type queryResolver struct {
 	q prefLister
 }
 
-func (r queryResolver) Channels(ctx context.Context, rec Recipient, ev Event, defaults []ChannelName) []ChannelName {
+func (r queryResolver) Channels(ctx context.Context, rec Recipient, ev Event, defaults []ChannelName) ([]ChannelName, error) {
 	prefs, err := r.q.ListNotificationPreferences(ctx, rec.ID)
 	if err != nil {
 		// Fail open to the registry defaults so a preferences read error does
 		// not silently drop notifications.
 		slog.Warn("notify: failed to load preferences, using defaults", "userId", rec.ID, "error", err)
-		return defaults
+		err = fmt.Errorf("load notification preferences: %w", err)
+		if metaFor(ev.Type).optIn {
+			return nil, err
+		}
+		return defaults, err
 	}
 
 	out := make([]ChannelName, 0, len(defaults))
@@ -55,7 +61,7 @@ func (r queryResolver) Channels(ctx context.Context, rec Recipient, ev Event, de
 			out = append(out, ch)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // channelEnabled resolves the effective enabled state for a channel by walking
@@ -71,7 +77,8 @@ func channelEnabled(rows []queries.NotificationPreference, ch ChannelName, ev Ev
 
 // preferenceEnabled is shared by personal channels and team destinations. The
 // owner is resolved before this function; preferences from different owners
-// must never be combined.
+// must never be combined. An opt-in event needs a row of its own to be on; the
+// rows for a whole channel can still switch it off.
 func preferenceEnabled(prefs []notification.Preference, ch ChannelName, ev Event) bool {
 	type scope struct {
 		scopeType string
@@ -89,16 +96,18 @@ func preferenceEnabled(prefs []notification.Preference, ch ChannelName, ev Event
 		{string(ScopeGlobal), "", ""},
 	}...)
 
+	optIn := metaFor(ev.Type).optIn
 	for _, s := range chain {
 		for i := range prefs {
 			p := prefs[i]
 			if p.Channel == string(ch) &&
 				p.ScopeType == s.scopeType &&
 				p.ScopeID == s.scopeID &&
-				p.EventType == s.eventType {
+				p.EventType == s.eventType &&
+				(!optIn || p.EventType != "" || !p.Enabled) {
 				return p.Enabled
 			}
 		}
 	}
-	return true
+	return !optIn
 }

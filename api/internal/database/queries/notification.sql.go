@@ -47,9 +47,9 @@ func (q *Queries) DeleteNotification(ctx context.Context, arg DeleteNotification
 const deleteUserOrgNotifications = `-- name: DeleteUserOrgNotifications :exec
 DELETE FROM user_notification
 WHERE user_id = $1
-  AND (link->'params'->>'environmentId') IN (
+  AND ((link->'params'->>'environmentId') IN (
     SELECT id::text FROM environment WHERE organization_id = $2
-  )
+  ) OR params->>'organizationId' = $2)
 `
 
 type DeleteUserOrgNotificationsParams struct {

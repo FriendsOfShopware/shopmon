@@ -57,6 +57,20 @@
     "uptimeRecovered": {
       "title": "Umgebung: {name} ist wieder erreichbar",
       "message": "Die Shop-API antwortet nach etwa {minutes} Minuten Ausfall wieder."
+    },
+    "advisoryUrgent": {
+      "title": "Umgebung: {name} hat dringende Sicherheitsmeldungen",
+      "titleShops": "Dringende Sicherheitsmeldungen in {environments} Umgebungen",
+      "message": "Neue dringende Meldungen: {count}. Bitte zeitnah aktualisieren."
+    },
+    "advisoryRoutine": {
+      "title": "Umgebung: {name} hat neue Sicherheitsmeldungen",
+      "titleShops": "Neue Sicherheitsmeldungen in {environments} Umgebungen",
+      "message": "Neue Meldungen: {count}. Keine davon ist dringend, das nächste reguläre Update reicht aus."
+    },
+    "advisorySummary": {
+      "title": "Wöchentliche Sicherheitsübersicht für {name}",
+      "message": "Neue Meldungen seit der letzten Übersicht: {count}. Keine davon ist dringend. Diese Updates stehen an:"
     }
   },
   "scrapeIssue": {
@@ -142,7 +156,12 @@
       "advisoryInstallPlugin": "{title} ({cve}) — installierbarer Fix: SwagPlatformSecurity {securityPluginFixVersion}",
       "advisoryInstallPluginShopmon": "Shopmon-Meldung: {title} ({cve}) — installierbarer Fix: SwagPlatformSecurity {securityPluginFixVersion}",
       "advisoryNotBackported": "{title} ({cve}) — nicht von SwagPlatformSecurity abgedeckt; ein Shopware-Upgrade ist nötig",
-      "advisoryNotBackportedShopmon": "Shopmon-Meldung: {title} ({cve}) — nicht von SwagPlatformSecurity abgedeckt; ein Shopware-Upgrade ist nötig"
+      "advisoryNotBackportedShopmon": "Shopmon-Meldung: {title} ({cve}) — nicht von SwagPlatformSecurity abgedeckt; ein Shopware-Upgrade ist nötig",
+      "advisoryAlertShops": "{severity}: {title} ({id}) — {package} in {shops}",
+      "advisoryAlertShopsShopmon": "{severity}: Shopmon-Meldung: {title} ({id}) — {package} in {shops}",
+      "advisoryUpdate": "{subject} auf {target} aktualisieren. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
+      "advisoryUpdateUnknown": "{subject} {line} auf eine korrigierte Version aktualisieren. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
+      "advisoryMore": "{count} weitere, siehe Details"
     },
     "frosh": {
       "phpGood": "PHP-Version ist aktuell",
@@ -950,7 +969,9 @@
       "scrape_issue": "Aktualisierungsprobleme (Berechtigungen, Verbindung)",
       "scrape_recovered": "Aktualisierung funktioniert wieder",
       "scrape_paused": "Aktualisierung nach wiederholten Fehlern verlangsamt",
-      "advisory_detected": "Neue Sicherheitsmeldungen",
+      "advisory_detected": "Dringende Sicherheitsmeldungen",
+      "advisory_summary": "Wöchentliche Übersicht anderer Sicherheitsmeldungen",
+      "advisory_routine": "Andere Sicherheitsmeldungen sofort",
       "account_changed": "Kontoänderungen"
     },
     "watchedEnvironments": "Beobachtete Umgebungen",

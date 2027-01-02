@@ -174,7 +174,9 @@ func (d *Dispatcher) dispatchRecipients(ctx context.Context, ev Event, meta even
 	deliveries := make([]recipientDelivery, 0, len(recipients))
 	wantsEmail := false
 	for _, r := range recipients {
-		channels := d.prefs.Channels(ctx, r, ev, meta.defaultChannels)
+		// The resolver logs a failed lookup. These events aren't retried, so the
+		// defaults are better than nothing.
+		channels, _ := d.prefs.Channels(ctx, r, ev, meta.defaultChannels)
 		if ev.OnlyChannel != "" {
 			if slices.Contains(channels, ev.OnlyChannel) {
 				channels = []ChannelName{ev.OnlyChannel}
@@ -182,18 +184,7 @@ func (d *Dispatcher) dispatchRecipients(ctx context.Context, ev Event, meta even
 				channels = nil
 			}
 		}
-		locale := r.Locale
-		if locale == "" {
-			locale = DefaultLocale
-		}
-		deliveries = append(deliveries, recipientDelivery{
-			recipient: r,
-			channels:  channels,
-			msg: RenderedMessage{
-				Title: d.tr.T(locale, ev.TitleKey, ev.Params),
-				Body:  d.tr.T(locale, ev.MessageKey, ev.Params),
-			},
-		})
+		deliveries = append(deliveries, d.render(r, channels, ev))
 		wantsEmail = wantsEmail || slices.Contains(channels, ChannelEmail)
 	}
 

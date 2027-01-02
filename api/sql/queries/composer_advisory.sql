@@ -489,11 +489,11 @@ WHERE m.advisory_id = $2
   );
 
 -- name: MergeEnvironmentAdvisoryNotifications :exec
-INSERT INTO environment_advisory_notified (environment_id, advisory_id, notified_at)
-SELECT src.environment_id, $1, src.notified_at
+INSERT INTO environment_advisory_notified (environment_id, advisory_id, notified_at, kind)
+SELECT src.environment_id, $1, src.notified_at, src.kind
 FROM environment_advisory_notified src
 WHERE src.advisory_id = $2
-ON CONFLICT (environment_id, advisory_id) DO NOTHING;
+ON CONFLICT (environment_id, advisory_id, kind) DO NOTHING;
 
 -- Revoked suppressions are pure audit trail and move unconditionally; active
 -- ones move only where the survivor has no active suppression for the same

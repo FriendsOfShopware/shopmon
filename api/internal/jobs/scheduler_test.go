@@ -15,7 +15,7 @@ import (
 func TestSchedulerRegistersRecurringJobs(t *testing.T) {
 	scheduler, err := NewScheduler(&scheduleRepositoryStub{}, &scheduleDispatcherStub{}, SchedulerConfig{})
 	require.NoError(t, err)
-	assert.Len(t, scheduler.cron.Entries(), 8)
+	assert.Len(t, scheduler.cron.Entries(), 9)
 }
 
 func TestSchedulerFiltersRepeatedConnectionFailures(t *testing.T) {
@@ -222,4 +222,5 @@ func (d *scheduleDispatcherStub) EnqueueOldDataCleanup(context.Context) error { 
 func (d *scheduleDispatcherStub) EnqueueShopwareChangelogSync(context.Context) error { return nil }
 
 func (d *scheduleDispatcherStub) EnqueueComposerAdvisorySync(context.Context) error { return nil }
+func (d *scheduleDispatcherStub) EnqueueAdvisorySummary(context.Context) error      { return nil }
 func (d *scheduleDispatcherStub) EnqueueSecurityPluginSync(context.Context) error   { return nil }

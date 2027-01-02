@@ -38,7 +38,8 @@ func statusEvent() Event {
 
 func channelsOf(prefs []queries.NotificationPreference, defaults []ChannelName) []ChannelName {
 	res := queryResolver{q: fakePrefStore{prefs: prefs}}
-	return res.Channels(context.Background(), Recipient{ID: "u1"}, statusEvent(), defaults)
+	channels, _ := res.Channels(context.Background(), Recipient{ID: "u1"}, statusEvent(), defaults)
+	return channels
 }
 
 func TestListEventTypes(t *testing.T) {

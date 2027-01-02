@@ -57,6 +57,25 @@ it("uses the existing event registry and saves shared defaults separately from p
   expect(api.setNotificationPreference).not.toHaveBeenCalled();
   w.unmount();
 });
+it("shows an opt-in event as off until it is switched on itself", async () => {
+  vi.mocked(api.getNotificationEventTypes).mockResolvedValue({
+    data: [{ type: "advisory_routine", defaultChannels: ["destination"], optIn: true }],
+  } as any);
+  const allOn = { ...globalOff, eventType: "", enabled: true };
+  vi.mocked(api.getDestinationNotificationPreferences).mockResolvedValue({ data: [allOn] } as any);
+  const w = mountMatrix();
+  await flushPromises();
+  expect(w.findComponent({ name: "Switch" }).props("modelValue")).toBe(false);
+  w.unmount();
+
+  vi.mocked(api.getDestinationNotificationPreferences).mockResolvedValue({
+    data: [{ ...allOn, eventType: "advisory_routine" }],
+  } as any);
+  const on = mountMatrix();
+  await flushPromises();
+  expect(on.findComponent({ name: "Switch" }).props("modelValue")).toBe(true);
+  on.unmount();
+});
 it("inherits destination defaults and deletes an environment override to restore inheritance", async () => {
   vi.mocked(api.getDestinationNotificationPreferences).mockResolvedValue({
     data: [globalOff],

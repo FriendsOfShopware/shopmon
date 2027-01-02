@@ -57,6 +57,20 @@
     "uptimeRecovered": {
       "title": "Environment: {name} is back up",
       "message": "The shop API answers again after about {minutes} minutes of downtime."
+    },
+    "advisoryUrgent": {
+      "title": "Environment: {name} has urgent security advisories",
+      "titleShops": "Urgent security advisories in {environments} environments",
+      "message": "New urgent advisories: {count}. Update as soon as you can."
+    },
+    "advisoryRoutine": {
+      "title": "Environment: {name} has new security advisories",
+      "titleShops": "New security advisories in {environments} environments",
+      "message": "New advisories: {count}. None of them is urgent, so your next regular update is early enough."
+    },
+    "advisorySummary": {
+      "title": "Weekly security summary for {name}",
+      "message": "New advisories since the last summary: {count}. None of them is urgent. Plan these updates:"
     }
   },
   "scrapeIssue": {
@@ -142,7 +156,12 @@
       "advisoryInstallPlugin": "{title} ({cve}) — installable fix: SwagPlatformSecurity {securityPluginFixVersion}",
       "advisoryInstallPluginShopmon": "Shopmon advisory: {title} ({cve}) — installable fix: SwagPlatformSecurity {securityPluginFixVersion}",
       "advisoryNotBackported": "{title} ({cve}) — not backported by SwagPlatformSecurity; a Shopware upgrade is required",
-      "advisoryNotBackportedShopmon": "Shopmon advisory: {title} ({cve}) — not backported by SwagPlatformSecurity; a Shopware upgrade is required"
+      "advisoryNotBackportedShopmon": "Shopmon advisory: {title} ({cve}) — not backported by SwagPlatformSecurity; a Shopware upgrade is required",
+      "advisoryAlertShops": "{severity}: {title} ({id}) — {package} in {shops}",
+      "advisoryAlertShopsShopmon": "{severity}: Shopmon advisory: {title} ({id}) — {package} in {shops}",
+      "advisoryUpdate": "Update {subject} to {target}. Advisories: {count}, highest severity: {severity}, affected: {shops}",
+      "advisoryUpdateUnknown": "Update {subject} {line} to a fixed version. Advisories: {count}, highest severity: {severity}, affected: {shops}",
+      "advisoryMore": "{count} more, see the details"
     },
     "frosh": {
       "phpGood": "PHP version is up to date",
@@ -950,7 +969,9 @@
       "scrape_issue": "Refresh problems (permissions, connection)",
       "scrape_recovered": "Refresh working again",
       "scrape_paused": "Refresh slowed down after repeated failures",
-      "advisory_detected": "New security advisories",
+      "advisory_detected": "Urgent security advisories",
+      "advisory_summary": "Weekly summary of other advisories",
+      "advisory_routine": "Other security advisories right away",
       "account_changed": "Account changes"
     },
     "watchedEnvironments": "Watched environments",
