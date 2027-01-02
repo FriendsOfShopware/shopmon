@@ -37,7 +37,7 @@ function render(data: Partial<Data>) {
     props: {
       data: {
         updates: [],
-        protected: { advisories: [], shops: [] },
+        protected: [],
         advisoryCount: 0,
         shopsWithoutPackages: 0,
         ...data,
@@ -123,14 +123,16 @@ describe("advisory updates", () => {
 
   it("lists what the plugin fixes apart, and shops it can't check", async () => {
     const wrapper = render({
-      protected: {
-        advisories: [{ id: "CVE-9", title: "Covered flaw", severity: "high" }],
-        shops: [shop(1)],
-      },
+      protected: [
+        {
+          advisories: [{ id: "CVE-9", title: "Covered flaw", severity: "high" }],
+          shops: [shop(1)],
+        },
+      ],
       shopsWithoutPackages: 2,
     });
-    expect(wrapper.text()).toContain("None of your shops are affected");
-    expect(wrapper.text()).toContain("2 environments are not checked here");
+    expect(wrapper.text()).toContain("No open advisories where Shopmon could check");
+    expect(wrapper.text()).toContain("2 environments don't report their Composer packages");
     await button(wrapper, "1 advisory in 1 shop").trigger("click");
     expect(wrapper.text()).toContain("Covered flaw");
   });

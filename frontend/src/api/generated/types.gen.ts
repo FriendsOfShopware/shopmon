@@ -649,7 +649,7 @@ export type AdvisoryUpdateShop = {
 
 export type AdvisoryUpdates = {
     advisoryCount: number;
-    protected: AdvisoryProtection;
+    protected: Array<AdvisoryProtection>;
     shopsWithoutPackages: number;
     updates: Array<AdvisoryUpdate>;
 };

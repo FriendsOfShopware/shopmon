@@ -1001,13 +1001,13 @@ type AdvisoryListResponse struct {
 type AdvisoryUpdates struct {
 	Updates []AdvisoryUpdate `json:"updates"`
 
-	// Protected What the installed Shopware security plugin already fixes.
-	Protected AdvisoryProtection `json:"protected"`
+	// Protected What the installed Shopware security plugin already fixes, per set of shops.
+	Protected []AdvisoryProtection `json:"protected"`
 
 	// AdvisoryCount Open advisories. One can need several updates.
 	AdvisoryCount int `json:"advisoryCount"`
 
-	// ShopsWithoutPackages Environments whose libraries Shopmon can't check, because they report no package list.
+	// ShopsWithoutPackages Environments whose Composer packages Shopmon can't check, because they report no package list.
 	ShopsWithoutPackages int `json:"shopsWithoutPackages"`
 }
 
@@ -1054,7 +1054,8 @@ type AdvisoryPluginAlternative struct {
 	AdvisoryCount int    `json:"advisoryCount"`
 }
 
-// AdvisoryProtection is what the installed security plugin fixes, and where.
+// AdvisoryProtection is what the installed security plugin fixes: each of the
+// advisories in each of the shops.
 type AdvisoryProtection struct {
 	Advisories []DashboardAdvisory  `json:"advisories"`
 	Shops      []AdvisoryUpdateShop `json:"shops"`

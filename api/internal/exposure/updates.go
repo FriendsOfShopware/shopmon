@@ -15,9 +15,7 @@ import (
 // the organizations, those that can't wait first. It follows the same rules
 // as the alerts, so a shop that got no alert has nothing urgent here.
 func LoadUpdates(ctx context.Context, q *queries.Queries, organizationIDs []string) (api.AdvisoryUpdates, error) {
-	result := api.AdvisoryUpdates{Updates: []api.AdvisoryUpdate{}, Protected: api.AdvisoryProtection{
-		Advisories: []api.DashboardAdvisory{}, Shops: []api.AdvisoryUpdateShop{},
-	}}
+	result := api.AdvisoryUpdates{Updates: []api.AdvisoryUpdate{}, Protected: []api.AdvisoryProtection{}}
 	if len(organizationIDs) == 0 {
 		return result, nil
 	}
@@ -32,10 +30,15 @@ func LoadUpdates(ctx context.Context, q *queries.Queries, organizationIDs []stri
 
 	result.AdvisoryCount = len(closedAdvisories(open))
 	result.ShopsWithoutPackages = int(unknown)
-	result.Protected.Advisories = closedAdvisories(covered)
-	result.Protected.Shops = updateShops(covered)
+	result.Protected = protections(open, covered)
+	needsUpdate := make(map[match]bool)
+	for _, f := range open {
+		if f.Plugin.RequiredVersion == "" {
+			needsUpdate[matchOf(f)] = true
+		}
+	}
 	for _, group := range GroupUpdates(open, regularUpdate) {
-		result.Updates = append(result.Updates, toUpdate(group))
+		result.Updates = append(result.Updates, toUpdate(group, needsUpdate))
 	}
 	// Shopware leads its group: it is the update people plan, and it often
 	// brings newer libraries along.
@@ -55,7 +58,47 @@ func LoadUpdates(ctx context.Context, q *queries.Queries, organizationIDs []stri
 	return result, nil
 }
 
-func toUpdate(group []Finding) api.AdvisoryUpdate {
+// match is an advisory in an environment, in whichever packages.
+type match struct {
+	environmentID int32
+	advisoryID    string
+}
+
+func matchOf(f Finding) match {
+	return match{f.Row.EnvironmentID, f.Row.AdvisoryID}
+}
+
+// protections lists what the security plugin fixes, together with the shops
+// where it does. Advisories with the same shops are one entry. The plugin only
+// fixes Shopware itself, so an advisory that is still open in a library of the
+// shop is not listed.
+func protections(open, covered []Finding) []api.AdvisoryProtection {
+	stillOpen := make(map[match]bool)
+	for _, f := range open {
+		stillOpen[matchOf(f)] = true
+	}
+	covered = slices.DeleteFunc(covered, func(f Finding) bool { return stillOpen[matchOf(f)] })
+
+	environments := make(map[string]string)
+	for _, group := range GroupBy(covered, func(f Finding) string { return f.Row.AdvisoryID }) {
+		var ids []int32
+		for _, f := range group {
+			ids = append(ids, f.Row.EnvironmentID)
+		}
+		slices.Sort(ids)
+		environments[group[0].Row.AdvisoryID] = fmt.Sprint(slices.Compact(ids))
+	}
+	out := []api.AdvisoryProtection{}
+	for _, group := range GroupBy(covered, func(f Finding) string { return environments[f.Row.AdvisoryID] }) {
+		out = append(out, api.AdvisoryProtection{Advisories: closedAdvisories(group), Shops: updateShops(group)})
+	}
+	slices.SortStableFunc(out, func(a, b api.AdvisoryProtection) int {
+		return cmp.Or(cmp.Compare(len(b.Shops), len(a.Shops)), cmp.Compare(len(b.Advisories), len(a.Advisories)))
+	})
+	return out
+}
+
+func toUpdate(group []Finding, needsUpdate map[match]bool) api.AdvisoryUpdate {
 	u := regularUpdate(group[0])
 	out := api.AdvisoryUpdate{
 		Subject:    u.Subject,
@@ -76,18 +119,19 @@ func toUpdate(group []Finding) api.AdvisoryUpdate {
 		out.Packages = slices.Compact(out.Packages)
 	}
 	if u.Subject == shopwareSubject {
-		out.Plugin = pluginAlternative(group)
+		out.Plugin = pluginAlternative(group, needsUpdate)
 	}
 	return out
 }
 
 // pluginAlternative is the security plugin version that fixes advisories of a
 // Shopware update too, for who can't update yet. It counts an advisory only if
-// the plugin fixes it in every shop that the update is for.
-func pluginAlternative(group []Finding) *api.AdvisoryPluginAlternative {
+// the plugin closes it in every shop that the update is for: needsUpdate holds
+// where it can't, also because of another package.
+func pluginAlternative(group []Finding, needsUpdate map[match]bool) *api.AdvisoryPluginAlternative {
 	var out api.AdvisoryPluginAlternative
 	for _, findings := range GroupBy(group, func(f Finding) string { return f.Row.AdvisoryID }) {
-		if slices.ContainsFunc(findings, func(f Finding) bool { return f.Plugin.RequiredVersion == "" }) {
+		if slices.ContainsFunc(findings, func(f Finding) bool { return needsUpdate[matchOf(f)] }) {
 			continue
 		}
 		out.AdvisoryCount++

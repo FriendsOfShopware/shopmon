@@ -449,7 +449,7 @@
       "protectedList": "Advisories the plugin fixes",
       "packages": "Packages",
       "showMore": "Show {count} more",
-      "withoutPackages": "{count} environment is not checked here, because it doesn't report its installed packages. Update FroshTools in this shop to include it. | {count} environments are not checked here, because they don't report their installed packages. Update FroshTools in these shops to include them."
+      "withoutPackages": "{count} environment doesn't report its Composer packages, so only its PHP and database versions are checked here. Usually FroshTools is missing, outdated or lacks a permission there. | {count} environments don't report their Composer packages, so only their PHP and database versions are checked here. Usually FroshTools is missing, outdated or lacks a permission there."
     },
     "sort": {
       "label": "Sort order",
@@ -470,8 +470,9 @@
       "affectedEnvironments": "Affected environments"
     },
     "clearFilters": "Clear filters",
-    "emptyAffected": "None of your shops are affected",
-    "emptyAffectedHint": "No advisory matches the packages installed in your shops.",
+    "emptyPartly": "No open advisories where Shopmon could check",
+    "emptyAffected": "No open advisories",
+    "emptyAffectedHint": "Nothing needs an update. Accepted advisories and ignored checks are not counted.",
     "emptyFiltered": "No advisories match your filters",
     "emptyFilteredHint": "Try removing a filter or broadening your search.",
     "suppressedCount": "accepted in {count} shop | accepted in {count} shops",

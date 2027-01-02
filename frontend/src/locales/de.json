@@ -449,7 +449,7 @@
       "protectedList": "Meldungen, die das Plugin behebt",
       "packages": "Pakete",
       "showMore": "{count} weitere anzeigen",
-      "withoutPackages": "{count} Umgebung wird hier nicht geprüft, weil sie ihre installierten Pakete nicht meldet. Aktualisiere FroshTools in diesem Shop, um sie aufzunehmen. | {count} Umgebungen werden hier nicht geprüft, weil sie ihre installierten Pakete nicht melden. Aktualisiere FroshTools in diesen Shops, um sie aufzunehmen."
+      "withoutPackages": "{count} Umgebung meldet ihre Composer-Pakete nicht, daher werden hier nur ihre PHP- und Datenbankversion geprüft. Meist fehlt dort FroshTools, ist veraltet oder hat eine Berechtigung nicht. | {count} Umgebungen melden ihre Composer-Pakete nicht, daher werden hier nur ihre PHP- und Datenbankversionen geprüft. Meist fehlt dort FroshTools, ist veraltet oder hat eine Berechtigung nicht."
     },
     "sort": {
       "label": "Sortierung",
@@ -470,8 +470,9 @@
       "affectedEnvironments": "Betroffene Umgebungen"
     },
     "clearFilters": "Filter zurücksetzen",
-    "emptyAffected": "Keiner deiner Shops ist betroffen",
-    "emptyAffectedHint": "Keine Meldung passt zu den Paketen, die in deinen Shops installiert sind.",
+    "emptyPartly": "Keine offenen Meldungen, soweit Shopmon prüfen konnte",
+    "emptyAffected": "Keine offenen Meldungen",
+    "emptyAffectedHint": "Kein Update nötig. Akzeptierte Meldungen und ignorierte Prüfungen zählen nicht mit.",
     "emptyFiltered": "Keine Meldungen entsprechen deinen Filtern",
     "emptyFilteredHint": "Entferne einen Filter oder erweitere deine Suche.",
     "suppressedCount": "in {count} Shop akzeptiert | in {count} Shops akzeptiert",

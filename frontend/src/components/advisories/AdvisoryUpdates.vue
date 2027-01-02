@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import type { AdvisoryUpdate, AdvisoryUpdates, AdvisoryUpdateShop } from "@/api/generated";
+import type {
+  AdvisoryProtection,
+  AdvisoryUpdate,
+  AdvisoryUpdates,
+  AdvisoryUpdateShop,
+} from "@/api/generated";
 import EmptyState from "@/components/EmptyState.vue";
 import SeverityBadge from "@/components/advisories/SeverityBadge.vue";
 import UpdateAdvisories from "@/components/advisories/UpdateAdvisories.vue";
@@ -26,6 +31,8 @@ const NAMES: Record<string, string> = {
 };
 // Their release lines are names people know, and differ from shop to shop.
 const NAMED_LINES = ["php", "mysql", "mariadb"];
+// Shops stay on theirs, so an unknown version has to name it.
+const PINNED_LINES = ["Shopware", "Symfony"];
 
 const groups = computed(() =>
   (["now", "next"] as const).flatMap((id) => {
@@ -74,8 +81,8 @@ function toRow(update: AdvisoryUpdate) {
 function title(update: AdvisoryUpdate): string {
   let name = NAMES[update.subject] ?? update.subject;
   const sameSubject = props.data.updates.filter((other) => other.subject === update.subject);
-  const shopwareLine = update.subject === "Shopware" && update.targetVersion === null;
-  if (NAMED_LINES.includes(update.subject) || shopwareLine || sameSubject.length > 1) {
+  const lineOnly = PINNED_LINES.includes(update.subject) && update.targetVersion === null;
+  if (NAMED_LINES.includes(update.subject) || lineOnly || sameSubject.length > 1) {
     name += ` ${update.line}`;
   }
   return update.targetVersion === null
@@ -97,11 +104,11 @@ function shopCount(shops: AdvisoryUpdateShop[]): string {
   return t("advisories.updates.shops", { count }, count);
 }
 
-const protectedTitle = computed(() => {
-  const count = props.data.protected.advisories.length;
-  const shops = shopCount(props.data.protected.shops);
+function protectedTitle(protection: AdvisoryProtection): string {
+  const count = protection.advisories.length;
+  const shops = shopCount(protection.shops);
   return t("advisories.updates.protectedAdvisories", { count, shops }, count);
-});
+}
 </script>
 
 <template>
@@ -109,7 +116,9 @@ const protectedTitle = computed(() => {
     <EmptyState
       v-if="data.updates.length === 0"
       :icon="IconShieldCheck"
-      :title="$t('advisories.emptyAffected')"
+      :title="
+        $t(data.shopsWithoutPackages > 0 ? 'advisories.emptyPartly' : 'advisories.emptyAffected')
+      "
       :description="$t('advisories.emptyAffectedHint')"
     />
 
@@ -168,27 +177,29 @@ const protectedTitle = computed(() => {
       </div>
     </section>
 
-    <section v-if="data.protected.advisories.length > 0">
+    <section v-if="data.protected.length > 0">
       <h2 class="font-semibold">{{ $t("advisories.updates.protected") }}</h2>
       <p class="mb-3 text-sm text-muted-foreground">
         {{ $t("advisories.updates.protectedHint") }}
       </p>
-      <div class="overflow-hidden rounded-xl border bg-card">
+      <div class="divide-y overflow-hidden rounded-xl border bg-card">
         <UpdateRow
+          v-for="protection in data.protected"
+          :key="protection.advisories[0]?.id"
           :icon="IconShield"
           tone="bg-success/10 text-success"
-          :title="protectedTitle"
+          :title="protectedTitle(protection)"
           :summary="$t('advisories.updates.protectedBy')"
         >
           <div class="grid gap-5 md:grid-cols-2">
             <UpdateShops
               :title="$t('advisories.updates.protectedShops')"
-              :shops="data.protected.shops"
+              :shops="protection.shops"
               class="min-w-0"
             />
             <UpdateAdvisories
               :title="$t('advisories.updates.protectedList')"
-              :advisories="data.protected.advisories"
+              :advisories="protection.advisories"
               class="min-w-0"
             />
           </div>

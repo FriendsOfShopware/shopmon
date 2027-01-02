@@ -149,8 +149,7 @@ func SmallestUpdate(f Finding) Update {
 // regularUpdate names what has the flaw.
 func regularUpdate(f Finding) Update {
 	pkg := f.Row.PackageName
-	parts := strings.Split(strings.TrimPrefix(f.Row.InstalledVersion, "v"), ".")
-	minor := strings.Join(parts[:min(2, len(parts))], ".")
+	minor := version.ReleaseLine(f.Row.InstalledVersion, 2)
 	switch {
 	case checker.IsShopwarePackage(pkg):
 		return Update{shopwareSubject, minor}
@@ -158,10 +157,11 @@ func regularUpdate(f Finding) Update {
 		return Update{pkg, minor}
 	// The packages of the framework are released and updated together. The
 	// polyfills, contracts and others in this namespace have low versions.
+	// Shopware pins the minor version, so shops on another one stay apart.
 	case strings.HasPrefix(pkg, "symfony/") && version.Compare(f.Row.InstalledVersion, "5") >= 0:
-		return Update{symfonySubject, parts[0]}
+		return Update{symfonySubject, minor}
 	default:
-		return Update{pkg, parts[0]}
+		return Update{pkg, version.ReleaseLine(f.Row.InstalledVersion, 1)}
 	}
 }
 
@@ -179,7 +179,7 @@ func Target(u Update, group []Finding) string {
 		for _, f := range group {
 			fix := f.Plugin.RequiredVersion
 			if subject == shopwareSubject {
-				fix = patchedVersion(f.Row.FirstPatchedVersions, line)
+				fix = shopwareFix(f, line)
 			}
 			if fix == "" {
 				return ""
@@ -189,10 +189,10 @@ func Target(u Update, group []Finding) string {
 			}
 		}
 		// GitHub's version is the lowest of all Shopware packages, and a later
-		// advisory can affect it again.
+		// advisory can affect it again. A shop can also be newer than it.
 		if subject == shopwareSubject && slices.ContainsFunc(group, func(f Finding) bool {
 			affected, err := version.Satisfies(target, f.Row.AffectedVersions)
-			return affected || err != nil
+			return affected || err != nil || !version.IsNewer(f.Row.InstalledVersion, target)
 		}) {
 			return ""
 		}
@@ -208,7 +208,25 @@ func Target(u Update, group []Finding) string {
 	// Every shop repeats the same few ranges, and checking them is slow.
 	slices.Sort(affected)
 	affected = slices.Compact(affected)
-	return version.FirstFixed(installed, affected, strings.Count(line, ".")+1)
+	target := version.FirstFixed(installed, affected, strings.Count(line, ".")+1)
+	// Another minor version of Symfony only comes with a Shopware update.
+	if subject == symfonySubject && target != "" && version.ReleaseLine(target, 2) != line {
+		return ""
+	}
+	return target
+}
+
+// shopwareFix is GitHub's fixed version for the release line, else what an
+// admin recommends if that is a version on the line.
+func shopwareFix(f Finding, line string) string {
+	if fix := patchedVersion(f.Row.FirstPatchedVersions, line); fix != "" {
+		return fix
+	}
+	recommended := strings.TrimPrefix(strings.TrimSpace(deref(f.Row.RecommendedUpgrade)), "v")
+	if version.ReleaseLine(recommended, 2) != line || !version.IsNewer(line, recommended) {
+		return ""
+	}
+	return recommended
 }
 
 // GroupBy collects findings with the same key, in order of appearance.

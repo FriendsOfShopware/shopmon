@@ -56,7 +56,7 @@ function updatesResponse(data: Partial<AdvisoryUpdates> = {}) {
   return {
     data: {
       updates: [],
-      protected: { advisories: [], shops: [] },
+      protected: [],
       advisoryCount: 0,
       shopsWithoutPackages: 0,
       ...data,
@@ -153,17 +153,17 @@ describe("advisory listing", () => {
     await wrapper.get('[aria-label="Advisory scope"] button').trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ scope: "updates" });
-    expect(wrapper.text()).toContain("None of your shops are affected");
+    expect(wrapper.text()).toContain("No open advisories");
   });
 
   it("does not claim that all is fine when the updates fail to load", async () => {
     vi.mocked(listAdvisoryUpdates).mockRejectedValueOnce(new Error("Offline"));
     const { wrapper } = await setup();
     expect(wrapper.get('[role="alert"]').text()).toContain("Failed to load advisories");
-    expect(wrapper.text()).not.toContain("None of your shops are affected");
+    expect(wrapper.text()).not.toContain("No open advisories");
     await wrapper.get('[role="alert"] button').trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("None of your shops are affected");
+    expect(wrapper.text()).toContain("No open advisories");
   });
 
   it("keeps Shopmon-origin advisories labelled", async () => {
@@ -241,7 +241,7 @@ describe("advisory listing", () => {
       await router.push("?scope=suppressed");
       await flushPromises();
       expect(wrapper.get('[role="alert"]').text()).toContain("Failed to load advisories");
-      expect(wrapper.text()).not.toContain("None of your shops are affected");
+      expect(wrapper.text()).not.toContain("No open advisories");
       expect(wrapper.text()).not.toContain(advisory.title);
       expect(wrapper.find("nav").exists()).toBe(false);
       await wrapper.get('[role="alert"] button').trigger("click");

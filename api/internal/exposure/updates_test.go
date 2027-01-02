@@ -135,8 +135,81 @@ func TestUpdatesKnowWhatTheSecurityPluginFixes(t *testing.T) {
 	require.NotNil(t, result.Updates[0].Plugin)
 	assert.Equal(t, api.AdvisoryPluginAlternative{Version: "4.0.12", AdvisoryCount: 2}, *result.Updates[0].Plugin)
 	assert.Equal(t, 3, result.AdvisoryCount)
-	assert.Equal(t, []string{"OLDER"}, advisoryIDs(result.Protected.Advisories))
-	assert.Equal(t, []string{"Beta"}, shopNames(result.Protected.Shops))
+	require.Len(t, result.Protected, 1)
+	assert.Equal(t, []string{"OLDER"}, advisoryIDs(result.Protected[0].Advisories))
+	assert.Equal(t, []string{"Beta"}, shopNames(result.Protected[0].Shops))
+
+	// The plugin can't fix a library that the same advisory affects.
+	f.match(t, "OLDER", "acme/library", "1.0.0", "<1.1.0", f.beta)
+	result = f.updates(t)
+	assert.Empty(t, result.Protected)
+	require.Len(t, result.Updates, 2)
+	assert.Equal(t, 2, result.Updates[0].Plugin.AdvisoryCount, "still fixes it in Alpha, the only shop that needs it for Shopware")
+	f.match(t, "BOTH", "acme/library", "1.0.0", "<1.1.0", f.beta)
+	assert.Equal(t, 1, f.updates(t).Updates[0].Plugin.AdvisoryCount)
+}
+
+func TestProtectionNamesTheShopsOfEachAdvisory(t *testing.T) {
+	f := newFixture(t)
+	for id, shop := range map[string]int{"ONE": f.alpha, "TWO": f.beta} {
+		f.advisory(t, id, "high", "6.7.17.1")
+		f.match(t, id, "shopware/core", "6.7.8.0", "<6.7.17.1", shop)
+		f.exec(t, `INSERT INTO security_plugin_fix (ghsa_id, plugin_branch, plugin_version) VALUES ('GHSA-' || $1, '4', '4.0.5')`, id)
+		f.exec(t, `INSERT INTO environment_extension (environment_id, name, label, active, version, installed) VALUES ($1, 'SwagPlatformSecurity', 'Security', true, '4.0.6', true)`, shop)
+	}
+	protected := f.updates(t).Protected
+	require.Len(t, protected, 2)
+	for _, p := range protected {
+		want := map[string]string{"ONE": "Alpha", "TWO": "Beta"}[p.Advisories[0].Id]
+		assert.Len(t, p.Advisories, 1)
+		assert.Equal(t, []string{want}, shopNames(p.Shops))
+	}
+}
+
+func TestTargetsFitTheInstalledVersions(t *testing.T) {
+	f := newFixture(t)
+	target := func(subject, line string) string {
+		t.Helper()
+		for _, u := range f.updates(t).Updates {
+			if u.Subject == subject && u.Line == line {
+				if u.TargetVersion == nil {
+					return ""
+				}
+				return *u.TargetVersion
+			}
+		}
+		t.Fatalf("no update for %s %s", subject, line)
+		return ""
+	}
+
+	// Shopmon's own advisories only have the version an admin recommends.
+	f.advisory(t, "SHOPMON", "high", "")
+	f.exec(t, `UPDATE composer_advisory SET recommended_upgrade = '6.7.10.1' WHERE advisory_id = 'SHOPMON'`)
+	f.match(t, "SHOPMON", "shopware/core", "6.7.8.0", ">=6.7.0.0,<6.7.10.1", f.alpha)
+	assert.Equal(t, "6.7.10.1", target("Shopware", "6.7"))
+	f.exec(t, `UPDATE composer_advisory SET recommended_upgrade = '6.6.10.9' WHERE advisory_id = 'SHOPMON'`)
+	assert.Empty(t, target("Shopware", "6.7"), "another release line")
+
+	// Affected again after the first fix: that fix would be a downgrade.
+	f.exec(t, `DELETE FROM environment_advisory_match`)
+	f.advisory(t, "AGAIN", "high", "6.7.5.0")
+	f.match(t, "AGAIN", "shopware/core", "6.7.8.0", "<6.7.5.0|>=6.7.8.0,<6.7.9.0", f.alpha)
+	assert.Empty(t, target("Shopware", "6.7"))
+
+	// Shopware 6.6 pins Symfony 7.2, 6.7 pins 7.4.
+	f.advisory(t, "SYMFONY", "high", "")
+	f.match(t, "SYMFONY", "symfony/http-kernel", "v7.2.1", ">=7.2.0,<7.2.9|>=7.4.0,<7.4.5", f.alpha)
+	f.match(t, "SYMFONY", "symfony/http-kernel", "v7.4.1", ">=7.2.0,<7.2.9|>=7.4.0,<7.4.5", f.beta)
+	assert.Equal(t, "7.2.9", target("Symfony", "7.2"))
+	assert.Equal(t, "7.4.5", target("Symfony", "7.4"))
+	f.advisory(t, "NEXT-MINOR", "high", "")
+	f.match(t, "NEXT-MINOR", "symfony/mime", "v7.2.1", ">=7.2.0,<7.3.4", f.alpha)
+	assert.Empty(t, target("Symfony", "7.2"))
+
+	f.advisory(t, "MARIADB", "high", "")
+	f.match(t, "MARIADB", "mariadb", "5.5.5-10.11.8-MariaDB-0ubuntu0.24.04.1", ">=10.11.0,<10.11.9", f.alpha)
+	f.match(t, "MARIADB", "mariadb", "10.11.8-MariaDB-0ubuntu0.24.04.1", ">=10.11.0,<10.11.9", f.beta)
+	assert.Equal(t, "10.11.9", target("mariadb", "10.11"))
 }
 
 func TestUpdatesLeaveOutAcceptedIgnoredAndForeign(t *testing.T) {
