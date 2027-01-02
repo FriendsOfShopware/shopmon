@@ -1022,6 +1022,9 @@ type AdvisoryUpdate struct {
 	// TargetVersion Lowest version that closes every advisory of this update. Null when none is known.
 	TargetVersion *string `json:"targetVersion"`
 
+	// NeedsShopware Whether the fixed version only comes with a Shopware update. TargetVersion is null then.
+	NeedsShopware bool `json:"needsShopware"`
+
 	// Urgent Whether it closes an advisory that can't wait for the next regular update.
 	Urgent bool `json:"urgent"`
 

@@ -132,6 +132,7 @@ describe("advisory listing", () => {
             subject: "twig/twig",
             line: "3",
             targetVersion: "3.32.1",
+            needsShopware: false,
             urgent: false,
             packages: ["twig/twig"],
             advisories: [{ id: "A", title: "Sandbox bypass", severity: "high" }],

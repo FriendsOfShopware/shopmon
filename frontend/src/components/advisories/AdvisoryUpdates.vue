@@ -80,6 +80,7 @@ function toRow(update: AdvisoryUpdate) {
 
 function title(update: AdvisoryUpdate): string {
   let name = NAMES[update.subject] ?? update.subject;
+  if (update.needsShopware) return t("advisories.updates.needsShopware", { name });
   const sameSubject = props.data.updates.filter((other) => other.subject === update.subject);
   const lineOnly = PINNED_LINES.includes(update.subject) && update.targetVersion === null;
   if (NAMED_LINES.includes(update.subject) || lineOnly || sameSubject.length > 1) {

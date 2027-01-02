@@ -631,6 +631,7 @@ export type AdvisorySuppressionListResponse = {
 export type AdvisoryUpdate = {
     advisories: Array<DashboardAdvisory>;
     line: string;
+    needsShopware: boolean;
     packages: Array<string>;
     plugin?: AdvisoryPluginAlternative;
     shops: Array<AdvisoryUpdateShop>;

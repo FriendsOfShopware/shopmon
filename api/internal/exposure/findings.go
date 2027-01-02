@@ -171,32 +171,18 @@ func isRuntime(packageName string) bool {
 }
 
 // Target is the version that closes all findings of a group, or empty when that
-// is not known for each of them.
-func Target(u Update, group []Finding) string {
-	subject, line := u.Subject, u.Line
-	if subject == pluginSubject || subject == shopwareSubject {
-		target := ""
+// is not known. needsShopware says that only a Shopware update brings it.
+func Target(u Update, group []Finding) (target string, needsShopware bool) {
+	switch u.Subject {
+	case shopwareSubject:
+		return shopwareTarget(u.Line, group), false
+	case pluginSubject:
 		for _, f := range group {
-			fix := f.Plugin.RequiredVersion
-			if subject == shopwareSubject {
-				fix = shopwareFix(f, line)
-			}
-			if fix == "" {
-				return ""
-			}
-			if target == "" || version.Compare(fix, target) > 0 {
-				target = fix
+			if target == "" || version.Compare(f.Plugin.RequiredVersion, target) > 0 {
+				target = f.Plugin.RequiredVersion
 			}
 		}
-		// GitHub's version is the lowest of all Shopware packages, and a later
-		// advisory can affect it again. A shop can also be newer than it.
-		if subject == shopwareSubject && slices.ContainsFunc(group, func(f Finding) bool {
-			affected, err := version.Satisfies(target, f.Row.AffectedVersions)
-			return affected || err != nil || !version.IsNewer(f.Row.InstalledVersion, target)
-		}) {
-			return ""
-		}
-		return target
+		return target, false
 	}
 	installed, affected := "", make([]string, 0, len(group))
 	for _, f := range group {
@@ -208,27 +194,32 @@ func Target(u Update, group []Finding) string {
 	// Every shop repeats the same few ranges, and checking them is slow.
 	slices.Sort(affected)
 	affected = slices.Compact(affected)
-	target := version.FirstFixed(installed, affected, strings.Count(line, ".")+1)
-	// Another minor version of Symfony only comes with a Shopware update.
-	if subject == symfonySubject && target != "" && version.ReleaseLine(target, 2) != line {
-		return ""
+	target = version.FirstFixed(installed, affected, strings.Count(u.Line, ".")+1)
+	if u.Subject == symfonySubject && target != "" && version.ReleaseLine(target, 2) != u.Line {
+		return "", true
 	}
-	return target
+	return target, false
 }
 
-// shopwareFix is GitHub's fixed version for the release line, else what an
-// admin recommends. Each only counts if it is on the line, newer than the
-// installed version and not affected itself.
-func shopwareFix(f Finding, line string) string {
-	for _, fix := range []string{
-		patchedVersion(f.Row.FirstPatchedVersions, line),
-		strings.TrimPrefix(strings.TrimSpace(deref(f.Row.RecommendedUpgrade)), "v"),
-	} {
-		if version.ReleaseLine(fix, 2) != line || !version.IsNewer(f.Row.InstalledVersion, fix) {
-			continue
-		}
-		if affected, err := version.Satisfies(fix, f.Row.AffectedVersions); err == nil && !affected {
-			return fix
+// shopwareTarget is the lowest known version on the release line that is newer
+// than every installation and not affected by any of the advisories. GitHub's
+// version alone can't tell: it is the lowest of all Shopware packages, and a
+// later version can be affected again.
+func shopwareTarget(line string, group []Finding) string {
+	var candidates []string
+	for _, f := range group {
+		candidates = append(candidates,
+			patchedVersion(f.Row.FirstPatchedVersions, line),
+			strings.TrimPrefix(strings.TrimSpace(deref(f.Row.RecommendedUpgrade)), "v"),
+		)
+	}
+	slices.SortFunc(candidates, version.Compare)
+	for _, candidate := range slices.Compact(candidates) {
+		if version.ReleaseLine(candidate, 2) == line && !slices.ContainsFunc(group, func(f Finding) bool {
+			affected, err := version.Satisfies(candidate, f.Row.AffectedVersions)
+			return affected || err != nil || !version.IsNewer(f.Row.InstalledVersion, candidate)
+		}) {
+			return candidate
 		}
 	}
 	return ""

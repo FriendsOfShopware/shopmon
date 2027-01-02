@@ -34,6 +34,7 @@
   "check.security.advisoryAlertShops": "{severity}: {title} ({id}) — {package} in {shops}",
   "check.security.advisoryAlertShopsShopmon": "{severity}: Shopmon-Meldung: {title} ({id}) — {package} in {shops}",
   "check.security.advisoryUpdate": "{subject} auf {target} aktualisieren. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
+  "check.security.advisoryUpdateShopware": "Shopware aktualisieren, um ein korrigiertes {subject} zu erhalten. Keine Version von {subject} {line} behebt das. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
   "check.security.advisoryUpdateUnknown": "{subject} {line} auf eine korrigierte Version aktualisieren. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
   "check.security.advisoryMore": "{count} weitere, siehe Details",
   "email.advisoryIntro": "Es gibt eine Meldung zu mehreren Umgebungen:",

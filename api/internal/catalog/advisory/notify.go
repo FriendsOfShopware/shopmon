@@ -356,7 +356,11 @@ func updateLine(group []exposure.Finding) notify.StatusReason {
 		"shops":    nameList(shopNames(group)),
 	}
 	key := "check.security.advisoryUpdateUnknown"
-	if target := exposure.Target(update, group); target != "" {
+	target, needsShopware := exposure.Target(update, group)
+	switch {
+	case needsShopware:
+		key = "check.security.advisoryUpdateShopware"
+	case target != "":
 		key = "check.security.advisoryUpdate"
 		params["target"] = target
 	}

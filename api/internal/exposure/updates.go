@@ -108,9 +108,11 @@ func toUpdate(group []Finding, needsUpdate map[match]bool) api.AdvisoryUpdate {
 		Advisories: closedAdvisories(group),
 		Shops:      updateShops(group),
 	}
-	if target := Target(u, group); target != "" {
+	target, needsShopware := Target(u, group)
+	if target != "" {
 		out.TargetVersion = &target
 	}
+	out.NeedsShopware = needsShopware
 	if u.Subject != shopwareSubject && !isRuntime(u.Subject) {
 		for _, f := range group {
 			out.Packages = append(out.Packages, f.Row.PackageName)

@@ -20,6 +20,7 @@ function update(overrides: Partial<AdvisoryUpdate> = {}): AdvisoryUpdate {
     subject: "Shopware",
     line: "6.7",
     targetVersion: "6.7.17.1",
+    needsShopware: false,
     urgent: true,
     packages: [],
     advisories: [1, 2, 3, 4].map((id) => ({
@@ -83,6 +84,15 @@ describe("advisory updates", () => {
     });
     expect(wrapper.text()).toContain("Update Shopware 6.7 to a fixed version");
     expect(wrapper.text()).toContain("Update Shopware 6.6 to a fixed version");
+  });
+
+  it("names the Shopware update when Symfony can't be updated alone", () => {
+    const wrapper = render({
+      updates: [
+        update({ subject: "Symfony", line: "7.2", targetVersion: null, needsShopware: true }),
+      ],
+    });
+    expect(wrapper.text()).toContain("Update Shopware to get a fixed Symfony");
   });
 
   it("opens the urgent update with its shops, advisories and the plugin", async () => {

@@ -160,6 +160,7 @@
       "advisoryAlertShops": "{severity}: {title} ({id}) — {package} in {shops}",
       "advisoryAlertShopsShopmon": "{severity}: Shopmon-Meldung: {title} ({id}) — {package} in {shops}",
       "advisoryUpdate": "{subject} auf {target} aktualisieren. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
+      "advisoryUpdateShopware": "Shopware aktualisieren, um ein korrigiertes {subject} zu erhalten. Keine Version von {subject} {line} behebt das. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
       "advisoryUpdateUnknown": "{subject} {line} auf eine korrigierte Version aktualisieren. Meldungen: {count}, höchster Schweregrad: {severity}, betroffen: {shops}",
       "advisoryMore": "{count} weitere, siehe Details"
     },
@@ -432,6 +433,7 @@
       "protectedAdvisories": "{count} Meldung in {environments} | {count} Meldungen in {environments}",
       "protectedBy": "Durch das installierte Sicherheits-Plugin behoben",
       "to": "{name} auf {version} aktualisieren",
+      "needsShopware": "Shopware aktualisieren, um ein korrigiertes {name} zu erhalten",
       "toUnknown": "{name} auf eine korrigierte Version aktualisieren",
       "closes": "Schließt {count} Meldung | Schließt {count} Meldungen",
       "open": "{count} offene Meldung | {count} offene Meldungen",

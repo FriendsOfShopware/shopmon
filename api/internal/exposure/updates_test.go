@@ -197,6 +197,10 @@ func TestTargetsFitTheInstalledVersions(t *testing.T) {
 	assert.Empty(t, target("Shopware", "6.7"))
 	f.exec(t, `UPDATE composer_advisory SET recommended_upgrade = '6.7.9.0' WHERE advisory_id = 'AGAIN'`)
 	assert.Equal(t, "6.7.9.0", target("Shopware", "6.7"))
+	f.exec(t, `UPDATE composer_advisory SET recommended_upgrade = NULL WHERE advisory_id = 'AGAIN'`)
+	f.advisory(t, "LATER", "high", "6.7.10.0")
+	f.match(t, "LATER", "shopware/core", "6.7.8.0", "<6.7.10.0", f.alpha)
+	assert.Equal(t, "6.7.10.0", target("Shopware", "6.7"), "the version of one advisory can fix both")
 
 	// Shopware 6.6 pins Symfony 7.2, 6.7 pins 7.4.
 	f.advisory(t, "SYMFONY", "high", "")
@@ -207,6 +211,9 @@ func TestTargetsFitTheInstalledVersions(t *testing.T) {
 	f.advisory(t, "NEXT-MINOR", "high", "")
 	f.match(t, "NEXT-MINOR", "symfony/mime", "v7.2.1", ">=7.2.0,<7.3.4", f.alpha)
 	assert.Empty(t, target("Symfony", "7.2"))
+	for _, u := range f.updates(t).Updates {
+		assert.Equal(t, u.Subject == "Symfony" && u.Line == "7.2", u.NeedsShopware, u.Subject+u.Line)
+	}
 
 	f.advisory(t, "MARIADB", "high", "")
 	f.match(t, "MARIADB", "mariadb", "5.5.5-10.11.8-MariaDB-0ubuntu0.24.04.1", ">=10.11.0,<10.11.9", f.alpha)
