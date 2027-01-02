@@ -124,6 +124,10 @@ type statusTransition struct {
 	degraded  bool
 	// silent transitions go on the timeline without a notification.
 	silent bool
+	// newProblems is set when the status stayed red and more checks turned red.
+	newProblems *newProblems
+	// redChecks are the IDs of the checks that turned red with a status change.
+	redChecks []string
 }
 
 // statusTransitionFor describes a status change (in either direction)
@@ -236,8 +240,8 @@ func routineAdvisoryChange(oldChecks []queries.EnvironmentCheck, newChecks []che
 	return change
 }
 
-// dispatchStatusTransition sends the degraded or recovered notification for
-// a committed transition.
+// dispatchStatusTransition sends the degraded, recovered or new problems
+// notification for a committed transition.
 func (h *Service) dispatchStatusTransition(ctx context.Context, env queries.GetAllEnvironmentsRow, t *statusTransition) {
 	shopName := env.ShopName
 	envDetail, err := h.queries.GetEnvironmentByID(ctx, env.ID)
@@ -266,8 +270,15 @@ func (h *Service) dispatchStatusTransition(ctx context.Context, env queries.GetA
 		ev.Type = notify.EventStatusDegraded
 		ev.Level = notify.LevelWarning
 		ev.DedupKey = fmt.Sprintf("environment.change-status.%d", env.ID)
+		// The hourly limit applies per status: turning red right after
+		// turning yellow is news.
+		ev.DeliveryDedupKey = ev.DedupKey + "." + t.newStatus
 		ev.TitleKey = "notification.statusDegraded.title"
 		ev.MessageKey = "notification.statusDegraded.message"
+		if t.newProblems != nil {
+			describeNewProblems(&ev, env.ID, t.newProblems)
+			ev.DeliveryDedupKey = ""
+		}
 	} else {
 		ev.Type = notify.EventStatusRecovered
 		ev.DedupKey = fmt.Sprintf("environment.recover-status.%d", env.ID)
@@ -277,7 +288,13 @@ func (h *Service) dispatchStatusTransition(ctx context.Context, env queries.GetA
 
 	// environmentRecipients logs a failed lookup. The destinations still get
 	// the event, so a broken subscriber query does not silence webhooks.
-	h.notifier.Dispatch(ctx, ev, recipientsOrNone(h.environmentRecipients(ctx, env)))
+	result := h.notifier.Dispatch(ctx, ev, recipientsOrNone(h.environmentRecipients(ctx, env)))
+
+	// A message that the hourly limit held back, or that failed, announced
+	// nothing: these checks may still come up as new problems.
+	if result.Skipped == 0 && result.Failed == 0 {
+		h.markRedChecksAnnounced(ctx, env.ID, t.redChecks)
+	}
 }
 
 // carryOverChecks returns the previously persisted checks that belong to a

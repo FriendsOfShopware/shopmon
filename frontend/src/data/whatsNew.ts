@@ -21,6 +21,20 @@ export interface WhatsNewEntry {
 // notice, not refactorings or internal hardening.
 export const whatsNewEntries: [WhatsNewEntry, ...WhatsNewEntry[]] = [
   {
+    id: "2027-01-new-problems",
+    date: "2027-01-02",
+    content: {
+      en: {
+        title: "Hear about new problems on a red shop",
+        text: "When another check turns red on a shop that is already red, you now get a notification that names the new problem and how many others are still open. It also shows up in the shop's status history.",
+      },
+      de: {
+        title: "Neue Probleme bei roten Shops erfahren",
+        text: "Wenn bei einem bereits roten Shop eine weitere Prüfung rot wird, erhalten Sie jetzt eine Benachrichtigung mit dem neuen Problem und der Anzahl der weiteren offenen. Sie finden es auch im Statusverlauf des Shops.",
+      },
+    },
+  },
+  {
     id: "2027-01-calmer-advisories",
     date: "2027-01-01",
     to: { name: "account.settings" },

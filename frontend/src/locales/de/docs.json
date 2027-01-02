@@ -55,7 +55,7 @@
       },
       "notifications": {
         "title": "Benachrichtigungen",
-        "content": "<h4>In-App-Benachrichtigungen</h4>\n<p>Benachrichtigungen erscheinen in der Seitenleiste, wenn sich der Status eines Shops verschlechtert oder Authentifizierungsfehler auftreten.</p>\n<h4>E-Mail-Benachrichtigungen</h4>\n<p>Abonnieren Sie einzelne Shops, um E-Mails bei Statusänderungen zu erhalten. Doppelte Benachrichtigungen werden verhindert.</p>"
+        "content": "<h4>In-App-Benachrichtigungen</h4>\n<p>Benachrichtigungen erscheinen in der Seitenleiste, wenn sich der Status eines Shops verschlechtert, wenn bei einem bereits roten Shop eine weitere Prüfung rot wird oder wenn Authentifizierungsfehler auftreten.</p>\n<h4>E-Mail-Benachrichtigungen</h4>\n<p>Abonnieren Sie einzelne Shops, um E-Mails bei Statusänderungen und neuen roten Prüfungen zu erhalten. Dieselbe Prüfung wird innerhalb von 24 Stunden nicht erneut als neues Problem gemeldet.</p>"
       },
       "shopToken": {
         "title": "Authentifizierung umgehen",

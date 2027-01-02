@@ -757,6 +757,9 @@ func loadSecurityAdvisories(ctx context.Context, q *queries.Queries) ([]checker.
 type statusDecision struct {
 	ignores   []string
 	oldChecks []queries.EnvironmentCheck
+	// storedChecks are the checks this scrape replaces, read under the lock.
+	// oldChecks may be missing, or older when two scrapes overlap.
+	storedChecks []queries.EnvironmentCheck
 
 	transition *statusTransition
 }
@@ -945,6 +948,9 @@ func (h *Service) persistScrapeResult(ctx context.Context, env queries.GetAllEnv
 	if res.decision != nil {
 		if err := silenceRoutineAdvisories(ctx, txQueries, env.ID, &res); err != nil {
 			return err
+		}
+		if err := detectNewProblems(ctx, txQueries, env.ID, &res); err != nil {
+			return fmt.Errorf("detect new problems: %w", err)
 		}
 	}
 	if err := persistAccounts(ctx, txQueries, env.ID, res.accounts); err != nil {

@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -223,7 +224,7 @@ func (d *Dispatcher) dispatchEmails(ctx context.Context, ev Event, meta eventMet
 	}
 
 	claimed := meta.emailDedupTTL > 0
-	emailLockKey := "alert_" + ev.DedupKey
+	emailLockKey := "alert_" + cmp.Or(ev.DeliveryDedupKey, ev.DedupKey)
 	emailCompletedKey := emailLockKey + "_completed"
 	if claimed {
 		completed, err := d.locker.isHeld(ctx, emailCompletedKey)
@@ -334,10 +335,7 @@ func (d *Dispatcher) dispatchDestinations(ctx context.Context, ev Event, meta ev
 // A completed marker is written only after a successful send. A held attempt
 // without that marker is retryable, including when failed-send cleanup failed.
 func (d *Dispatcher) deliverDestination(ctx context.Context, target destinationTarget, ev Event, meta eventMeta, res *DispatchResult) error {
-	key := ev.DestinationDedupKey
-	if key == "" {
-		key = ev.DedupKey
-	}
+	key := cmp.Or(ev.DestinationDedupKey, ev.DeliveryDedupKey, ev.DedupKey)
 	lockKey := target.lockKey(key)
 	completedKey := lockKey + "_completed"
 	if meta.emailDedupTTL > 0 {

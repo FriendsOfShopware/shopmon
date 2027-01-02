@@ -55,7 +55,7 @@
       },
       "notifications": {
         "title": "Notifications",
-        "content": "<h4>In-App Notifications</h4>\n<p>Notifications appear in the sidebar when a shop's status worsens or authentication errors occur.</p>\n<h4>Email Alerts</h4>\n<p>Subscribe per shop to receive emails on status changes. Duplicate alerts are prevented.</p>"
+        "content": "<h4>In-App Notifications</h4>\n<p>Notifications appear in the sidebar when a shop's status worsens, when another check turns red on a shop that is already red, or when authentication errors occur.</p>\n<h4>Email Alerts</h4>\n<p>Subscribe per shop to receive emails on status changes and new red checks. The same check is not reported as a new problem again within 24 hours.</p>"
       },
       "shopToken": {
         "title": "Bypass Authentication",
