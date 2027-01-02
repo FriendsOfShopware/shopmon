@@ -485,7 +485,6 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 
 	// Capture the previously persisted checks before they are replaced so the
 	// status transition can be explained by the specific checks that changed.
-	oldChecksUnknown := false
 	oldChecks, err := h.queries.GetEnvironmentChecks(ctx, env.ID)
 	if err != nil {
 		// With a check group unevaluated, the previous checks are the only
@@ -506,7 +505,6 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 		}
 		slog.Warn("failed to load previous checks for status diff", "environmentId", env.ID, "error", err)
 		oldChecks = nil
-		oldChecksUnknown = true
 	}
 
 	// Check groups that could not be evaluated keep their last known checks, so
@@ -552,7 +550,7 @@ func (h *Service) scrapeEnvironment(ctx context.Context, env queries.GetAllEnvir
 	// environment row locked and the uptime loop's checks read there: the
 	// loop writes both under the same lock, so a scrape can neither miss a
 	// shop going down nor send a recovery for it.
-	decision := &statusDecision{ignores: ignores, oldChecks: oldChecks, oldChecksUnknown: oldChecksUnknown}
+	decision := &statusDecision{ignores: ignores, oldChecks: oldChecks}
 
 	// Fetch the favicon before opening the persist transaction: it is an HTTP
 	// call with its own timeout and must not run while holding row locks.
@@ -759,8 +757,9 @@ func loadSecurityAdvisories(ctx context.Context, q *queries.Queries) ([]checker.
 type statusDecision struct {
 	ignores   []string
 	oldChecks []queries.EnvironmentCheck
-	// oldChecksUnknown is set when reading oldChecks failed.
-	oldChecksUnknown bool
+	// storedChecks are the checks this scrape replaces, read under the lock.
+	// oldChecks may be missing, or older when two scrapes overlap.
+	storedChecks []queries.EnvironmentCheck
 
 	transition *statusTransition
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,25 @@ func redCheckLockKey(environmentID int32, checkID string) string {
 	return fmt.Sprintf("environment.red-check.%d.%s", environmentID, checkID)
 }
 
+func redCheckQuietUntil() pgtype.Timestamp {
+	return pgtype.Timestamp{Time: time.Now().UTC().Add(redCheckQuietPeriod), Valid: true}
+}
+
+// markRedChecksAnnounced starts the quiet period of checks that a status change
+// announced. One that is still running starts over.
+func (h *Service) markRedChecksAnnounced(ctx context.Context, environmentID int32, checkIDs []string) {
+	for _, id := range checkIDs {
+		key := redCheckLockKey(environmentID, id)
+		err := h.queries.ReleaseLock(ctx, key)
+		if err == nil {
+			err = h.queries.AcquireLock(ctx, queries.AcquireLockParams{Key: key, Expires: redCheckQuietUntil()})
+		}
+		if err != nil {
+			slog.WarnContext(ctx, "failed to record announced red check", "environmentId", environmentID, "checkId", id, "error", err)
+		}
+	}
+}
+
 // newRedChecks returns the checks that are red now and were not before. The
 // uptime loop reports outages itself.
 func newRedChecks(oldChecks []queries.EnvironmentCheck, newChecks []checker.Check, ignores []string) []checker.Check {
@@ -57,18 +77,22 @@ func newRedChecks(oldChecks []queries.EnvironmentCheck, newChecks []checker.Chec
 // matches are stored, because those tell which advisories alert on their own.
 func detectNewProblems(ctx context.Context, q *queries.Queries, environmentID int32, res *scrapeResult) error {
 	d := res.decision
-	// Without the previous checks every red one would look new.
-	if d.oldChecksUnknown || res.status != string(checker.StatusRed) {
+	if res.status != string(checker.StatusRed) {
+		return nil
+	}
+	turnedRed := newRedChecks(d.storedChecks, res.checks, d.ignores)
+	if res.transition != nil {
+		for _, c := range turnedRed {
+			res.transition.redChecks = append(res.transition.redChecks, c.ID)
+		}
 		return nil
 	}
 
-	// The markers are part of the transaction. Checks that a status change
-	// announces get one too, or they could be announced twice within a day.
 	var fresh []checker.Check
-	for _, c := range newRedChecks(d.oldChecks, res.checks, d.ignores) {
+	for _, c := range turnedRed {
 		_, err := q.AcquireLockIfFree(ctx, queries.AcquireLockIfFreeParams{
 			Key:     redCheckLockKey(environmentID, c.ID),
-			Expires: pgtype.Timestamp{Time: time.Now().UTC().Add(redCheckQuietPeriod), Valid: true},
+			Expires: redCheckQuietUntil(),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
@@ -78,7 +102,7 @@ func detectNewProblems(ctx context.Context, q *queries.Queries, environmentID in
 		}
 		fresh = append(fresh, c)
 	}
-	if res.transition != nil || len(fresh) == 0 {
+	if len(fresh) == 0 {
 		return nil
 	}
 

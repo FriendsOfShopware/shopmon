@@ -126,6 +126,8 @@ type statusTransition struct {
 	silent bool
 	// newProblems is set when the status stayed red and more checks turned red.
 	newProblems *newProblems
+	// redChecks are the IDs of the checks that turned red with a status change.
+	redChecks []string
 }
 
 // statusTransitionFor describes a status change (in either direction)
@@ -286,7 +288,13 @@ func (h *Service) dispatchStatusTransition(ctx context.Context, env queries.GetA
 
 	// environmentRecipients logs a failed lookup. The destinations still get
 	// the event, so a broken subscriber query does not silence webhooks.
-	h.notifier.Dispatch(ctx, ev, recipientsOrNone(h.environmentRecipients(ctx, env)))
+	result := h.notifier.Dispatch(ctx, ev, recipientsOrNone(h.environmentRecipients(ctx, env)))
+
+	// A message that the hourly limit held back, or that failed, announced
+	// nothing: these checks may still come up as new problems.
+	if result.Skipped == 0 && result.Failed == 0 {
+		h.markRedChecksAnnounced(ctx, env.ID, t.redChecks)
+	}
 }
 
 // carryOverChecks returns the previously persisted checks that belong to a

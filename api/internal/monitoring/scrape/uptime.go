@@ -52,12 +52,13 @@ func (h *Service) decideStatus(ctx context.Context, q *queries.Queries, environm
 	if err != nil {
 		return fmt.Errorf("lock environment status: %w", err)
 	}
+	stored, err := q.GetEnvironmentChecks(ctx, environmentID)
+	if err != nil {
+		return fmt.Errorf("read stored checks: %w", err)
+	}
+	res.decision.storedChecks = stored
 	if h.cfg.UptimeEnabled {
-		rows, err := q.GetEnvironmentChecks(ctx, environmentID)
-		if err != nil {
-			return fmt.Errorf("read uptime checks: %w", err)
-		}
-		res.checks = append(res.checks, carryOverChecks(rows, res.checks, []checker.UnavailableSource{checker.UptimeChecks})...)
+		res.checks = append(res.checks, carryOverChecks(stored, res.checks, []checker.UnavailableSource{checker.UptimeChecks})...)
 	}
 	removedUptime := false
 	if !h.cfg.UptimeEnabled {

@@ -1,17 +1,23 @@
 package scrape
 
 import (
+	"strconv"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shyim/go-mailer/mailertest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	catalogsync "github.com/friendsofshopware/shopmon/api/internal/catalog/sync"
+	"github.com/friendsofshopware/shopmon/api/internal/config"
 	"github.com/friendsofshopware/shopmon/api/internal/database/queries"
 	"github.com/friendsofshopware/shopmon/api/internal/mail"
 	"github.com/friendsofshopware/shopmon/api/internal/notify"
 	"github.com/friendsofshopware/shopmon/api/internal/shopware/checker"
+	"github.com/friendsofshopware/shopmon/api/internal/testutil"
 )
 
 // redCheckRun persists scrapes with the given checks one after the other and
@@ -27,15 +33,22 @@ type redCheckRun struct {
 
 func newRedCheckRun(t *testing.T) *redCheckRun {
 	t.Helper()
-	h, pool, env := setupPersistTest(t)
-	seedStoreCatalog(t, pool)
-	subscribe(t, pool, env.ID)
+	env := testutil.SetupDB(t)
+	env.SeedUser(t, "watcher", "Watcher", "watcher@example.com", "user")
+	env.SeedOrganization(t, "org-1", "Org One", "org-one", "watcher")
+	id := int32(env.SeedEnvironment(t, "org-1", env.SeedShop(t, "org-1", "Alpha"), "Production", "https://example.com"))
+	_, err := env.Pool.Exec(t.Context(), `INSERT INTO notification_preference (user_id, scope_type, scope_id, event_type, channel, enabled)
+		VALUES ('watcher', 'environment', $1, '', '', true)`, strconv.Itoa(int(id)))
+	require.NoError(t, err)
+	seedStoreCatalog(t, env.Pool)
+	cfg := &config.Config{}
+	h := NewService(env.Pool, env.Queries, cfg, nil, catalogsync.NewService(env.Pool, env.Queries, cfg), nil)
 	recorder := mailertest.NewRecordingTransport("")
 	sender, err := mail.NewServiceWithTransport(recorder, "noreply@shopmon.test", "", "https://app.shopmon.test")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sender.Close() })
 	h.notifier = notify.NewDispatcher(h.queries, sender, notify.DestinationConfig{})
-	return &redCheckRun{t: t, h: h, pool: pool, env: env, mails: recorder}
+	return &redCheckRun{t: t, h: h, pool: env.Pool, env: reloadEnv(t, h, id), mails: recorder}
 }
 
 // scrape returns the transition and how many emails it sent.
@@ -130,10 +143,6 @@ func TestQuietCasesWhileRed(t *testing.T) {
 	tr, sent := r.scrape(red("frosh.a"), red("frosh.ignored"), yellow)
 	assert.Nil(t, tr, "ignored and yellow checks")
 	assert.Zero(t, sent)
-
-	tr, sent = r.scrapeWith(&statusDecision{oldChecksUnknown: true}, red("frosh.a"), red("frosh.b"))
-	assert.Nil(t, tr, "without the previous checks nothing is known to be new")
-	assert.Zero(t, sent)
 }
 
 func TestChecksWithTheirOwnAlertOnlyGoOnTheTimeline(t *testing.T) {
@@ -175,4 +184,46 @@ func TestTurningRedSoonAfterYellowStillEmails(t *testing.T) {
 	rows, err := r.h.queries.ListNotifications(t.Context(), "watcher")
 	require.NoError(t, err)
 	assert.Len(t, rows, 1, "the inbox still has one status entry")
+}
+
+func TestNewRedCheckIsComparedWithTheStoredChecks(t *testing.T) {
+	r := newRedCheckRun(t)
+	r.scrape(red("frosh.a"))
+
+	// This scrape read its checks before another one stored that b is fine.
+	stale := []queries.EnvironmentCheck{oldCheck("frosh.a", "red"), oldCheck("frosh.b", "red")}
+	_, sent := r.scrapeWith(&statusDecision{oldChecks: stale}, red("frosh.a"), red("frosh.b"))
+	assert.Equal(t, 1, sent)
+
+	// Reading them failed: a and b are still known, c is new.
+	tr, sent := r.scrapeWith(&statusDecision{}, red("frosh.a"), red("frosh.b"), red("frosh.c"))
+	require.NotNil(t, tr)
+	assert.Len(t, tr.reasons, 1)
+	assert.Equal(t, 1, sent)
+}
+
+func TestStatusChangeRestartsTheQuietPeriod(t *testing.T) {
+	r := newRedCheckRun(t)
+	key := redCheckLockKey(r.env.ID, "frosh.b")
+	require.NoError(t, r.h.queries.AcquireLock(t.Context(), queries.AcquireLockParams{
+		Key: key, Expires: pgtype.Timestamp{Time: time.Now().UTC().Add(time.Hour), Valid: true},
+	}))
+	_, sent := r.scrape(red("frosh.b"))
+	require.Equal(t, 1, sent)
+
+	var hours float64
+	require.NoError(t, r.pool.QueryRow(t.Context(), `SELECT EXTRACT(EPOCH FROM expires - NOW()::timestamp)::float8 / 3600 FROM lock WHERE key = $1`, key).Scan(&hours))
+	assert.Greater(t, hours, 20.0)
+}
+
+func TestHeldBackStatusAlertDoesNotSilenceTheCheck(t *testing.T) {
+	r := newRedCheckRun(t)
+	r.scrape(red("frosh.a"))
+	r.scrape()
+	_, sent := r.scrape(red("frosh.b"))
+	require.Zero(t, sent, "a second red status within the hour")
+
+	r.scrape(red("frosh.c"))
+	_, sent = r.scrape(red("frosh.c"), red("frosh.b"))
+	assert.Equal(t, 1, sent, "the first message that names b")
 }
