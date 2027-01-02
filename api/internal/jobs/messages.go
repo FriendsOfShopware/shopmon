@@ -39,6 +39,9 @@ type ShopwareChangelogSync struct{}
 // shopware/* Composer packages into the local composer_advisory catalog.
 type ComposerAdvisorySync struct{}
 
+// AdvisorySummary sends the weekly summary of advisories that were not urgent.
+type AdvisorySummary struct{}
+
 // SecurityPluginSync refreshes the map of which SwagPlatformSecurity release
 // backports which advisory, derived from the plugin's store changelog.
 type SecurityPluginSync struct{}

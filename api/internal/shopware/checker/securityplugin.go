@@ -71,6 +71,26 @@ func buildPluginFixIndex(fixes []PluginFix) pluginFixIndex {
 	return index
 }
 
+// PluginFixes is what Shopmon knows about the fixes in the security plugin.
+type PluginFixes struct {
+	index    pluginFixIndex
+	coverage PluginCoverage
+}
+
+func NewPluginFixes(fixes []PluginFix, coverage PluginCoverage) PluginFixes {
+	return PluginFixes{index: buildPluginFixIndex(fixes), coverage: coverage}
+}
+
+// Resolve decides how the installed plugin (nil for none) relates to an
+// advisory that matched packageName. The plugin only backports core fixes, so
+// it never resolves a vulnerable dependency.
+func (f PluginFixes) Resolve(ghsa, packageName, shopwareVersion string, plugin *Extension) PluginResolution {
+	if !IsShopwarePackage(packageName) {
+		return PluginResolution{State: CoverageUnknown}
+	}
+	return resolveByPlugin(SecurityAdvisory{GHSA: ghsa}, shopwareVersion, plugin, f.index, f.coverage)
+}
+
 // resolveByPlugin decides how the security plugin relates to one advisory.
 //
 // Every ambiguous branch resolves toward reporting rather than suppressing.

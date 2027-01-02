@@ -71,6 +71,10 @@ export function useNotificationPreferences() {
     return i18n.global.te(key) ? i18n.global.t(key) : eventType;
   }
 
+  function isOptIn(eventType: string): boolean {
+    return eventTypes.value.some((e) => e.type === eventType && e.optIn);
+  }
+
   function reportFirstError(errs: unknown[]) {
     const err = errs.find(Boolean);
     if (err) {
@@ -83,7 +87,7 @@ export function useNotificationPreferences() {
   // channel wildcard row, else enabled by default. Toggling writes an explicit
   // event-specific row so each cell is independently controllable.
   function eventChannelEnabled(eventType: string, channel: ChannelName): boolean {
-    return globalEventEnabled(preferences.value, eventType, channel);
+    return globalEventEnabled(preferences.value, eventType, channel, isOptIn(eventType));
   }
 
   async function setEventChannel(eventType: string, channel: ChannelName, enabled: boolean) {
@@ -139,6 +143,7 @@ export function useNotificationPreferences() {
     loadPreferences,
     loadEventTypes,
     eventTypeLabel,
+    isOptIn,
     eventChannelEnabled,
     setEventChannel,
     envEventChannelState,

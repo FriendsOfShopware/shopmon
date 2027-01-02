@@ -1236,6 +1236,7 @@ export type NotificationDestinationStatus = {
 
 export type NotificationEventType = {
     defaultChannels: Array<string>;
+    optIn: boolean;
     type: string;
 };
 

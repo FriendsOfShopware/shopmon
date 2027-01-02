@@ -20,6 +20,10 @@ type eventMeta struct {
 	// spam. Zero means no email-level dedup (the in-app upsert is idempotent on
 	// its own).
 	emailDedupTTL time.Duration
+
+	// optIn events are only sent where somebody switched on this very type;
+	// switching a whole channel on is not enough.
+	optIn bool
 }
 
 // registry maps every EventType to its behaviour. Adding an alert type is a
@@ -52,8 +56,20 @@ var registry = map[EventType]eventMeta{
 	EventAdvisoryDetected: {
 		destinationEnabled: true,
 		defaultChannels:    []ChannelName{ChannelInApp, ChannelEmail},
-		emailSubjectKey:    "email.advisoryDetected.subject",
-		emailDedupTTL:      time.Hour,
+		// Only for runs that overlap or died before they recorded what they
+		// sent. An advisory that comes back later has to alert again.
+		emailDedupTTL: 2 * time.Hour,
+	},
+	EventAdvisoryRoutine: {
+		destinationEnabled: true,
+		defaultChannels:    []ChannelName{ChannelInApp, ChannelEmail},
+		emailDedupTTL:      2 * time.Hour,
+		optIn:              true,
+	},
+	EventAdvisorySummary: {
+		destinationEnabled: true,
+		defaultChannels:    []ChannelName{ChannelInApp, ChannelEmail},
+		emailDedupTTL:      2 * time.Hour,
 	},
 	EventAccountChanged: {
 		destinationEnabled: true,
@@ -129,6 +145,8 @@ var orderedEventTypes = []EventType{
 	EventScrapeRecovered,
 	EventScrapePaused,
 	EventAdvisoryDetected,
+	EventAdvisorySummary,
+	EventAdvisoryRoutine,
 	EventAccountChanged,
 }
 
@@ -136,6 +154,7 @@ var orderedEventTypes = []EventType{
 type EventTypeInfo struct {
 	Type            string
 	DefaultChannels []string
+	OptIn           bool
 }
 
 // ListEventTypes returns the notifiable event types and their default delivery
@@ -152,7 +171,7 @@ func ListEventTypes() []EventTypeInfo {
 		if meta.destinationEnabled {
 			channels = append(channels, string(ChannelDestination))
 		}
-		out = append(out, EventTypeInfo{Type: string(t), DefaultChannels: channels})
+		out = append(out, EventTypeInfo{Type: string(t), DefaultChannels: channels, OptIn: meta.optIn})
 	}
 	return out
 }

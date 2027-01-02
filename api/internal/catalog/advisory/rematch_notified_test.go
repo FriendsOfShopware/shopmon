@@ -53,8 +53,7 @@ func TestRematchRetriesUnnotifiedAdvisories(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, matches, 1, "match rows must persist regardless of the alert")
 
-	notified, err := env.Queries.ListNotifiedAdvisoryIDsForEnvironment(ctx, envID)
-	require.NoError(t, err)
+	notified := env.NotifiedAdvisories(t, envID)
 	assert.Empty(t, notified, "an advisory that was never dispatched must stay unmarked")
 
 	// Second pass: the advisory is still un-notified, so it is offered again
@@ -62,17 +61,16 @@ func TestRematchRetriesUnnotifiedAdvisories(t *testing.T) {
 	_, err = svc.rematchEnvironment(ctx, envID, index)
 	require.NoError(t, err)
 
-	notified, err = env.Queries.ListNotifiedAdvisoryIDsForEnvironment(ctx, envID)
-	require.NoError(t, err)
+	notified = env.NotifiedAdvisories(t, envID)
 	assert.Empty(t, notified)
 
 	// Once recorded, the advisory is not re-offered.
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
-		EnvironmentID: envID,
-		Column2:       []string{"CVE-NOTIFY-1"},
+		EnvironmentIds: []int32{envID},
+		AdvisoryIds:    []string{"CVE-NOTIFY-1"},
+		Kind:           "urgent",
 	}))
-	notified, err = env.Queries.ListNotifiedAdvisoryIDsForEnvironment(ctx, envID)
-	require.NoError(t, err)
+	notified = env.NotifiedAdvisories(t, envID)
 	assert.Equal(t, []string{"CVE-NOTIFY-1"}, notified)
 }
 
@@ -101,8 +99,9 @@ func TestRematchPrunesStaleNotificationMarkers(t *testing.T) {
 	`, envID)
 	require.NoError(t, err)
 	require.NoError(t, env.Queries.MarkEnvironmentAdvisoriesNotified(ctx, queries.MarkEnvironmentAdvisoriesNotifiedParams{
-		EnvironmentID: envID,
-		Column2:       []string{"CVE-NOTIFY-2"},
+		EnvironmentIds: []int32{envID},
+		AdvisoryIds:    []string{"CVE-NOTIFY-2"},
+		Kind:           "urgent",
 	}))
 
 	svc := &Service{pool: env.Pool, queries: env.Queries}
@@ -115,8 +114,7 @@ func TestRematchPrunesStaleNotificationMarkers(t *testing.T) {
 	_, err = svc.rematchEnvironment(ctx, envID, index)
 	require.NoError(t, err)
 
-	notified, err := env.Queries.ListNotifiedAdvisoryIDsForEnvironment(ctx, envID)
-	require.NoError(t, err)
+	notified := env.NotifiedAdvisories(t, envID)
 	assert.Empty(t, notified, "marker must not outlive the match it belongs to")
 }
 

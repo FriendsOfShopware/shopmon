@@ -90,6 +90,7 @@ func TestRegisterHandlersRegistersEveryStableMessageType(t *testing.T) {
 		{func() error { return Dispatch(context.Background(), bus, OldDataCleanup{}) }, scrape},
 		{func() error { return Dispatch(context.Background(), bus, ShopwareChangelogSync{}) }, scrape},
 		{func() error { return Dispatch(context.Background(), bus, ComposerAdvisorySync{}) }, scrape},
+		{func() error { return Dispatch(context.Background(), bus, AdvisorySummary{}) }, scrape},
 		{func() error { return Dispatch(context.Background(), bus, SecurityPluginSync{}) }, scrape},
 		{func() error { return Dispatch(context.Background(), bus, StoreExtensionSync{}) }, catalog},
 	}
@@ -204,7 +205,8 @@ func (changelogSynchronizerStub) Sync(context.Context) error { return nil }
 
 type advisorySynchronizerStub struct{}
 
-func (advisorySynchronizerStub) Sync(context.Context) error { return nil }
+func (advisorySynchronizerStub) Sync(context.Context) error        { return nil }
+func (advisorySynchronizerStub) SendSummary(context.Context) error { return nil }
 
 func completeHandlers() Handlers {
 	return Handlers{

@@ -41,6 +41,7 @@ func (h *Handler) GetNotificationEventTypes(ctx context.Context, _ *struct{}) (*
 		result = append(result, api.NotificationEventType{
 			Type:            t.Type,
 			DefaultChannels: t.DefaultChannels,
+			OptIn:           t.OptIn,
 		})
 	}
 

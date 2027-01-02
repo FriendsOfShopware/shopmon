@@ -47,7 +47,12 @@ export function useDestinationNotificationPreferences(
     }
   }
   function enabled(eventType: string) {
-    return globalEventEnabled(preferences.value, eventType, "destination");
+    return globalEventEnabled(
+      preferences.value,
+      eventType,
+      "destination",
+      shared.isOptIn(eventType),
+    );
   }
   function state(eventType: string): TriState {
     return environmentEventState(preferences.value, environmentId()!, eventType, "destination");

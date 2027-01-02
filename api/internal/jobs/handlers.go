@@ -37,6 +37,7 @@ type SecurityPluginSynchronizer interface {
 
 type AdvisorySynchronizer interface {
 	Sync(ctx context.Context) error
+	SendSummary(ctx context.Context) error
 }
 
 // Handlers is the worker-side composition boundary. Construct these services
@@ -107,6 +108,9 @@ func RegisterHandlers(bus *goqueue.Bus, handlers Handlers) error {
 	})
 	goqueue.HandleFunc(bus, ScrapeTransportName, func(ctx context.Context, _ ComposerAdvisorySync) error {
 		return handlers.AdvisorySynchronizer.Sync(ctx)
+	})
+	goqueue.HandleFunc(bus, ScrapeTransportName, func(ctx context.Context, _ AdvisorySummary) error {
+		return handlers.AdvisorySynchronizer.SendSummary(ctx)
 	})
 
 	goqueue.HandleFunc(bus, ScrapeTransportName, func(ctx context.Context, _ SecurityPluginSync) error {
