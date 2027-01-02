@@ -581,6 +581,16 @@ export type AdvisoryPackageInput = {
     packageName: string;
 };
 
+export type AdvisoryPluginAlternative = {
+    advisoryCount: number;
+    version: string;
+};
+
+export type AdvisoryProtection = {
+    advisories: Array<DashboardAdvisory>;
+    shops: Array<AdvisoryUpdateShop>;
+};
+
 export type AdvisoryScopeCounts = {
     affected: number;
     all: number;
@@ -616,6 +626,33 @@ export type AdvisorySuppression = {
 
 export type AdvisorySuppressionListResponse = {
     suppressions: Array<AdvisorySuppression>;
+};
+
+export type AdvisoryUpdate = {
+    advisories: Array<DashboardAdvisory>;
+    line: string;
+    needsShopware: boolean;
+    packages: Array<string>;
+    plugin?: AdvisoryPluginAlternative;
+    shops: Array<AdvisoryUpdateShop>;
+    subject: string;
+    targetVersion: string | null;
+    urgent: boolean;
+};
+
+export type AdvisoryUpdateShop = {
+    environmentId: number;
+    environmentName: string;
+    installedVersion: string;
+    shopId: number;
+    shopName: string;
+};
+
+export type AdvisoryUpdates = {
+    advisoryCount: number;
+    protected: Array<AdvisoryProtection>;
+    shopsWithoutPackages: number;
+    updates: Array<AdvisoryUpdate>;
 };
 
 export type ApiKey = {
@@ -2974,6 +3011,31 @@ export type ListAdvisoryPackagesResponses = {
 };
 
 export type ListAdvisoryPackagesResponse = ListAdvisoryPackagesResponses[keyof ListAdvisoryPackagesResponses];
+
+export type ListAdvisoryUpdatesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/advisories/updates';
+};
+
+export type ListAdvisoryUpdatesErrors = {
+    /**
+     * Error
+     */
+    default: ErrorResponse;
+};
+
+export type ListAdvisoryUpdatesError = ListAdvisoryUpdatesErrors[keyof ListAdvisoryUpdatesErrors];
+
+export type ListAdvisoryUpdatesResponses = {
+    /**
+     * OK
+     */
+    200: AdvisoryUpdates;
+};
+
+export type ListAdvisoryUpdatesResponse = ListAdvisoryUpdatesResponses[keyof ListAdvisoryUpdatesResponses];
 
 export type GetAdvisoryData = {
     body?: never;

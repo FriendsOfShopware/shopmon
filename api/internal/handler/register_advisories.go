@@ -57,6 +57,14 @@ func registerAdvisories(api huma.API, h *Handler) {
 	}, h.ListAdvisoryPackages)
 
 	huma.Register(api, huma.Operation{
+		OperationID: "listAdvisoryUpdates",
+		Method:      http.MethodGet,
+		Path:        "/advisories/updates",
+		Summary:     "List the updates that close the open advisories in the caller's shops",
+		Tags:        []string{"Advisories"},
+	}, h.ListAdvisoryUpdates)
+
+	huma.Register(api, huma.Operation{
 		OperationID: "getAdvisory",
 		Method:      http.MethodGet,
 		Path:        "/advisories/{advisoryId}",

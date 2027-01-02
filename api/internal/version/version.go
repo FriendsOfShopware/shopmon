@@ -97,16 +97,20 @@ func Satisfies(version, constraint string) (bool, error) {
 	return goversion.Satisfies(normalizeVersion(version), constraint)
 }
 
+// ReleaseLine returns the first parts of a version: "6.7" of 6.7.8.0 for two,
+// "10.11" of 5.5.5-10.11.8-MariaDB.
+func ReleaseLine(version string, parts int) string {
+	all := strings.Split(strings.TrimPrefix(normalizeVersion(version), "v"), ".")
+	return strings.Join(all[:min(parts, len(all))], ".")
+}
+
 // FirstFixed returns the lowest version from which on none of the affected
 // constraints matches: "4.0.5" for 4.0.3 and "<3.2.6|>=4.0.0,<4.0.5". That holds
 // for the rest of its release line, which the first lineParts parts of a version
 // name. It is empty when only another line has a fix, unless the range installed
 // is in reaches into that line.
 func FirstFixed(installed string, affected []string, lineParts int) string {
-	line := func(version string) string {
-		parts := strings.Split(strings.TrimPrefix(version, "v"), ".")
-		return strings.Join(parts[:min(lineParts, len(parts))], ".")
-	}
+	line := func(version string) string { return ReleaseLine(version, lineParts) }
 	if safe(installed, affected) {
 		return ""
 	}

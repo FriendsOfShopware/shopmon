@@ -181,6 +181,28 @@ func (h *Handler) ListAdvisoryPackages(ctx context.Context, _ *struct{}) (*listA
 	return &listAdvisoryPackagesOutput{Body: names}, nil
 }
 
+type listAdvisoryUpdatesOutput struct {
+	Body api.AdvisoryUpdates
+}
+
+func (h *Handler) ListAdvisoryUpdates(ctx context.Context, _ *struct{}) (*listAdvisoryUpdatesOutput, error) {
+	user, err := h.requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	orgIDs, err := h.advisories.OrganizationIDsForUser(ctx, user.ID)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to load user organizations", "userId", user.ID, "error", err)
+		return nil, huma.Error500InternalServerError("failed to load updates")
+	}
+	updates, err := h.advisories.ListUpdates(ctx, orgIDs)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to list advisory updates", "userId", user.ID, "error", err)
+		return nil, huma.Error500InternalServerError("failed to load updates")
+	}
+	return &listAdvisoryUpdatesOutput{Body: updates}, nil
+}
+
 type listAdvisoryAffectedEnvironmentsOutput struct {
 	Body api.AdvisoryAffectedResponse
 }

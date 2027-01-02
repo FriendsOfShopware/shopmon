@@ -189,6 +189,20 @@ func (q *Queries) CountComposerAdvisoriesScoped(ctx context.Context, arg CountCo
 	return i, err
 }
 
+const countEnvironmentsWithoutPackages = `-- name: CountEnvironmentsWithoutPackages :one
+SELECT COUNT(*)::int FROM environment e
+WHERE e.organization_id = ANY($1::text[])
+  AND NOT EXISTS (SELECT 1 FROM environment_sbom_component c WHERE c.environment_id = e.id)
+`
+
+// Shopmon can't match libraries of environments without a package list.
+func (q *Queries) CountEnvironmentsWithoutPackages(ctx context.Context, organizationIds []string) (int32, error) {
+	row := q.db.QueryRow(ctx, countEnvironmentsWithoutPackages, organizationIds)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const deleteEnvironmentAdvisoryMatches = `-- name: DeleteEnvironmentAdvisoryMatches :exec
 DELETE FROM environment_advisory_match WHERE environment_id = $1
 `
@@ -817,6 +831,144 @@ func (q *Queries) ListEnvironmentMatchedAdvisories(ctx context.Context, environm
 	return items, nil
 }
 
+const listOpenEnvironmentAdvisories = `-- name: ListOpenEnvironmentAdvisories :many
+SELECT e.organization_id, e.id AS environment_id, e.name AS environment_name,
+       COALESCE(e.shop_id, 0)::int AS shop_id, COALESCE(s.name, '')::text AS shop_name,
+       COALESCE(e.shopware_version, '')::text AS shopware_version, e.ignores,
+       m.package_name, m.installed_version, m.affected_versions,
+       a.advisory_id, a.title, a.cve, a.ghsa_id, a.severity, a.severity_override,
+       a.origin, a.recommended_upgrade, a.first_patched_versions,
+       COALESCE(x.version, '')::text AS plugin_version,
+       COALESCE(x.active AND x.installed, false)::bool AS plugin_active,
+       (r.advisory_id IS NOT NULL)::bool AS told_routine,
+       (w.advisory_id IS NOT NULL)::bool AS told_summary,
+       -- Shopware and Symfony packages are updated together. A version that
+       -- fixes this package must not be affected in another installed one on
+       -- the same release line. Like in the matchers, no range says nothing.
+       ARRAY(
+         SELECT p.affected_versions FROM composer_advisory_package p
+         JOIN environment_sbom_component c ON c.environment_id = e.id AND c.package_name = p.package_name
+         WHERE p.advisory_id = a.advisory_id
+           AND split_part(m.package_name, '/', 1) IN ('shopware', 'symfony')
+           AND split_part(p.package_name, '/', 1) = split_part(m.package_name, '/', 1)
+           AND split_part(ltrim(c.version, 'v'), '.', 1) = split_part(ltrim(m.installed_version, 'v'), '.', 1)
+           AND split_part(c.version, '.', 2) = split_part(m.installed_version, '.', 2)
+           AND btrim(p.affected_versions) NOT IN ('', '*')
+       )::text[] AS sibling_ranges
+FROM environment_advisory_match m
+JOIN environment e ON e.id = m.environment_id
+JOIN composer_advisory a ON a.advisory_id = m.advisory_id
+LEFT JOIN shop s ON s.id = e.shop_id
+LEFT JOIN LATERAL (
+  SELECT version, active, installed FROM environment_store_extension
+  WHERE environment_id = e.id AND extension_name = 'SwagPlatformSecurity'
+  UNION ALL
+  SELECT version, active, installed FROM environment_extension
+  WHERE environment_id = e.id AND name = 'SwagPlatformSecurity'
+  LIMIT 1
+) x ON true
+LEFT JOIN environment_advisory_notified r ON r.environment_id = e.id AND r.advisory_id = a.advisory_id AND r.kind = 'routine'
+LEFT JOIN environment_advisory_notified w ON w.environment_id = e.id AND w.advisory_id = a.advisory_id AND w.kind = 'summary'
+WHERE a.is_visible
+  AND ($1::text[] IS NULL OR e.organization_id = ANY($1::text[]))
+  AND (NOT $2::bool OR NOT EXISTS (
+    SELECT 1 FROM environment_advisory_notified u
+    WHERE u.environment_id = e.id AND u.advisory_id = a.advisory_id AND u.kind = 'urgent'
+  ))
+  AND NOT EXISTS (
+    SELECT 1 FROM advisory_suppression sup
+    WHERE sup.shop_id = e.shop_id
+      AND sup.advisory_id = a.advisory_id
+      AND (sup.environment_id IS NULL OR sup.environment_id = e.id)
+      AND sup.revoked_at IS NULL
+      AND (sup.expires_at IS NULL OR sup.expires_at > NOW())
+  )
+ORDER BY e.organization_id, e.id, a.advisory_id, m.package_name
+`
+
+type ListOpenEnvironmentAdvisoriesParams struct {
+	OrganizationIds []string `json:"organization_ids"`
+	OnlyUntold      bool     `json:"only_untold"`
+}
+
+type ListOpenEnvironmentAdvisoriesRow struct {
+	OrganizationID       string          `json:"organization_id"`
+	EnvironmentID        int32           `json:"environment_id"`
+	EnvironmentName      string          `json:"environment_name"`
+	ShopID               int32           `json:"shop_id"`
+	ShopName             string          `json:"shop_name"`
+	ShopwareVersion      string          `json:"shopware_version"`
+	Ignores              json.RawMessage `json:"ignores"`
+	PackageName          string          `json:"package_name"`
+	InstalledVersion     string          `json:"installed_version"`
+	AffectedVersions     string          `json:"affected_versions"`
+	AdvisoryID           string          `json:"advisory_id"`
+	Title                string          `json:"title"`
+	Cve                  *string         `json:"cve"`
+	GhsaID               *string         `json:"ghsa_id"`
+	Severity             *string         `json:"severity"`
+	SeverityOverride     *string         `json:"severity_override"`
+	Origin               string          `json:"origin"`
+	RecommendedUpgrade   *string         `json:"recommended_upgrade"`
+	FirstPatchedVersions json.RawMessage `json:"first_patched_versions"`
+	PluginVersion        string          `json:"plugin_version"`
+	PluginActive         bool            `json:"plugin_active"`
+	ToldRoutine          bool            `json:"told_routine"`
+	ToldSummary          bool            `json:"told_summary"`
+	SiblingRanges        []string        `json:"sibling_ranges"`
+}
+
+// Open advisories, with what decides how people learn about them: severity,
+// package, security plugin and what was sent before. The advisories page reads
+// them for some organizations. The alerts pass none and ask for what somebody
+// may still have to be told about. That reads what was told, not whether a
+// match row exists, so an alert that failed is retried on the next pass. Same
+// suppression predicate as in advisory_suppression.sql.
+func (q *Queries) ListOpenEnvironmentAdvisories(ctx context.Context, arg ListOpenEnvironmentAdvisoriesParams) ([]ListOpenEnvironmentAdvisoriesRow, error) {
+	rows, err := q.db.Query(ctx, listOpenEnvironmentAdvisories, arg.OrganizationIds, arg.OnlyUntold)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenEnvironmentAdvisoriesRow{}
+	for rows.Next() {
+		var i ListOpenEnvironmentAdvisoriesRow
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.EnvironmentID,
+			&i.EnvironmentName,
+			&i.ShopID,
+			&i.ShopName,
+			&i.ShopwareVersion,
+			&i.Ignores,
+			&i.PackageName,
+			&i.InstalledVersion,
+			&i.AffectedVersions,
+			&i.AdvisoryID,
+			&i.Title,
+			&i.Cve,
+			&i.GhsaID,
+			&i.Severity,
+			&i.SeverityOverride,
+			&i.Origin,
+			&i.RecommendedUpgrade,
+			&i.FirstPatchedVersions,
+			&i.PluginVersion,
+			&i.PluginActive,
+			&i.ToldRoutine,
+			&i.ToldSummary,
+			&i.SiblingRanges,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrganizationsWithRecentAdvisorySummary = `-- name: ListOrganizationsWithRecentAdvisorySummary :many
 SELECT DISTINCT e.organization_id
 FROM environment_advisory_notified n
@@ -838,119 +990,6 @@ func (q *Queries) ListOrganizationsWithRecentAdvisorySummary(ctx context.Context
 			return nil, err
 		}
 		items = append(items, organization_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listUntoldEnvironmentAdvisories = `-- name: ListUntoldEnvironmentAdvisories :many
-SELECT e.organization_id, e.id AS environment_id, e.name AS environment_name,
-       COALESCE(s.name, '')::text AS shop_name,
-       COALESCE(e.shopware_version, '')::text AS shopware_version, e.ignores,
-       m.package_name, m.installed_version, m.affected_versions,
-       a.advisory_id, a.title, a.cve, a.ghsa_id, a.severity, a.severity_override,
-       a.origin, a.recommended_upgrade, a.first_patched_versions,
-       COALESCE(x.version, '')::text AS plugin_version,
-       COALESCE(x.active AND x.installed, false)::bool AS plugin_active,
-       (r.advisory_id IS NOT NULL)::bool AS told_routine,
-       (w.advisory_id IS NOT NULL)::bool AS told_summary
-FROM environment_advisory_match m
-JOIN environment e ON e.id = m.environment_id
-JOIN composer_advisory a ON a.advisory_id = m.advisory_id
-LEFT JOIN shop s ON s.id = e.shop_id
-LEFT JOIN LATERAL (
-  SELECT version, active, installed FROM environment_store_extension
-  WHERE environment_id = e.id AND extension_name = 'SwagPlatformSecurity'
-  UNION ALL
-  SELECT version, active, installed FROM environment_extension
-  WHERE environment_id = e.id AND name = 'SwagPlatformSecurity'
-  LIMIT 1
-) x ON true
-LEFT JOIN environment_advisory_notified r ON r.environment_id = e.id AND r.advisory_id = a.advisory_id AND r.kind = 'routine'
-LEFT JOIN environment_advisory_notified w ON w.environment_id = e.id AND w.advisory_id = a.advisory_id AND w.kind = 'summary'
-WHERE a.is_visible
-  AND NOT EXISTS (
-    SELECT 1 FROM environment_advisory_notified u
-    WHERE u.environment_id = e.id AND u.advisory_id = a.advisory_id AND u.kind = 'urgent'
-  )
-  AND NOT EXISTS (
-    SELECT 1 FROM advisory_suppression sup
-    WHERE sup.shop_id = e.shop_id
-      AND sup.advisory_id = a.advisory_id
-      AND (sup.environment_id IS NULL OR sup.environment_id = e.id)
-      AND sup.revoked_at IS NULL
-      AND (sup.expires_at IS NULL OR sup.expires_at > NOW())
-  )
-ORDER BY e.organization_id, e.id, a.advisory_id, m.package_name
-`
-
-type ListUntoldEnvironmentAdvisoriesRow struct {
-	OrganizationID       string          `json:"organization_id"`
-	EnvironmentID        int32           `json:"environment_id"`
-	EnvironmentName      string          `json:"environment_name"`
-	ShopName             string          `json:"shop_name"`
-	ShopwareVersion      string          `json:"shopware_version"`
-	Ignores              json.RawMessage `json:"ignores"`
-	PackageName          string          `json:"package_name"`
-	InstalledVersion     string          `json:"installed_version"`
-	AffectedVersions     string          `json:"affected_versions"`
-	AdvisoryID           string          `json:"advisory_id"`
-	Title                string          `json:"title"`
-	Cve                  *string         `json:"cve"`
-	GhsaID               *string         `json:"ghsa_id"`
-	Severity             *string         `json:"severity"`
-	SeverityOverride     *string         `json:"severity_override"`
-	Origin               string          `json:"origin"`
-	RecommendedUpgrade   *string         `json:"recommended_upgrade"`
-	FirstPatchedVersions json.RawMessage `json:"first_patched_versions"`
-	PluginVersion        string          `json:"plugin_version"`
-	PluginActive         bool            `json:"plugin_active"`
-	ToldRoutine          bool            `json:"told_routine"`
-	ToldSummary          bool            `json:"told_summary"`
-}
-
-// Open advisories somebody may still have to be told about, with what decides
-// how: severity, package, security plugin and what was sent before. Reads what
-// was told, not whether a match row exists, so an alert that failed is retried
-// on the next pass. Same suppression predicate as in advisory_suppression.sql.
-func (q *Queries) ListUntoldEnvironmentAdvisories(ctx context.Context) ([]ListUntoldEnvironmentAdvisoriesRow, error) {
-	rows, err := q.db.Query(ctx, listUntoldEnvironmentAdvisories)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListUntoldEnvironmentAdvisoriesRow{}
-	for rows.Next() {
-		var i ListUntoldEnvironmentAdvisoriesRow
-		if err := rows.Scan(
-			&i.OrganizationID,
-			&i.EnvironmentID,
-			&i.EnvironmentName,
-			&i.ShopName,
-			&i.ShopwareVersion,
-			&i.Ignores,
-			&i.PackageName,
-			&i.InstalledVersion,
-			&i.AffectedVersions,
-			&i.AdvisoryID,
-			&i.Title,
-			&i.Cve,
-			&i.GhsaID,
-			&i.Severity,
-			&i.SeverityOverride,
-			&i.Origin,
-			&i.RecommendedUpgrade,
-			&i.FirstPatchedVersions,
-			&i.PluginVersion,
-			&i.PluginActive,
-			&i.ToldRoutine,
-			&i.ToldSummary,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
